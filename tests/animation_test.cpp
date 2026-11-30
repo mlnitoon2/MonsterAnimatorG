@@ -277,6 +277,18 @@ int main(int argc, char** argv) {
     mag::syncSharedRig(constrained,0);
     if(constrained.clips[1].animation.bones[0].name!="upper_renamed" ||
        constrained.clips[1].animation.boneKeys[0].at(0)->x!=5)return 42;
+    auto moved=mag::moveKeys(targets,0,0,2,11);
+    if(moved.contains(0)||!moved.contains(2)||!moved.contains(10))return 44;
+    try {mag::moveKeys(targets,0,0,10,11);return 45;}catch(const std::invalid_argument&){}
+    auto structural=constrained.clips[0];
+    mag::reparentBone(structural,1,mag::noBone);
+    if(structural.animation.bones[1].parent!=mag::noBone || !structural.ik.empty())return 46;
+    try {mag::reparentBone(structural,1,2);return 47;}catch(const std::invalid_argument&){}
+    mag::deleteBoneSubtree(structural,1);
+    if(structural.animation.bones.size()!=1 || structural.animation.frames[0].bones.size()!=1)return 48;
+    auto spriteClip=combined.clips[1];mag::deleteSprite(spriteClip,0);
+    if(spriteClip.animation.sprites.size()!=1||spriteClip.animation.spriteKeys.size()!=1||
+       spriteClip.animation.frames[0].sprites[0].sprite!=0)return 49;
     if (argc > 1) {
         auto fixture = std::filesystem::path(argv[1]);
         mag::Project runtime{{{"idle", a, 120, {}}, {"singing", a, 96, {}}}, 0};

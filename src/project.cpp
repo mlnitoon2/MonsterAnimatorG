@@ -369,6 +369,98 @@ void syncSharedRig(Project& p,std::uint32_t source) {
         clip.animation=std::move(updated); clip.ik=std::move(remapped);
     }
 }
+namespace {
+void ensureTracks(Animation& a) {
+    if(a.boneKeys.size()!=a.bones.size()) {
+        a.boneKeys.clear();
+        for(std::uint32_t i=0;i<a.bones.size();++i)a.boneKeys.push_back(captureTrack(a,{true,i}));
+    }
+    if(a.spriteKeys.size()!=a.sprites.size()) {
+        a.spriteKeys.clear();
+        for(std::uint32_t i=0;i<a.sprites.size();++i)a.spriteKeys.push_back(captureTrack(a,{false,i}));
+    }
+}
+void remapBones(Clip& clip,const std::vector<std::uint32_t>& order) {
+    auto& a=clip.animation;ensureTracks(a);
+    std::vector<std::uint32_t> mapping(a.bones.size(),noBone);
+    for(std::uint32_t i=0;i<order.size();++i)mapping.at(order[i])=i;
+    std::vector<Bone> bones;std::vector<KeyTrack> tracks;
+    for(auto i:order) {
+        auto b=a.bones[i];if(b.parent!=noBone)b.parent=mapping[b.parent];
+        bones.push_back(std::move(b));tracks.push_back(std::move(a.boneKeys[i]));
+    }
+    for(auto& f:a.frames) {
+        std::vector<Pose> poses;poses.reserve(order.size());
+        for(auto i:order)poses.push_back(f.bones[i]);f.bones=std::move(poses);
+    }
+    for(auto& s:a.sprites)if(s.bone!=noBone)s.bone=mapping[s.bone];
+    std::map<std::uint32_t,KeyTrack> ik;
+    for(auto& [tip,keys]:clip.ik)if(mapping[tip]!=noBone) {
+        auto id=mapping[tip],mid=bones[id].parent;
+        if(mid!=noBone&&bones[mid].parent!=noBone)ik.emplace(id,std::move(keys));
+    }
+    clip.ik=std::move(ik);a.bones=std::move(bones);a.boneKeys=std::move(tracks);
+}
+}
+void deleteSprite(Clip& clip,std::uint32_t sprite) {
+    auto& a=clip.animation;check(sprite<a.sprites.size(),"Invalid sprite");ensureTracks(a);
+    a.sprites.erase(a.sprites.begin()+sprite);a.spriteKeys.erase(a.spriteKeys.begin()+sprite);
+    for(auto& f:a.frames) {
+        std::erase_if(f.sprites,[&](const SpritePose& p){return p.sprite==sprite;});
+        for(auto& p:f.sprites)if(p.sprite>sprite)--p.sprite;
+    }
+}
+void deleteBoneSubtree(Clip& clip,std::uint32_t bone) {
+    auto& a=clip.animation;check(bone<a.bones.size(),"Invalid bone");
+    std::vector<bool> removed(a.bones.size());
+    std::vector<std::uint32_t> order;
+    for(std::uint32_t i=0;i<a.bones.size();++i) {
+        auto parent=a.bones[i].parent;
+        removed[i]=i==bone||(parent!=noBone&&removed[parent]);
+        if(!removed[i])order.push_back(i);
+    }
+    for(std::size_t i=a.sprites.size();i>0;--i) {
+        auto parent=a.sprites[i-1].bone;
+        if(parent!=noBone&&removed[parent])deleteSprite(clip,static_cast<std::uint32_t>(i-1));
+    }
+    remapBones(clip,order);
+}
+void reparentBone(Clip& clip,std::uint32_t bone,std::uint32_t parent) {
+    auto& a=clip.animation;
+    check(bone<a.bones.size()&&(parent==noBone||parent<a.bones.size()),"Invalid parent");
+    for(auto p=parent;p!=noBone;p=a.bones[p].parent)check(p!=bone,"Cannot create a bone cycle");
+    ensureTracks(a);a.bones[bone].parent=parent;
+    std::vector<std::uint32_t> order;std::vector<bool> done(a.bones.size());
+    while(order.size()<a.bones.size()) {
+        auto before=order.size();
+        for(std::uint32_t i=0;i<a.bones.size();++i)if(!done[i]&&(a.bones[i].parent==noBone||done[a.bones[i].parent])) {
+            order.push_back(i);done[i]=true;
+        }
+        check(order.size()>before,"Invalid bone hierarchy");
+    }
+    // Existing IK chain topology may have changed; discard affected constraints.
+    for(auto it=clip.ik.begin();it!=clip.ik.end();) {
+        auto tip=it->first,mid=a.bones[tip].parent;
+        if(tip==bone||mid==bone||mid==noBone||a.bones[mid].parent==noBone||a.bones[mid].parent==bone)it=clip.ik.erase(it);else ++it;
+    }
+    remapBones(clip,order);
+}
+KeyTrack moveKeys(const KeyTrack& track,std::size_t first,std::size_t last,int offset,std::size_t frameCount) {
+    check(first<=last,"Invalid key range");
+    auto out=track;auto copied=copyKeys(track,first,last);
+    if(copied.empty()||offset==0)return out;
+    for(const auto& [relative,pose]:copied) {
+        const auto frame=static_cast<std::int64_t>(first+relative)+offset;
+        check(frame>=0&&frame<static_cast<std::int64_t>(frameCount),"Keys would move outside timeline");
+        out.erase(first+relative);out.curves.erase(first+relative);
+    }
+    for(const auto& [relative,pose]:copied) {
+        auto frame=static_cast<std::size_t>(static_cast<std::int64_t>(first+relative)+offset);
+        check(!out.contains(frame),"Destination already contains a key");
+        out[frame]=pose;out.curves[frame]=copied.curve(relative);
+    }
+    return out;
+}
 Waveform readWaveform(const std::filesystem::path& path) {
     auto b = readFile(path, 128 * 1024 * 1024);
     check(b.size() >= 12 && le(b, 0, 4) == 0x46464952 && le(b, 8, 4) == 0x45564157,

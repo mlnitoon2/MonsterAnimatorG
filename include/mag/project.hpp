@@ -31,6 +31,11 @@ IKResult solveIK(const Animation& animation, std::size_t frame, std::uint32_t ti
 Frame constrainedFrame(const Animation& a,std::size_t frame,const std::map<std::uint32_t,KeyTrack>& ik);
 void bakeIK(Animation& a,const std::map<std::uint32_t,KeyTrack>& ik);
 void syncSharedRig(Project& p,std::uint32_t source);
+// Rig mutations preserve surviving authored tracks; reparenting keeps local transforms.
+void deleteSprite(Clip& clip,std::uint32_t sprite);
+void deleteBoneSubtree(Clip& clip,std::uint32_t bone);
+void reparentBone(Clip& clip,std::uint32_t bone,std::uint32_t parent);
+KeyTrack moveKeys(const KeyTrack& track,std::size_t first,std::size_t last,int offset,std::size_t frameCount);
 struct Waveform {
     double duration = 0;
     std::vector<float> peaks;

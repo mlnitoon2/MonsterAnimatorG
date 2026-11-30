@@ -336,7 +336,7 @@ RECT atlasView{}, rigView{}, graphView{}, dopeView{}, splitter{};
 float splitRatio = 0.27f, previewSpeed = 1;
 int inspectorPage = 0, scenePage = 1, timelineHeight = 232, splitKind = 0;
 int inspectorOffset = 0, inspectorMax = 0;
-bool layoutBusy = false;
+bool layoutBusy = false,poseLayoutBone=false;
 RECT timelineDivider{}, scenePane{}, inspectorPane{}, timelinePane{};
 bool showSheet = true;
 HFONT uiFont = nullptr, headingFont = nullptr;
@@ -571,6 +571,7 @@ void refreshTabPaint() {
     }
 }
 void repaint() {
+    set(RigTitle,boneMode?L"CANVAS  /  Add joints; click a joint to choose parent":ikMode?L"CANVAS  /  Place IK target":L"CANVAS  /  Drag to pose   |   Wheel: zoom");
     InvalidateRect(mainWindow, nullptr, FALSE);
     for (int id : {BoneTool, IKTool, PlaceTool}) {
         auto c = GetDlgItem(mainWindow, id);
@@ -840,6 +841,7 @@ void playAudio() {
     mciSendStringW(cmd.c_str(), nullptr, 0, nullptr);
 }
 void refreshInspector() {
+    if(inspectorPage==0&&poseLayoutBone!=renameBone&&!layoutBusy){inspectorOffset=0;relayout();}
     const auto target = selectedTarget();
     auto pose = target ? mag::poseAt(model, *target, frameIndex) : std::nullopt;
     const auto p = pose.value_or(mag::Pose{});
@@ -980,7 +982,6 @@ void refreshTicks() {
 void enterPoseMode(){
     boneMode=ikMode=placeMode=recropMode=false;
     SendDlgItemMessageW(mainWindow,MeshEdit,CB_SETCURSEL,0,0);
-    if(SendDlgItemMessageW(mainWindow,PreviewMode,CB_GETCURSEL,0,0)!=0)SendDlgItemMessageW(mainWindow,PreviewMode,CB_SETCURSEL,0,0);
     repaint();
 }
 void showFrame() {
@@ -4458,6 +4459,7 @@ void layout(int w, int h) {
     graphView = {};
     switch (inspectorPage) {
     case 0: // Pose
+        poseLayoutBone=renameBone;
         lab(InspectorLabel, 30);
         p(NameField, ix, y, iw - 78, 27);
         p(Rename, ix + iw - 72, y, 72, 27);
@@ -5687,7 +5689,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                        L"bones do not change the parent.");
                 break;
             case PlaceTool:
-                enterPoseMode();inspectorPage=0;inspectorOffset=0;relayout();SetFocus(w);
+                enterPoseMode();SendDlgItemMessageW(w,PreviewMode,CB_SETCURSEL,0,0);inspectorPage=0;inspectorOffset=0;relayout();SetFocus(w);
                 status(L"Pose mode: drag a joint or sprite, or its transform handles. Every edit records a key.");
                 break;
             case Rename:
@@ -6352,17 +6354,24 @@ int smokeTest(HWND w, const fs::path& fixture) {
     if (model.bones.size() != 4 || model.bones.back().parent != 0) {
         return 122;
     }
-    // Actual canvas gesture at a later frame: a child follows its moved parent,
+    // Actual canvas gesture at a later frame: attached artwork follows its moved parent,
     // creates a key, and undo restores the original pose.
+    model.atlases.push_back({"gfx/monsters/1_sheet.png",2,1});
+    model.sprites.push_back({"artwork",0,2,{0,0,1,1},0,0});
+    spriteKeys.push_back({{0,mag::Pose{}}});for(auto& frame:model.frames)frame.sprites.push_back({0,mag::Pose{}});
+    reloadSheets();
     enterPoseMode();inspectorPage=0;inspectorOffset=0;scenePage=2;rigZoom={};layout(1440,880);
     frameIndex=30;boneIndex=0;renameBone=true;refreshTimeline();
     auto base=model.frames[0].bones[0];auto childBefore=worldBones(model.frames[30])[2];
+    auto artBefore=compose(childBefore,transform(model.frames[30].sprites[0].pose));
     auto box=transformBox(previewFrame(30),rigRect());if(!box)return 129;
     POINT from{LONG(std::lround(box->center.X)),LONG(std::lround(box->center.Y))};
     POINT to{from.x+24,from.y+12};
     if(!beginDrag(from))return 130;
     moveDrag(to);finishDrag(true);ReleaseCapture();
     auto moved=model.frames[30].bones[0];auto childAfter=worldBones(model.frames[30])[2];
+    auto artAfter=compose(childAfter,transform(model.frames[30].sprites[0].pose));
+    if(std::abs(artAfter.x-artBefore.x)<1)return 135;
     if(std::abs(moved.x-base.x)<1||std::abs(childAfter.x-childBefore.x)<1||!boneKeys[0].contains(30)||model.frames[0].bones[0].x!=base.x)return 131;
     if(std::abs(model.frames[15].bones[0].x-(base.x+moved.x)/2)>0.01f)return 132;
     restoreHistory(false);

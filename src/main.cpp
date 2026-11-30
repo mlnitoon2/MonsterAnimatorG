@@ -3,8 +3,8 @@
 #include <commctrl.h>
 #include <shlobj.h>
 #include <algorithm>
-using std::min;
 using std::max;
+using std::min;
 #include <gdiplus.h>
 #include <windowsx.h>
 
@@ -22,557 +22,938 @@ namespace {
 namespace fs = std::filesystem;
 using namespace Gdiplus;
 enum Id {
-    NewFile=100, ImportBin, ExportBin, ImportSheet, BrowseRoot, RootPath,
-    AtlasList, SpriteList, BoneList, CropTool, BoneTool, NameField, Rename,
-    Attach, Timeline, FrameCount, FPS, Loop, Apply, Status, FrameLabel, CanvasW, CanvasH,
-    PlaceTool, AtlasTitle, RigTitle, RootLabel, AtlasLabel, SpriteLabel, BoneLabel, NameLabel,
-    TimelineLabel, FramesLabel, FPSLabel, CanvasLabel
+    NewFile = 100,
+    ImportBin,
+    ExportBin,
+    ImportSheet,
+    BrowseRoot,
+    RootPath,
+    AtlasList,
+    SpriteList,
+    BoneList,
+    CropTool,
+    BoneTool,
+    NameField,
+    Rename,
+    Attach,
+    Timeline,
+    FrameCount,
+    FPS,
+    Loop,
+    Apply,
+    Status,
+    FrameLabel,
+    CanvasW,
+    CanvasH,
+    PlaceTool,
+    AtlasTitle,
+    RigTitle,
+    RootLabel,
+    AtlasLabel,
+    SpriteLabel,
+    BoneLabel,
+    NameLabel,
+    TimelineLabel,
+    FramesLabel,
+    FPSLabel,
+    CanvasLabel
 };
 struct Sheet {
     std::unique_ptr<Bitmap> bitmap;
     std::vector<std::uint8_t> pixels;
 };
 struct Affine {
-    float a=1,b=0,c=0,d=1,x=0,y=0;
-    PointF apply(float px,float py) const { return {a*px+c*py+x,b*px+d*py+y}; }
-    PointF inverse(float px,float py) const {
-        const float det=a*d-b*c;
-        if (std::abs(det)<0.000001f) throw std::runtime_error("Parent bone transform is singular.");
-        px-=x; py-=y;
-        return {(d*px-c*py)/det,(-b*px+a*py)/det};
+    float a = 1, b = 0, c = 0, d = 1, x = 0, y = 0;
+    PointF apply(float px, float py) const { return {a * px + c * py + x, b * px + d * py + y}; }
+    PointF inverse(float px, float py) const {
+        const float det = a * d - b * c;
+        if (std::abs(det) < 0.000001f)
+            throw std::runtime_error("Parent bone transform is singular.");
+        px -= x;
+        py -= y;
+        return {(d * px - c * py) / det, (-b * px + a * py) / det};
     }
 };
-Affine compose(const Affine& p,const Affine& q) {
-    const auto o=p.apply(q.x,q.y);
-    return {p.a*q.a+p.c*q.b,p.b*q.a+p.d*q.b,p.a*q.c+p.c*q.d,
-            p.b*q.c+p.d*q.d,o.X,o.Y};
+Affine compose(const Affine& p, const Affine& q) {
+    const auto o = p.apply(q.x, q.y);
+    return {p.a * q.a + p.c * q.b,
+            p.b * q.a + p.d * q.b,
+            p.a * q.c + p.c * q.d,
+            p.b * q.c + p.d * q.d,
+            o.X,
+            o.Y};
 }
 Affine transform(const mag::Pose& p) {
-    const auto co=std::cos(p.rotation),si=std::sin(p.rotation);
-    return {co*p.scaleX,si*p.scaleX,-si*p.scaleY,co*p.scaleY,p.x,p.y};
+    const auto co = std::cos(p.rotation), si = std::sin(p.rotation);
+    return {co * p.scaleX, si * p.scaleX, -si * p.scaleY, co * p.scaleY, p.x, p.y};
 }
 
 mag::Animation model;
 std::vector<Sheet> sheets;
 fs::path assetRoot;
-int atlasIndex=-1, spriteIndex=-1, boneIndex=-1, frameIndex=0;
-bool boneMode=false, placeMode=false, dragging=false, dirty=false;
-POINT dragStart{},dragEnd{};
-RECT atlasView{},rigView{};
-HWND mainWindow=nullptr;
+int atlasIndex = -1, spriteIndex = -1, boneIndex = -1, frameIndex = 0;
+bool boneMode = false, placeMode = false, dragging = false, dirty = false;
+POINT dragStart{}, dragEnd{};
+RECT atlasView{}, rigView{};
+HWND mainWindow = nullptr;
 
 std::wstring wide(const std::string& str) {
-    if (str.empty()) return {};
-    const int n=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,str.data(),static_cast<int>(str.size()),nullptr,0);
-    if (!n) throw std::runtime_error("Invalid UTF-8 name.");
-    std::wstring out(n,L' ');
-    MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,str.data(),static_cast<int>(str.size()),out.data(),n);
+    if (str.empty())
+        return {};
+    const int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, str.data(),
+                                      static_cast<int>(str.size()), nullptr, 0);
+    if (!n)
+        throw std::runtime_error("Invalid UTF-8 name.");
+    std::wstring out(n, L' ');
+    MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, str.data(), static_cast<int>(str.size()),
+                        out.data(), n);
     return out;
 }
 std::string utf8(const std::wstring& str) {
-    if (str.empty()) return {};
-    const int n=WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,str.data(),static_cast<int>(str.size()),nullptr,0,nullptr,nullptr);
-    if (!n) throw std::runtime_error("Invalid Unicode name.");
-    std::string out(n,' ');
-    WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,str.data(),static_cast<int>(str.size()),out.data(),n,nullptr,nullptr);
+    if (str.empty())
+        return {};
+    const int n = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, str.data(),
+                                      static_cast<int>(str.size()), nullptr, 0, nullptr, nullptr);
+    if (!n)
+        throw std::runtime_error("Invalid Unicode name.");
+    std::string out(n, ' ');
+    WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, str.data(), static_cast<int>(str.size()),
+                        out.data(), n, nullptr, nullptr);
     return out;
 }
 std::wstring textOf(int id) {
-    HWND c=GetDlgItem(mainWindow,id);
-    std::wstring out(GetWindowTextLengthW(c)+1,L'\0');
-    int n=GetWindowTextW(c,out.data(),static_cast<int>(out.size()));
+    HWND c = GetDlgItem(mainWindow, id);
+    std::wstring out(GetWindowTextLengthW(c) + 1, L'\0');
+    int n = GetWindowTextW(c, out.data(), static_cast<int>(out.size()));
     out.resize(n);
     return out;
 }
-void set(int id,const std::wstring& text) { SetDlgItemTextW(mainWindow,id,text.c_str()); }
-void status(const std::wstring& text) { set(Status,text); }
-void repaint() { InvalidateRect(mainWindow,nullptr,FALSE); }
-HWND add(int id,const wchar_t* cls,const wchar_t* title,DWORD style=0,DWORD ex=0) {
-    HWND c=CreateWindowExW(ex,cls,title,WS_CHILD|WS_VISIBLE|style,0,0,1,1,mainWindow,
-        reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),GetModuleHandleW(nullptr),nullptr);
-    SendMessageW(c,WM_SETFONT,reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)),TRUE);
+void set(int id, const std::wstring& text) { SetDlgItemTextW(mainWindow, id, text.c_str()); }
+void status(const std::wstring& text) { set(Status, text); }
+void repaint() { InvalidateRect(mainWindow, nullptr, FALSE); }
+HWND add(int id, const wchar_t* cls, const wchar_t* title, DWORD style = 0, DWORD ex = 0) {
+    HWND c = CreateWindowExW(ex, cls, title, WS_CHILD | WS_VISIBLE | style, 0, 0, 1, 1, mainWindow,
+                             reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),
+                             GetModuleHandleW(nullptr), nullptr);
+    SendMessageW(c, WM_SETFONT, reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)), TRUE);
     return c;
 }
-void move(int id,int x,int y,int w,int h) { MoveWindow(GetDlgItem(mainWindow,id),x,y,std::max(1,w),std::max(1,h),TRUE); }
-void label(int id,const wchar_t* text) { add(id,L"STATIC",text); }
-void button(int id,const wchar_t* text) { add(id,L"BUTTON",text,WS_TABSTOP|BS_PUSHBUTTON); }
-void edit(int id,const wchar_t* text,bool numeric=false) {
-    add(id,L"EDIT",text,WS_TABSTOP|ES_AUTOHSCROLL|(numeric?ES_NUMBER:0),WS_EX_CLIENTEDGE);
+void move(int id, int x, int y, int w, int h) {
+    MoveWindow(GetDlgItem(mainWindow, id), x, y, std::max(1, w), std::max(1, h), TRUE);
 }
-void list(int id) { add(id,L"LISTBOX",L"",WS_TABSTOP|WS_VSCROLL|LBS_NOTIFY|LBS_NOINTEGRALHEIGHT,WS_EX_CLIENTEDGE); }
-void listAdd(int id,const std::wstring& s) { SendDlgItemMessageW(mainWindow,id,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(s.c_str())); }
-int selection(int id) { return static_cast<int>(SendDlgItemMessageW(mainWindow,id,LB_GETCURSEL,0,0)); }
+void label(int id, const wchar_t* text) { add(id, L"STATIC", text); }
+void button(int id, const wchar_t* text) { add(id, L"BUTTON", text, WS_TABSTOP | BS_PUSHBUTTON); }
+void edit(int id, const wchar_t* text, bool numeric = false) {
+    add(id, L"EDIT", text, WS_TABSTOP | ES_AUTOHSCROLL | (numeric ? ES_NUMBER : 0),
+        WS_EX_CLIENTEDGE);
+}
+void list(int id) {
+    add(id, L"LISTBOX", L"", WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT,
+        WS_EX_CLIENTEDGE);
+}
+void listAdd(int id, const std::wstring& s) {
+    SendDlgItemMessageW(mainWindow, id, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(s.c_str()));
+}
+int selection(int id) {
+    return static_cast<int>(SendDlgItemMessageW(mainWindow, id, LB_GETCURSEL, 0, 0));
+}
 void refreshLists() {
-    for (int id:{AtlasList,SpriteList,BoneList}) SendDlgItemMessageW(mainWindow,id,LB_RESETCONTENT,0,0);
-    for (const auto& a:model.atlases) listAdd(AtlasList,wide(a.path));
-    for (const auto& s:model.sprites) listAdd(SpriteList,wide(s.name));
-    listAdd(BoneList,L"(No parent / unbound)");
-    for (const auto& b:model.bones) {
-        int depth=0;
-        for (auto p=b.parent;p!=mag::noBone;p=model.bones[p].parent) ++depth;
-        listAdd(BoneList,std::wstring(depth*2,L' ')+wide(b.name));
+    for (int id : {AtlasList, SpriteList, BoneList})
+        SendDlgItemMessageW(mainWindow, id, LB_RESETCONTENT, 0, 0);
+    for (const auto& a : model.atlases)
+        listAdd(AtlasList, wide(a.path));
+    for (const auto& s : model.sprites)
+        listAdd(SpriteList, wide(s.name));
+    listAdd(BoneList, L"(No parent / unbound)");
+    for (const auto& b : model.bones) {
+        int depth = 0;
+        for (auto p = b.parent; p != mag::noBone; p = model.bones[p].parent)
+            ++depth;
+        listAdd(BoneList, std::wstring(depth * 2, L' ') + wide(b.name));
     }
-    SendDlgItemMessageW(mainWindow,AtlasList,LB_SETCURSEL,atlasIndex,0);
-    SendDlgItemMessageW(mainWindow,SpriteList,LB_SETCURSEL,spriteIndex,0);
-    SendDlgItemMessageW(mainWindow,BoneList,LB_SETCURSEL,boneIndex+1,0);
+    SendDlgItemMessageW(mainWindow, AtlasList, LB_SETCURSEL, atlasIndex, 0);
+    SendDlgItemMessageW(mainWindow, SpriteList, LB_SETCURSEL, spriteIndex, 0);
+    SendDlgItemMessageW(mainWindow, BoneList, LB_SETCURSEL, boneIndex + 1, 0);
 }
 void refreshTimeline() {
-    frameIndex=std::clamp(frameIndex,0,static_cast<int>(model.frames.size())-1);
-    SendDlgItemMessageW(mainWindow,Timeline,TBM_SETRANGEMIN,FALSE,0);
-    SendDlgItemMessageW(mainWindow,Timeline,TBM_SETRANGEMAX,TRUE,static_cast<LPARAM>(model.frames.size()-1));
-    SendDlgItemMessageW(mainWindow,Timeline,TBM_SETPOS,TRUE,frameIndex);
-    set(FrameLabel,L"Frame "+std::to_wstring(frameIndex+1)+L" / "+std::to_wstring(model.frames.size()));
+    frameIndex = std::clamp(frameIndex, 0, static_cast<int>(model.frames.size()) - 1);
+    SendDlgItemMessageW(mainWindow, Timeline, TBM_SETRANGEMIN, FALSE, 0);
+    SendDlgItemMessageW(mainWindow, Timeline, TBM_SETRANGEMAX, TRUE,
+                        static_cast<LPARAM>(model.frames.size() - 1));
+    SendDlgItemMessageW(mainWindow, Timeline, TBM_SETPOS, TRUE, frameIndex);
+    set(FrameLabel, L"Frame " + std::to_wstring(frameIndex + 1) + L" / " +
+                        std::to_wstring(model.frames.size()));
     repaint();
 }
 void refreshSettings() {
-    set(FrameCount,std::to_wstring(model.frames.size())); set(FPS,std::to_wstring(model.fps));
-    set(CanvasW,std::to_wstring(model.width)); set(CanvasH,std::to_wstring(model.height));
-    CheckDlgButton(mainWindow,Loop,model.loop?BST_CHECKED:BST_UNCHECKED);
+    set(FrameCount, std::to_wstring(model.frames.size()));
+    set(FPS, std::to_wstring(model.fps));
+    set(CanvasW, std::to_wstring(model.width));
+    set(CanvasH, std::to_wstring(model.height));
+    CheckDlgButton(mainWindow, Loop, model.loop ? BST_CHECKED : BST_UNCHECKED);
     refreshTimeline();
 }
 bool discard() {
-    return !dirty || MessageBoxW(mainWindow,L"Discard unsaved changes?",L"MonsterAnimatorG",MB_YESNO|MB_ICONQUESTION)==IDYES;
+    return !dirty || MessageBoxW(mainWindow, L"Discard unsaved changes?", L"MonsterAnimatorG",
+                                 MB_YESNO | MB_ICONQUESTION) == IDYES;
 }
 void reset() {
-    model={}; model.width=512; model.height=512; mag::initialize(model);
-    sheets.clear(); atlasIndex=spriteIndex=boneIndex=-1; frameIndex=0;
-    dirty=false; boneMode=false; placeMode=false;
-    set(NameField,L""); refreshLists(); refreshSettings(); status(L"Import a sprite sheet to start.");
+    model = {};
+    model.width = 512;
+    model.height = 512;
+    mag::initialize(model);
+    sheets.clear();
+    atlasIndex = spriteIndex = boneIndex = -1;
+    frameIndex = 0;
+    dirty = false;
+    boneMode = false;
+    placeMode = false;
+    set(NameField, L"");
+    refreshLists();
+    refreshSettings();
+    status(L"Import a sprite sheet to start.");
 }
-bool pick(wchar_t (&path)[32768],const wchar_t* filter,const wchar_t* ext,bool save) {
-    OPENFILENAMEW f{}; f.lStructSize=sizeof(f); f.hwndOwner=mainWindow;
-    f.lpstrFile=path; f.nMaxFile=32768; f.lpstrFilter=filter; f.lpstrDefExt=ext;
-    f.Flags=OFN_EXPLORER|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR|(save?OFN_OVERWRITEPROMPT:OFN_FILEMUSTEXIST);
-    return (save?GetSaveFileNameW(&f):GetOpenFileNameW(&f))!=FALSE;
+bool pick(wchar_t (&path)[32768], const wchar_t* filter, const wchar_t* ext, bool save) {
+    OPENFILENAMEW f{};
+    f.lStructSize = sizeof(f);
+    f.hwndOwner = mainWindow;
+    f.lpstrFile = path;
+    f.nMaxFile = 32768;
+    f.lpstrFilter = filter;
+    f.lpstrDefExt = ext;
+    f.Flags = OFN_EXPLORER | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR |
+              (save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST);
+    return (save ? GetSaveFileNameW(&f) : GetOpenFileNameW(&f)) != FALSE;
 }
 bool chooseRoot() {
-    BROWSEINFOW b{}; b.hwndOwner=mainWindow; b.lpszTitle=L"Choose the game's asset root (folder containing gfx)";
-    b.ulFlags=BIF_RETURNONLYFSDIRS|BIF_NEWDIALOGSTYLE;
-    auto pid=SHBrowseForFolderW(&b);
-    if (!pid) return false;
+    BROWSEINFOW b{};
+    b.hwndOwner = mainWindow;
+    b.lpszTitle = L"Choose the game's asset root (folder containing gfx)";
+    b.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
+    auto pid = SHBrowseForFolderW(&b);
+    if (!pid)
+        return false;
     wchar_t path[MAX_PATH]{};
-    BOOL ok=SHGetPathFromIDListW(pid,path);
+    BOOL ok = SHGetPathFromIDListW(pid, path);
     CoTaskMemFree(pid);
-    if (ok) { assetRoot=fs::path(path); set(RootPath,assetRoot.wstring()); }
-    return ok!=FALSE;
+    if (ok) {
+        assetRoot = fs::path(path);
+        set(RootPath, assetRoot.wstring());
+    }
+    return ok != FALSE;
 }
 fs::path root() {
-    auto p=fs::path(textOf(RootPath));
-    if (p.empty() || !fs::is_directory(p)) throw std::runtime_error("Choose the game asset root first.");
+    auto p = fs::path(textOf(RootPath));
+    if (p.empty() || !fs::is_directory(p))
+        throw std::runtime_error("Choose the game asset root first.");
     return fs::weakly_canonical(p);
 }
 Sheet readSheet(const fs::path& path) {
     Sheet s;
-    s.bitmap=std::make_unique<Bitmap>(path.c_str(),FALSE);
-    if (s.bitmap->GetLastStatus()!=Ok) throw std::runtime_error("Could not open sprite sheet.");
-    const auto w=s.bitmap->GetWidth(),h=s.bitmap->GetHeight();
-    if (!w || !h || w>8192 || h>8192) throw std::runtime_error("Sprite sheet dimensions must be 1-8192.");
-    s.pixels.resize(std::size_t(w)*h*4);
-    Rect rect(0,0,static_cast<INT>(w),static_cast<INT>(h)); BitmapData bits{};
-    if (s.bitmap->LockBits(&rect,ImageLockModeRead,PixelFormat32bppARGB,&bits)!=Ok)
+    s.bitmap = std::make_unique<Bitmap>(path.c_str(), FALSE);
+    if (s.bitmap->GetLastStatus() != Ok)
+        throw std::runtime_error("Could not open sprite sheet.");
+    const auto w = s.bitmap->GetWidth(), h = s.bitmap->GetHeight();
+    if (!w || !h || w > 8192 || h > 8192)
+        throw std::runtime_error("Sprite sheet dimensions must be 1-8192.");
+    s.pixels.resize(std::size_t(w) * h * 4);
+    Rect rect(0, 0, static_cast<INT>(w), static_cast<INT>(h));
+    BitmapData bits{};
+    if (s.bitmap->LockBits(&rect, ImageLockModeRead, PixelFormat32bppARGB, &bits) != Ok)
         throw std::runtime_error("Could not access sprite alpha.");
-    for (UINT y=0;y<h;++y)
-        std::memcpy(s.pixels.data()+std::size_t(y)*w*4,
-                    static_cast<const std::uint8_t*>(bits.Scan0)+static_cast<std::ptrdiff_t>(y)*bits.Stride,
-                    std::size_t(w)*4);
+    for (UINT y = 0; y < h; ++y)
+        std::memcpy(s.pixels.data() + std::size_t(y) * w * 4,
+                    static_cast<const std::uint8_t*>(bits.Scan0) +
+                        static_cast<std::ptrdiff_t>(y) * bits.Stride,
+                    std::size_t(w) * 4);
     s.bitmap->UnlockBits(&bits);
     return s;
 }
 void reloadSheets() {
-    sheets.clear(); sheets.resize(model.atlases.size());
-    std::size_t missing=0;
-    for (std::size_t i=0;i<model.atlases.size();++i) {
+    sheets.clear();
+    sheets.resize(model.atlases.size());
+    std::size_t missing = 0;
+    for (std::size_t i = 0; i < model.atlases.size(); ++i) {
         try {
-            const auto& a=model.atlases[i];
-            auto s=readSheet(root()/fs::path(wide(a.path)));
-            if (s.bitmap->GetWidth()!=a.width || s.bitmap->GetHeight()!=a.height)
+            const auto& a = model.atlases[i];
+            auto s = readSheet(root() / fs::path(wide(a.path)));
+            if (s.bitmap->GetWidth() != a.width || s.bitmap->GetHeight() != a.height)
                 throw std::runtime_error("Atlas dimensions changed.");
-            sheets[i]=std::move(s);
-        } catch (...) { ++missing; }
+            sheets[i] = std::move(s);
+        } catch (...) {
+            ++missing;
+        }
     }
-    status(missing?L"Missing or mismatched sheets: "+std::to_wstring(missing)+L". Set the correct asset root.":L"All referenced sprite sheets loaded.");
+    status(missing ? L"Missing or mismatched sheets: " + std::to_wstring(missing) +
+                         L". Set the correct asset root."
+                   : L"All referenced sprite sheets loaded.");
     repaint();
 }
 void importSheet() {
     wchar_t path[32768]{};
-    if (!pick(path,L"PNG sprite sheet (*.png)\0*.png\0\0",L"png",false)) return;
-    fs::path full=fs::weakly_canonical(path);
+    if (!pick(path, L"PNG sprite sheet (*.png)\0*.png\0\0", L"png", false))
+        return;
+    fs::path full = fs::weakly_canonical(path);
     std::string relative;
-    auto getRelative=[&] {
-        relative=utf8(full.lexically_relative(root()).generic_wstring());
+    auto getRelative = [&] {
+        relative = utf8(full.lexically_relative(root()).generic_wstring());
         return mag::validAssetPath(relative);
     };
     if (!getRelative()) {
-        if (MessageBoxW(mainWindow,L"The PNG is outside the asset root. Choose its game root?",L"Asset path",MB_YESNO|MB_ICONQUESTION)!=IDYES || !chooseRoot()) return;
-        if (!getRelative()) throw std::runtime_error("PNG must be inside the asset root.");
+        if (MessageBoxW(mainWindow, L"The PNG is outside the asset root. Choose its game root?",
+                        L"Asset path", MB_YESNO | MB_ICONQUESTION) != IDYES ||
+            !chooseRoot())
+            return;
+        if (!getRelative())
+            throw std::runtime_error("PNG must be inside the asset root.");
         reloadSheets();
     }
-    for (std::size_t i=0;i<model.atlases.size();++i)
-        if (model.atlases[i].path==relative) {
-            atlasIndex=static_cast<int>(i); refreshLists(); repaint(); return;
+    for (std::size_t i = 0; i < model.atlases.size(); ++i)
+        if (model.atlases[i].path == relative) {
+            atlasIndex = static_cast<int>(i);
+            refreshLists();
+            repaint();
+            return;
         }
-    if (model.atlases.size()>=64) throw std::runtime_error("Atlas limit reached.");
-    auto s=readSheet(full);
-    model.atlases.push_back({relative,s.bitmap->GetWidth(),s.bitmap->GetHeight()});
-    sheets.push_back(std::move(s)); atlasIndex=static_cast<int>(sheets.size()-1);
-    dirty=true; boneMode=false; placeMode=false; refreshLists(); repaint();
+    if (model.atlases.size() >= 64)
+        throw std::runtime_error("Atlas limit reached.");
+    auto s = readSheet(full);
+    model.atlases.push_back({relative, s.bitmap->GetWidth(), s.bitmap->GetHeight()});
+    sheets.push_back(std::move(s));
+    atlasIndex = static_cast<int>(sheets.size() - 1);
+    dirty = true;
+    boneMode = false;
+    placeMode = false;
+    refreshLists();
+    repaint();
     status(L"Drag a rectangle in the sprite sheet to create a sprite.");
 }
 void importBin() {
-    if (!discard()) return;
+    if (!discard())
+        return;
     wchar_t path[32768]{};
-    if (!pick(path,L"MonsterAnimatorG (*.bin)\0*.bin\0\0",L"bin",false)) return;
-    auto next=mag::importBin(path);
-    model=std::move(next); dirty=false;
-    atlasIndex=model.atlases.empty()?-1:0; spriteIndex=boneIndex=-1; frameIndex=0;
-    refreshLists(); refreshSettings(); reloadSheets(); set(NameField,L"");
+    if (!pick(path, L"MonsterAnimatorG (*.bin)\0*.bin\0\0", L"bin", false))
+        return;
+    auto next = mag::importBin(path);
+    model = std::move(next);
+    dirty = false;
+    atlasIndex = model.atlases.empty() ? -1 : 0;
+    spriteIndex = boneIndex = -1;
+    frameIndex = 0;
+    refreshLists();
+    refreshSettings();
+    reloadSheets();
+    set(NameField, L"");
 }
-std::uint32_t number(int id,std::uint32_t limit) {
-    BOOL ok=FALSE; const auto n=GetDlgItemInt(mainWindow,id,&ok,FALSE);
-    if (!ok || n<1 || n>limit) throw std::runtime_error("Invalid frame count, FPS, or canvas size.");
+std::uint32_t number(int id, std::uint32_t limit) {
+    BOOL ok = FALSE;
+    const auto n = GetDlgItemInt(mainWindow, id, &ok, FALSE);
+    if (!ok || n < 1 || n > limit)
+        throw std::runtime_error("Invalid frame count, FPS, or canvas size.");
     return n;
 }
 void applySettings() {
-    const auto count=number(FrameCount,100000),fps=number(FPS,240),w=number(CanvasW,8192),h=number(CanvasH,8192);
-    if (std::uint64_t(count)*(4+24*model.bones.size()+28*model.sprites.size())>mag::maxPayload/2)
+    const auto count = number(FrameCount, 100000), fps = number(FPS, 240),
+               w = number(CanvasW, 8192), h = number(CanvasH, 8192);
+    if (std::uint64_t(count) * (4 + 24 * model.bones.size() + 28 * model.sprites.size()) >
+        mag::maxPayload / 2)
         throw std::runtime_error("Timeline is too large.");
-    if (count<model.frames.size() && MessageBoxW(mainWindow,L"Remove frames at the end of the timeline?",L"Timeline",MB_YESNO|MB_ICONQUESTION)!=IDYES) {
-        refreshSettings(); return;
+    if (count < model.frames.size() &&
+        MessageBoxW(mainWindow, L"Remove frames at the end of the timeline?", L"Timeline",
+                    MB_YESNO | MB_ICONQUESTION) != IDYES) {
+        refreshSettings();
+        return;
     }
-    auto last=model.frames.back();
-    model.frames.resize(count,last);
-    model.fps=fps; model.width=w; model.height=h; model.loop=IsDlgButtonChecked(mainWindow,Loop)==BST_CHECKED;
-    dirty=true; refreshSettings();
+    auto last = model.frames.back();
+    model.frames.resize(count, last);
+    model.fps = fps;
+    model.width = w;
+    model.height = h;
+    model.loop = IsDlgButtonChecked(mainWindow, Loop) == BST_CHECKED;
+    dirty = true;
+    refreshSettings();
 }
 void exportBin() {
-    const auto count=number(FrameCount,100000),fps=number(FPS,240),w=number(CanvasW,8192),h=number(CanvasH,8192);
-    if (count!=model.frames.size() || fps!=model.fps || w!=model.width || h!=model.height) {
-        status(L"Apply pending timeline/canvas settings before exporting."); return;
+    const auto count = number(FrameCount, 100000), fps = number(FPS, 240),
+               w = number(CanvasW, 8192), h = number(CanvasH, 8192);
+    if (count != model.frames.size() || fps != model.fps || w != model.width || h != model.height) {
+        status(L"Apply pending timeline/canvas settings before exporting.");
+        return;
     }
-    model.loop=IsDlgButtonChecked(mainWindow,Loop)==BST_CHECKED;
+    model.loop = IsDlgButtonChecked(mainWindow, Loop) == BST_CHECKED;
     wchar_t path[32768]{};
-    if (!pick(path,L"MonsterAnimatorG (*.bin)\0*.bin\0\0",L"bin",true)) return;
-    mag::exportBin(path,model);
-    dirty=false; status(L"Exported compressed MAG3 BIN (no embedded textures).");
+    if (!pick(path, L"MonsterAnimatorG (*.bin)\0*.bin\0\0", L"bin", true))
+        return;
+    mag::exportBin(path, model);
+    dirty = false;
+    status(L"Exported compressed MAG3 BIN (no embedded textures).");
 }
-RectF fitted(const RECT& r,float w,float h) {
-    const float s=std::min(float(r.right-r.left)/w,float(r.bottom-r.top)/h);
-    return {float(r.left)+(float(r.right-r.left)-w*s)/2,float(r.top)+(float(r.bottom-r.top)-h*s)/2,w*s,h*s};
+RectF fitted(const RECT& r, float w, float h) {
+    const float s = std::min(float(r.right - r.left) / w, float(r.bottom - r.top) / h);
+    return {float(r.left) + (float(r.right - r.left) - w * s) / 2,
+            float(r.top) + (float(r.bottom - r.top) - h * s) / 2, w * s, h * s};
 }
 RectF atlasRect() {
-    const auto& a=model.atlases[atlasIndex]; return fitted(atlasView,float(a.width),float(a.height));
+    const auto& a = model.atlases[atlasIndex];
+    return fitted(atlasView, float(a.width), float(a.height));
 }
 PointF atlasPoint(POINT p) {
-    const auto r=atlasRect(); const auto& a=model.atlases[atlasIndex];
-    return {std::clamp((p.x-r.X)*a.width/r.Width,0.0f,float(a.width)),
-            std::clamp((p.y-r.Y)*a.height/r.Height,0.0f,float(a.height))};
+    const auto r = atlasRect();
+    const auto& a = model.atlases[atlasIndex];
+    return {std::clamp((p.x - r.X) * a.width / r.Width, 0.0f, float(a.width)),
+            std::clamp((p.y - r.Y) * a.height / r.Height, 0.0f, float(a.height))};
 }
-bool contains(const RectF& r,POINT p) { return p.x>=r.X && p.y>=r.Y && p.x<r.GetRight() && p.y<r.GetBottom(); }
-bool canCrop() { return atlasIndex>=0 && static_cast<std::size_t>(atlasIndex)<sheets.size() && sheets[atlasIndex].bitmap!=nullptr; }
+bool contains(const RectF& r, POINT p) {
+    return p.x >= r.X && p.y >= r.Y && p.x < r.GetRight() && p.y < r.GetBottom();
+}
+bool canCrop() {
+    return atlasIndex >= 0 && static_cast<std::size_t>(atlasIndex) < sheets.size() &&
+           sheets[atlasIndex].bitmap != nullptr;
+}
 void createSprite() {
-    if (std::abs(dragStart.x-dragEnd.x)<2 || std::abs(dragStart.y-dragEnd.y)<2) return;
-    const auto a=atlasPoint(dragStart),b=atlasPoint(dragEnd);
-    auto x=static_cast<std::uint32_t>(std::floor(std::min(a.X,b.X)));
-    auto y=static_cast<std::uint32_t>(std::floor(std::min(a.Y,b.Y)));
-    auto right=static_cast<std::uint32_t>(std::ceil(std::max(a.X,b.X)));
-    auto bottom=static_cast<std::uint32_t>(std::ceil(std::max(a.Y,b.Y)));
-    if (right<=x || bottom<=y) return;
-    if (model.sprites.size()>=10000 || std::uint64_t(model.frames.size())*(4+24*model.bones.size()+28*(model.sprites.size()+1))>mag::maxPayload/2)
+    if (std::abs(dragStart.x - dragEnd.x) < 2 || std::abs(dragStart.y - dragEnd.y) < 2)
+        return;
+    const auto a = atlasPoint(dragStart), b = atlasPoint(dragEnd);
+    auto x = static_cast<std::uint32_t>(std::floor(std::min(a.X, b.X)));
+    auto y = static_cast<std::uint32_t>(std::floor(std::min(a.Y, b.Y)));
+    auto right = static_cast<std::uint32_t>(std::ceil(std::max(a.X, b.X)));
+    auto bottom = static_cast<std::uint32_t>(std::ceil(std::max(a.Y, b.Y)));
+    if (right <= x || bottom <= y)
+        return;
+    if (model.sprites.size() >= 10000 ||
+        std::uint64_t(model.frames.size()) *
+                (4 + 24 * model.bones.size() + 28 * (model.sprites.size() + 1)) >
+            mag::maxPayload / 2)
         throw std::runtime_error("Sprite limit reached.");
-    mag::Crop crop{x,y,right-x,bottom-y};
-    const auto& atlas=model.atlases[atlasIndex];
-    auto better=mag::trimCrop(crop,sheets[atlasIndex].pixels,atlas.width,atlas.height);
-    if (better.width!=crop.width || better.height!=crop.height) {
-        auto msg=L"Remove transparent margins?\n"+std::to_wstring(crop.width)+L" x "+std::to_wstring(crop.height)+
-            L" -> "+std::to_wstring(better.width)+L" x "+std::to_wstring(better.height)+L" pixels.";
-        if (MessageBoxW(mainWindow,msg.c_str(),L"Better crop?",MB_YESNO|MB_ICONQUESTION)==IDYES) crop=better;
+    mag::Crop crop{x, y, right - x, bottom - y};
+    const auto& atlas = model.atlases[atlasIndex];
+    auto better = mag::trimCrop(crop, sheets[atlasIndex].pixels, atlas.width, atlas.height);
+    if (better.width != crop.width || better.height != crop.height) {
+        auto msg = L"Remove transparent margins?\n" + std::to_wstring(crop.width) + L" x " +
+                   std::to_wstring(crop.height) + L" -> " + std::to_wstring(better.width) + L" x " +
+                   std::to_wstring(better.height) + L" pixels.";
+        if (MessageBoxW(mainWindow, msg.c_str(), L"Better crop?", MB_YESNO | MB_ICONQUESTION) ==
+            IDYES)
+            crop = better;
     }
     mag::Sprite s;
-    s.name="sprite_"+std::to_string(model.sprites.size()+1); s.atlas=static_cast<std::uint32_t>(atlasIndex);
-    s.crop=crop; s.pivotX=crop.width/2.0f; s.pivotY=crop.height/2.0f;
-    spriteIndex=static_cast<int>(model.sprites.size());
+    s.name = "sprite_" + std::to_string(model.sprites.size() + 1);
+    s.atlas = static_cast<std::uint32_t>(atlasIndex);
+    s.crop = crop;
+    s.pivotX = crop.width / 2.0f;
+    s.pivotY = crop.height / 2.0f;
+    spriteIndex = static_cast<int>(model.sprites.size());
     model.sprites.push_back(s);
-    mag::Pose p; p.x=model.width/2.0f; p.y=model.height/2.0f;
-    for (auto& f:model.frames) f.sprites.push_back({static_cast<std::uint32_t>(spriteIndex),p});
-    dirty=true; set(NameField,wide(s.name)); refreshLists(); repaint();
+    mag::Pose p;
+    p.x = model.width / 2.0f;
+    p.y = model.height / 2.0f;
+    for (auto& f : model.frames)
+        f.sprites.push_back({static_cast<std::uint32_t>(spriteIndex), p});
+    dirty = true;
+    set(NameField, wide(s.name));
+    refreshLists();
+    repaint();
     status(L"Sprite created. Select a bone and use Attach sprite to bind it.");
 }
 std::vector<Affine> worldBones(const mag::Frame& f) {
     std::vector<Affine> world;
     world.reserve(model.bones.size());
-    for (std::size_t i=0;i<model.bones.size();++i) {
-        auto t=transform(f.bones[i]);
-        const auto parent=model.bones[i].parent;
-        if (parent!=mag::noBone) t=compose(world[parent],t);
+    for (std::size_t i = 0; i < model.bones.size(); ++i) {
+        auto t = transform(f.bones[i]);
+        const auto parent = model.bones[i].parent;
+        if (parent != mag::noBone)
+            t = compose(world[parent], t);
         world.push_back(t);
     }
     return world;
 }
 void createBone(POINT point) {
-    auto r=fitted(rigView,float(model.width),float(model.height));
-    if (!contains(r,point)) return;
-    if (model.bones.size()>=1024 || std::uint64_t(model.frames.size())*(4+24*(model.bones.size()+1)+28*model.sprites.size())>mag::maxPayload/2)
+    auto r = fitted(rigView, float(model.width), float(model.height));
+    if (!contains(r, point))
+        return;
+    if (model.bones.size() >= 1024 ||
+        std::uint64_t(model.frames.size()) *
+                (4 + 24 * (model.bones.size() + 1) + 28 * model.sprites.size()) >
+            mag::maxPayload / 2)
         throw std::runtime_error("Bone limit reached.");
-    const auto parent=boneIndex<0?mag::noBone:static_cast<std::uint32_t>(boneIndex);
-    PointF p{(point.x-r.X)*model.width/r.Width,(point.y-r.Y)*model.height/r.Height};
-    if (parent!=mag::noBone) p=worldBones(model.frames[frameIndex])[parent].inverse(p.X,p.Y);
-    mag::Pose pose; pose.x=p.X; pose.y=p.Y;
-    model.bones.push_back({"bone_"+std::to_string(model.bones.size()+1),parent});
-    for (auto& frame:model.frames) frame.bones.push_back(pose);
-    boneIndex=static_cast<int>(model.bones.size()-1);
-    dirty=true; set(NameField,wide(model.bones.back().name)); refreshLists(); repaint();
+    const auto parent = boneIndex < 0 ? mag::noBone : static_cast<std::uint32_t>(boneIndex);
+    PointF p{(point.x - r.X) * model.width / r.Width, (point.y - r.Y) * model.height / r.Height};
+    if (parent != mag::noBone)
+        p = worldBones(model.frames[frameIndex])[parent].inverse(p.X, p.Y);
+    mag::Pose pose;
+    pose.x = p.X;
+    pose.y = p.Y;
+    model.bones.push_back({"bone_" + std::to_string(model.bones.size() + 1), parent});
+    for (auto& frame : model.frames)
+        frame.bones.push_back(pose);
+    boneIndex = static_cast<int>(model.bones.size() - 1);
+    dirty = true;
+    set(NameField, wide(model.bones.back().name));
+    refreshLists();
+    repaint();
     status(L"Bone created. Select a parent in the hierarchy or choose No parent.");
 }
 void attachSprite() {
-    if (spriteIndex<0) throw std::runtime_error("Select a sprite first.");
-    auto& sprite=model.sprites[spriteIndex];
-    const auto next=boneIndex<0?mag::noBone:static_cast<std::uint32_t>(boneIndex);
+    if (spriteIndex < 0)
+        throw std::runtime_error("Select a sprite first.");
+    auto& sprite = model.sprites[spriteIndex];
+    const auto next = boneIndex < 0 ? mag::noBone : static_cast<std::uint32_t>(boneIndex);
     // Static rig attachment preserves the origin in every frame; no keyframe editing.
     std::vector<PointF> positions;
-    for (const auto& frame:model.frames) {
-        const auto world=worldBones(frame);
-        for (const auto& entry:frame.sprites) if (entry.sprite==static_cast<std::uint32_t>(spriteIndex)) {
-            PointF p{entry.pose.x,entry.pose.y};
-            if (sprite.bone!=mag::noBone) p=world[sprite.bone].apply(p.X,p.Y);
-            if (next!=mag::noBone) p=world[next].inverse(p.X,p.Y);
-            positions.push_back(p);
-        }
+    for (const auto& frame : model.frames) {
+        const auto world = worldBones(frame);
+        for (const auto& entry : frame.sprites)
+            if (entry.sprite == static_cast<std::uint32_t>(spriteIndex)) {
+                PointF p{entry.pose.x, entry.pose.y};
+                if (sprite.bone != mag::noBone)
+                    p = world[sprite.bone].apply(p.X, p.Y);
+                if (next != mag::noBone)
+                    p = world[next].inverse(p.X, p.Y);
+                positions.push_back(p);
+            }
     }
-    std::size_t i=0;
-    for (auto& frame:model.frames)
-        for (auto& entry:frame.sprites) if (entry.sprite==static_cast<std::uint32_t>(spriteIndex)) {
-            entry.pose.x=positions[i].X; entry.pose.y=positions[i++].Y;
-        }
-    sprite.bone=next; dirty=true; repaint(); status(L"Sprite attachment updated.");
+    std::size_t i = 0;
+    for (auto& frame : model.frames)
+        for (auto& entry : frame.sprites)
+            if (entry.sprite == static_cast<std::uint32_t>(spriteIndex)) {
+                entry.pose.x = positions[i].X;
+                entry.pose.y = positions[i++].Y;
+            }
+    sprite.bone = next;
+    dirty = true;
+    repaint();
+    status(L"Sprite attachment updated.");
 }
 void placeSprite(POINT point) {
-    if (spriteIndex<0) throw std::runtime_error("Select a sprite to place.");
-    const auto r=fitted(rigView,float(model.width),float(model.height));
-    if (!contains(r,point)) return;
-    const auto& sprite=model.sprites[spriteIndex];
-    PointF p{(point.x-r.X)*model.width/r.Width,(point.y-r.Y)*model.height/r.Height};
-    if (sprite.bone!=mag::noBone) p=worldBones(model.frames[frameIndex])[sprite.bone].inverse(p.X,p.Y);
-    const auto& frame=model.frames[frameIndex];
-    const auto it=std::find_if(frame.sprites.begin(),frame.sprites.end(),[](const auto& entry) {
-        return entry.sprite==static_cast<std::uint32_t>(spriteIndex);
+    if (spriteIndex < 0)
+        throw std::runtime_error("Select a sprite to place.");
+    const auto r = fitted(rigView, float(model.width), float(model.height));
+    if (!contains(r, point))
+        return;
+    const auto& sprite = model.sprites[spriteIndex];
+    PointF p{(point.x - r.X) * model.width / r.Width, (point.y - r.Y) * model.height / r.Height};
+    if (sprite.bone != mag::noBone)
+        p = worldBones(model.frames[frameIndex])[sprite.bone].inverse(p.X, p.Y);
+    const auto& frame = model.frames[frameIndex];
+    const auto it = std::find_if(frame.sprites.begin(), frame.sprites.end(), [](const auto& entry) {
+        return entry.sprite == static_cast<std::uint32_t>(spriteIndex);
     });
-    if (it==frame.sprites.end()) throw std::runtime_error("Sprite is not visible on the selected frame.");
-    const float dx=p.X-it->pose.x,dy=p.Y-it->pose.y;
-    for (auto& f:model.frames) for (auto& entry:f.sprites)
-        if (entry.sprite==static_cast<std::uint32_t>(spriteIndex)) { entry.pose.x+=dx; entry.pose.y+=dy; }
-    dirty=true; repaint(); status(L"Sprite positioned across the rig, without creating animation keys.");
+    if (it == frame.sprites.end())
+        throw std::runtime_error("Sprite is not visible on the selected frame.");
+    const float dx = p.X - it->pose.x, dy = p.Y - it->pose.y;
+    for (auto& f : model.frames)
+        for (auto& entry : f.sprites)
+            if (entry.sprite == static_cast<std::uint32_t>(spriteIndex)) {
+                entry.pose.x += dx;
+                entry.pose.y += dy;
+            }
+    dirty = true;
+    repaint();
+    status(L"Sprite positioned across the rig, without creating animation keys.");
 }
-bool renameBone=false;
+bool renameBone = false;
 void renameSelected() {
-    const auto value=utf8(textOf(NameField));
-    if (value.empty() || value.size()>1024) throw std::runtime_error("Enter a non-empty name (up to 1024 bytes).");
-    if (renameBone && boneIndex>=0) model.bones[boneIndex].name=value;
-    else if (spriteIndex>=0) model.sprites[spriteIndex].name=value;
-    else throw std::runtime_error("Select a sprite or bone.");
-    dirty=true; refreshLists(); repaint();
+    const auto value = utf8(textOf(NameField));
+    if (value.empty() || value.size() > 1024)
+        throw std::runtime_error("Enter a non-empty name (up to 1024 bytes).");
+    if (renameBone && boneIndex >= 0)
+        model.bones[boneIndex].name = value;
+    else if (spriteIndex >= 0)
+        model.sprites[spriteIndex].name = value;
+    else
+        throw std::runtime_error("Select a sprite or bone.");
+    dirty = true;
+    refreshLists();
+    repaint();
 }
-void checker(Graphics& g,const RectF& r) {
-    SolidBrush bg(Color(255,48,52,60)),alt(Color(255,61,65,73));
-    g.FillRectangle(&bg,r);
-    for (int y=0;y<r.Height;y+=16) for (int x=0;x<r.Width;x+=16)
-        if ((x/16+y/16)%2==0) g.FillRectangle(&alt,r.X+x,r.Y+y,std::min(16.0f,r.Width-x),std::min(16.0f,r.Height-y));
+void checker(Graphics& g, const RectF& r) {
+    SolidBrush bg(Color(255, 48, 52, 60)), alt(Color(255, 61, 65, 73));
+    g.FillRectangle(&bg, r);
+    for (int y = 0; y < r.Height; y += 16)
+        for (int x = 0; x < r.Width; x += 16)
+            if ((x / 16 + y / 16) % 2 == 0)
+                g.FillRectangle(&alt, r.X + x, r.Y + y, std::min(16.0f, r.Width - x),
+                                std::min(16.0f, r.Height - y));
 }
 void draw(HDC dc) {
-    Graphics g(dc); g.SetInterpolationMode(InterpolationModeNearestNeighbor); g.SetPixelOffsetMode(PixelOffsetModeHalf);
-    SolidBrush dark(Color(255,30,33,40)); Pen border(Color(255,83,91,106)),cyan(Color(255,80,216,240),2),yellow(Color(255,248,190,80),2);
-    for (const auto& r:{atlasView,rigView}) {
-        RectF box(float(r.left),float(r.top),float(r.right-r.left),float(r.bottom-r.top));
-        g.FillRectangle(&dark,box); g.DrawRectangle(&border,box);
+    Graphics g(dc);
+    g.SetInterpolationMode(InterpolationModeNearestNeighbor);
+    g.SetPixelOffsetMode(PixelOffsetModeHalf);
+    SolidBrush dark(Color(255, 30, 33, 40));
+    Pen border(Color(255, 83, 91, 106)), cyan(Color(255, 80, 216, 240), 2),
+        yellow(Color(255, 248, 190, 80), 2);
+    for (const auto& r : {atlasView, rigView}) {
+        RectF box(float(r.left), float(r.top), float(r.right - r.left), float(r.bottom - r.top));
+        g.FillRectangle(&dark, box);
+        g.DrawRectangle(&border, box);
     }
     if (canCrop()) {
-        auto r=atlasRect(); const auto& a=model.atlases[atlasIndex];
-        checker(g,r); g.DrawImage(sheets[atlasIndex].bitmap.get(),r);
-        for (std::size_t i=0;i<model.sprites.size();++i) {
-            const auto& s=model.sprites[i];
-            if (s.atlas!=static_cast<std::uint32_t>(atlasIndex)) continue;
-            auto c=s.crop;
-            RectF cr(r.X+c.x*r.Width/a.width,r.Y+c.y*r.Height/a.height,c.width*r.Width/a.width,c.height*r.Height/a.height);
-            g.DrawRectangle(i==static_cast<std::size_t>(spriteIndex)?&yellow:&cyan,cr);
+        auto r = atlasRect();
+        const auto& a = model.atlases[atlasIndex];
+        checker(g, r);
+        g.DrawImage(sheets[atlasIndex].bitmap.get(), r);
+        for (std::size_t i = 0; i < model.sprites.size(); ++i) {
+            const auto& s = model.sprites[i];
+            if (s.atlas != static_cast<std::uint32_t>(atlasIndex))
+                continue;
+            auto c = s.crop;
+            RectF cr(r.X + c.x * r.Width / a.width, r.Y + c.y * r.Height / a.height,
+                     c.width * r.Width / a.width, c.height * r.Height / a.height);
+            g.DrawRectangle(i == static_cast<std::size_t>(spriteIndex) ? &yellow : &cyan, cr);
         }
         if (dragging) {
-            auto a=atlasPoint(dragStart),b=atlasPoint(dragEnd);
-            const auto& sheet=model.atlases[atlasIndex];
-            RectF cr(r.X+std::min(a.X,b.X)*r.Width/sheet.width,r.Y+std::min(a.Y,b.Y)*r.Height/sheet.height,
-                     std::abs(a.X-b.X)*r.Width/sheet.width,std::abs(a.Y-b.Y)*r.Height/sheet.height);
-            g.DrawRectangle(&yellow,cr);
+            auto a = atlasPoint(dragStart), b = atlasPoint(dragEnd);
+            const auto& sheet = model.atlases[atlasIndex];
+            RectF cr(r.X + std::min(a.X, b.X) * r.Width / sheet.width,
+                     r.Y + std::min(a.Y, b.Y) * r.Height / sheet.height,
+                     std::abs(a.X - b.X) * r.Width / sheet.width,
+                     std::abs(a.Y - b.Y) * r.Height / sheet.height);
+            g.DrawRectangle(&yellow, cr);
         }
     }
-    const auto r=fitted(rigView,float(model.width),float(model.height));
-    checker(g,r);
-    const float scale=r.Width/model.width;
-    const auto& frame=model.frames[frameIndex]; const auto world=worldBones(frame);
+    const auto r = fitted(rigView, float(model.width), float(model.height));
+    checker(g, r);
+    const float scale = r.Width / model.width;
+    const auto& frame = model.frames[frameIndex];
+    const auto world = worldBones(frame);
     std::vector<float> alpha;
-    for (std::size_t i=0;i<model.bones.size();++i) {
-        const auto p=model.bones[i].parent;
-        alpha.push_back(frame.bones[i].opacity*(p==mag::noBone?1.0f:alpha[p]));
+    for (std::size_t i = 0; i < model.bones.size(); ++i) {
+        const auto p = model.bones[i].parent;
+        alpha.push_back(frame.bones[i].opacity * (p == mag::noBone ? 1.0f : alpha[p]));
     }
-    auto state=g.Save(); g.SetClip(r);
-    for (const auto& entry:frame.sprites) {
-        const auto& s=model.sprites[entry.sprite]; const auto& sheet=sheets[s.atlas];
-        if (!sheet.bitmap) continue;
-        auto t=transform(entry.pose); float opacity=entry.pose.opacity;
-        if (s.bone!=mag::noBone) { t=compose(world[s.bone],t); opacity*=alpha[s.bone]; }
-        Matrix m(t.a*scale,t.b*scale,t.c*scale,t.d*scale,r.X+t.x*scale,r.Y+t.y*scale);
+    auto state = g.Save();
+    g.SetClip(r);
+    for (const auto& entry : frame.sprites) {
+        const auto& s = model.sprites[entry.sprite];
+        const auto& sheet = sheets[s.atlas];
+        if (!sheet.bitmap)
+            continue;
+        auto t = transform(entry.pose);
+        float opacity = entry.pose.opacity;
+        if (s.bone != mag::noBone) {
+            t = compose(world[s.bone], t);
+            opacity *= alpha[s.bone];
+        }
+        Matrix m(t.a * scale, t.b * scale, t.c * scale, t.d * scale, r.X + t.x * scale,
+                 r.Y + t.y * scale);
         g.SetTransform(&m);
-        ColorMatrix cm={{{1,0,0,0,0},{0,1,0,0,0},{0,0,1,0,0},{0,0,0,opacity,0},{0,0,0,0,1}}};
-        ImageAttributes attr; attr.SetColorMatrix(&cm);
-        g.DrawImage(sheet.bitmap.get(),RectF(-s.pivotX,-s.pivotY,float(s.crop.width),float(s.crop.height)),
-                    float(s.crop.x),float(s.crop.y),float(s.crop.width),float(s.crop.height),UnitPixel,&attr);
+        ColorMatrix cm = {{{1, 0, 0, 0, 0},
+                           {0, 1, 0, 0, 0},
+                           {0, 0, 1, 0, 0},
+                           {0, 0, 0, opacity, 0},
+                           {0, 0, 0, 0, 1}}};
+        ImageAttributes attr;
+        attr.SetColorMatrix(&cm);
+        g.DrawImage(sheet.bitmap.get(),
+                    RectF(-s.pivotX, -s.pivotY, float(s.crop.width), float(s.crop.height)),
+                    float(s.crop.x), float(s.crop.y), float(s.crop.width), float(s.crop.height),
+                    UnitPixel, &attr);
     }
     g.ResetTransform();
-    SolidBrush joint(Color(255,80,216,240)),selected(Color(255,248,190,80));
-    for (std::size_t i=0;i<world.size();++i) {
-        const float x=r.X+world[i].x*scale,y=r.Y+world[i].y*scale;
-        const auto p=model.bones[i].parent;
-        if (p!=mag::noBone) g.DrawLine(&cyan,r.X+world[p].x*scale,r.Y+world[p].y*scale,x,y);
-        g.FillEllipse(i==static_cast<std::size_t>(boneIndex)?&selected:&joint,x-5,y-5,10.0f,10.0f);
+    SolidBrush joint(Color(255, 80, 216, 240)), selected(Color(255, 248, 190, 80));
+    for (std::size_t i = 0; i < world.size(); ++i) {
+        const float x = r.X + world[i].x * scale, y = r.Y + world[i].y * scale;
+        const auto p = model.bones[i].parent;
+        if (p != mag::noBone)
+            g.DrawLine(&cyan, r.X + world[p].x * scale, r.Y + world[p].y * scale, x, y);
+        g.FillEllipse(i == static_cast<std::size_t>(boneIndex) ? &selected : &joint, x - 5, y - 5,
+                      10.0f, 10.0f);
     }
     g.Restore(state);
 }
-void layout(int w,int h) {
-    int top=94,bottom=h-152,side=252,mid=(w-side-36)/2;
-    int right=w-side;
-    for (int i=0;i<4;++i) move(NewFile+i,12+i*125,10,116,30);
-    move(CropTool,520,10,110,30); move(BoneTool,638,10,110,30); move(PlaceTool,756,10,110,30);
-    move(RootLabel,12,53,80,24); move(RootPath,90,50,w-220,25); move(BrowseRoot,w-120,50,108,25);
-    move(AtlasTitle,12,top-18,mid,20); move(RigTitle,mid+24,top-18,mid,20);
-    atlasView={12,top,12+mid,bottom}; rigView={24+mid,top,24+2*mid,bottom};
-    int y=top-18,avail=bottom-top-136,lh=std::max(45,avail/3);
-    for (auto pair:{std::pair{AtlasLabel,AtlasList},std::pair{SpriteLabel,SpriteList},std::pair{BoneLabel,BoneList}}) {
-        move(pair.first,right,y,side-12,20); move(pair.second,right,y+20,side-12,lh); y+=lh+26;
+void layout(int w, int h) {
+    int top = 94, bottom = h - 152, side = 252, mid = (w - side - 36) / 2;
+    int right = w - side;
+    for (int i = 0; i < 4; ++i)
+        move(NewFile + i, 12 + i * 125, 10, 116, 30);
+    move(CropTool, 520, 10, 110, 30);
+    move(BoneTool, 638, 10, 110, 30);
+    move(PlaceTool, 756, 10, 110, 30);
+    move(RootLabel, 12, 53, 80, 24);
+    move(RootPath, 90, 50, w - 220, 25);
+    move(BrowseRoot, w - 120, 50, 108, 25);
+    move(AtlasTitle, 12, top - 18, mid, 20);
+    move(RigTitle, mid + 24, top - 18, mid, 20);
+    atlasView = {12, top, 12 + mid, bottom};
+    rigView = {24 + mid, top, 24 + 2 * mid, bottom};
+    int y = top - 18, avail = bottom - top - 136, lh = std::max(45, avail / 3);
+    for (auto pair : {std::pair{AtlasLabel, AtlasList}, std::pair{SpriteLabel, SpriteList},
+                      std::pair{BoneLabel, BoneList}}) {
+        move(pair.first, right, y, side - 12, 20);
+        move(pair.second, right, y + 20, side - 12, lh);
+        y += lh + 26;
     }
-    move(NameLabel,right,y,side-12,20); move(NameField,right,y+21,side-12,24);
-    move(Rename,right,y+49,105,28); move(Attach,right+112,y+49,side-124,28);
-    move(TimelineLabel,12,bottom+12,100,22); move(FrameLabel,w-180,bottom+12,168,22);
-    move(Timeline,12,bottom+36,w-24,30);
-    int ty=bottom+76;
-    move(FramesLabel,12,ty,60,22); move(FrameCount,72,ty-3,70,25);
-    move(FPSLabel,152,ty,40,22); move(FPS,196,ty-3,55,25);
-    move(CanvasLabel,266,ty,85,22); move(CanvasW,352,ty-3,65,25); move(CanvasH,423,ty-3,65,25);
-    move(Loop,506,ty-4,90,26); move(Apply,610,ty-4,130,26);
-    move(Status,12,h-30,w-24,24); InvalidateRect(mainWindow,nullptr,TRUE);
+    move(NameLabel, right, y, side - 12, 20);
+    move(NameField, right, y + 21, side - 12, 24);
+    move(Rename, right, y + 49, 105, 28);
+    move(Attach, right + 112, y + 49, side - 124, 28);
+    move(TimelineLabel, 12, bottom + 12, 100, 22);
+    move(FrameLabel, w - 180, bottom + 12, 168, 22);
+    move(Timeline, 12, bottom + 36, w - 24, 30);
+    int ty = bottom + 76;
+    move(FramesLabel, 12, ty, 60, 22);
+    move(FrameCount, 72, ty - 3, 70, 25);
+    move(FPSLabel, 152, ty, 40, 22);
+    move(FPS, 196, ty - 3, 55, 25);
+    move(CanvasLabel, 266, ty, 85, 22);
+    move(CanvasW, 352, ty - 3, 65, 25);
+    move(CanvasH, 423, ty - 3, 65, 25);
+    move(Loop, 506, ty - 4, 90, 26);
+    move(Apply, 610, ty - 4, 130, 26);
+    move(Status, 12, h - 30, w - 24, 24);
+    InvalidateRect(mainWindow, nullptr, TRUE);
 }
 void createUI() {
-    button(NewFile,L"New"); button(ImportBin,L"Import BIN"); button(ExportBin,L"Export BIN"); button(ImportSheet,L"Import PNG");
-    button(CropTool,L"Crop sprite"); button(BoneTool,L"Create bone"); button(PlaceTool,L"Place sprite");
-    label(RootLabel,L"Asset root"); edit(RootPath,assetRoot.c_str()); button(BrowseRoot,L"Browse...");
-    label(AtlasTitle,L"SPRITE SHEET / DRAG TO CROP"); label(RigTitle,L"RIG / CLICK TO PLACE BONE");
-    label(AtlasLabel,L"Texture paths"); list(AtlasList); label(SpriteLabel,L"Sprites"); list(SpriteList);
-    label(BoneLabel,L"Bone hierarchy"); list(BoneList); label(NameLabel,L"Selected name"); edit(NameField,L"");
-    button(Rename,L"Rename"); button(Attach,L"Attach sprite");
-    label(TimelineLabel,L"TIMELINE"); label(FrameLabel,L"Frame 1 / 1");
-    add(Timeline,TRACKBAR_CLASSW,L"",WS_TABSTOP|TBS_HORZ|TBS_AUTOTICKS);
-    label(FramesLabel,L"Frames"); edit(FrameCount,L"1",true);
-    label(FPSLabel,L"FPS"); edit(FPS,L"30",true); label(CanvasLabel,L"Canvas W/H");
-    edit(CanvasW,L"512",true); edit(CanvasH,L"512",true);
-    add(Loop,L"BUTTON",L"Loop",WS_TABSTOP|BS_AUTOCHECKBOX); button(Apply,L"Apply settings");
-    label(Status,L""); reset();
+    button(NewFile, L"New");
+    button(ImportBin, L"Import BIN");
+    button(ExportBin, L"Export BIN");
+    button(ImportSheet, L"Import PNG");
+    button(CropTool, L"Crop sprite");
+    button(BoneTool, L"Create bone");
+    button(PlaceTool, L"Place sprite");
+    label(RootLabel, L"Asset root");
+    edit(RootPath, assetRoot.c_str());
+    button(BrowseRoot, L"Browse...");
+    label(AtlasTitle, L"SPRITE SHEET / DRAG TO CROP");
+    label(RigTitle, L"RIG / CLICK TO PLACE BONE");
+    label(AtlasLabel, L"Texture paths");
+    list(AtlasList);
+    label(SpriteLabel, L"Sprites");
+    list(SpriteList);
+    label(BoneLabel, L"Bone hierarchy");
+    list(BoneList);
+    label(NameLabel, L"Selected name");
+    edit(NameField, L"");
+    button(Rename, L"Rename");
+    button(Attach, L"Attach sprite");
+    label(TimelineLabel, L"TIMELINE");
+    label(FrameLabel, L"Frame 1 / 1");
+    add(Timeline, TRACKBAR_CLASSW, L"", WS_TABSTOP | TBS_HORZ | TBS_AUTOTICKS);
+    label(FramesLabel, L"Frames");
+    edit(FrameCount, L"1", true);
+    label(FPSLabel, L"FPS");
+    edit(FPS, L"30", true);
+    label(CanvasLabel, L"Canvas W/H");
+    edit(CanvasW, L"512", true);
+    edit(CanvasH, L"512", true);
+    add(Loop, L"BUTTON", L"Loop", WS_TABSTOP | BS_AUTOCHECKBOX);
+    button(Apply, L"Apply settings");
+    label(Status, L"");
+    reset();
 }
-LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp) {
+LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     try {
-        switch(msg) {
-        case WM_CREATE: mainWindow=w; createUI(); return 0;
-        case WM_GETMINMAXINFO: reinterpret_cast<MINMAXINFO*>(lp)->ptMinTrackSize={1060,740}; return 0;
-        case WM_SIZE: if (wp!=SIZE_MINIMIZED) layout(LOWORD(lp),HIWORD(lp)); return 0;
+        switch (msg) {
+        case WM_CREATE:
+            mainWindow = w;
+            createUI();
+            return 0;
+        case WM_GETMINMAXINFO:
+            reinterpret_cast<MINMAXINFO*>(lp)->ptMinTrackSize = {1060, 740};
+            return 0;
+        case WM_SIZE:
+            if (wp != SIZE_MINIMIZED)
+                layout(LOWORD(lp), HIWORD(lp));
+            return 0;
         case WM_COMMAND: {
-            const auto id=LOWORD(wp),code=HIWORD(wp);
-            if (code==LBN_SELCHANGE) {
-                if (id==AtlasList) atlasIndex=selection(AtlasList);
-                if (id==SpriteList) {
-                    spriteIndex=selection(SpriteList); renameBone=false;
-                    if (spriteIndex>=0) {
-                        auto& s=model.sprites[spriteIndex]; atlasIndex=static_cast<int>(s.atlas);
-                        set(NameField,wide(s.name));
-                        SendDlgItemMessageW(w,AtlasList,LB_SETCURSEL,atlasIndex,0);
+            const auto id = LOWORD(wp), code = HIWORD(wp);
+            if (code == LBN_SELCHANGE) {
+                if (id == AtlasList)
+                    atlasIndex = selection(AtlasList);
+                if (id == SpriteList) {
+                    spriteIndex = selection(SpriteList);
+                    renameBone = false;
+                    if (spriteIndex >= 0) {
+                        auto& s = model.sprites[spriteIndex];
+                        atlasIndex = static_cast<int>(s.atlas);
+                        set(NameField, wide(s.name));
+                        SendDlgItemMessageW(w, AtlasList, LB_SETCURSEL, atlasIndex, 0);
                     }
                 }
-                if (id==BoneList) {
-                    boneIndex=selection(BoneList)-1; renameBone=true;
-                    set(NameField,boneIndex>=0?wide(model.bones[boneIndex].name):L"");
+                if (id == BoneList) {
+                    boneIndex = selection(BoneList) - 1;
+                    renameBone = true;
+                    set(NameField, boneIndex >= 0 ? wide(model.bones[boneIndex].name) : L"");
                 }
-                repaint(); return 0;
+                repaint();
+                return 0;
             }
-            if (id==RootPath && code==EN_KILLFOCUS) { reloadSheets(); return 0; }
-            if (code!=BN_CLICKED) return 0;
-            switch(id) {
-            case NewFile: if(discard()) reset(); break;
-            case ImportBin: importBin(); break;
-            case ExportBin: exportBin(); break;
-            case ImportSheet: importSheet(); break;
-            case BrowseRoot: if(chooseRoot()) reloadSheets(); break;
-            case CropTool: boneMode=false; placeMode=false; status(L"Drag over the sprite sheet to crop a sprite."); break;
-            case BoneTool: boneMode=true; placeMode=false; status(L"Click in the rig viewport to create a bone under the selected parent."); break;
-            case PlaceTool: placeMode=true; boneMode=false; status(L"Select a sprite and click in the rig viewport to position it."); break;
-            case Rename: renameSelected(); break;
-            case Attach: attachSprite(); break;
-            case Apply: applySettings(); break;
-            case Loop: model.loop=IsDlgButtonChecked(w,Loop)==BST_CHECKED; dirty=true; break;
+            if (id == RootPath && code == EN_KILLFOCUS) {
+                reloadSheets();
+                return 0;
+            }
+            if (code != BN_CLICKED)
+                return 0;
+            switch (id) {
+            case NewFile:
+                if (discard())
+                    reset();
+                break;
+            case ImportBin:
+                importBin();
+                break;
+            case ExportBin:
+                exportBin();
+                break;
+            case ImportSheet:
+                importSheet();
+                break;
+            case BrowseRoot:
+                if (chooseRoot())
+                    reloadSheets();
+                break;
+            case CropTool:
+                boneMode = false;
+                placeMode = false;
+                status(L"Drag over the sprite sheet to crop a sprite.");
+                break;
+            case BoneTool:
+                boneMode = true;
+                placeMode = false;
+                status(L"Click in the rig viewport to create a bone under the selected parent.");
+                break;
+            case PlaceTool:
+                placeMode = true;
+                boneMode = false;
+                status(L"Select a sprite and click in the rig viewport to position it.");
+                break;
+            case Rename:
+                renameSelected();
+                break;
+            case Attach:
+                attachSprite();
+                break;
+            case Apply:
+                applySettings();
+                break;
+            case Loop:
+                model.loop = IsDlgButtonChecked(w, Loop) == BST_CHECKED;
+                dirty = true;
+                break;
             }
             return 0;
         }
         case WM_HSCROLL:
-            if (reinterpret_cast<HWND>(lp)==GetDlgItem(w,Timeline)) {
-                frameIndex=static_cast<int>(SendDlgItemMessageW(w,Timeline,TBM_GETPOS,0,0));
-                set(FrameLabel,L"Frame "+std::to_wstring(frameIndex+1)+L" / "+std::to_wstring(model.frames.size())); repaint();
-            } return 0;
+            if (reinterpret_cast<HWND>(lp) == GetDlgItem(w, Timeline)) {
+                frameIndex = static_cast<int>(SendDlgItemMessageW(w, Timeline, TBM_GETPOS, 0, 0));
+                set(FrameLabel, L"Frame " + std::to_wstring(frameIndex + 1) + L" / " +
+                                    std::to_wstring(model.frames.size()));
+                repaint();
+            }
+            return 0;
         case WM_LBUTTONDOWN: {
-            POINT p{GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};
-            if (!boneMode && !placeMode && canCrop() && contains(atlasRect(),p)) {
-                dragStart=dragEnd=p; dragging=true; SetCapture(w);
-            } else if (boneMode && PtInRect(&rigView,p)) { createBone(p); renameBone=true; }
-            else if (placeMode && PtInRect(&rigView,p)) placeSprite(p);
+            POINT p{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+            if (!boneMode && !placeMode && canCrop() && contains(atlasRect(), p)) {
+                dragStart = dragEnd = p;
+                dragging = true;
+                SetCapture(w);
+            } else if (boneMode && PtInRect(&rigView, p)) {
+                createBone(p);
+                renameBone = true;
+            } else if (placeMode && PtInRect(&rigView, p))
+                placeSprite(p);
             return 0;
         }
-        case WM_MOUSEMOVE: if (dragging) { dragEnd={GET_X_LPARAM(lp),GET_Y_LPARAM(lp)}; repaint(); } return 0;
+        case WM_MOUSEMOVE:
+            if (dragging) {
+                dragEnd = {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+                repaint();
+            }
+            return 0;
         case WM_LBUTTONUP:
             if (dragging) {
-                dragging=false; dragEnd={GET_X_LPARAM(lp),GET_Y_LPARAM(lp)}; ReleaseCapture();
-                createSprite(); renameBone=false; repaint();
-            } return 0;
-        case WM_CAPTURECHANGED: dragging=false; repaint(); return 0;
-        case WM_PAINT: {
-            PAINTSTRUCT ps{}; HDC dc=BeginPaint(w,&ps);
-            // Double buffer the two viewports, then present them without touching child controls.
-            RECT client{}; GetClientRect(w,&client);
-            HDC mem=CreateCompatibleDC(dc); HBITMAP bmp=CreateCompatibleBitmap(dc,client.right,client.bottom);
-            if (mem && bmp) {
-                HGDIOBJ old=SelectObject(mem,bmp); draw(mem);
-                for (const auto& r:{atlasView,rigView}) BitBlt(dc,r.left,r.top,r.right-r.left,r.bottom-r.top,mem,r.left,r.top,SRCCOPY);
-                SelectObject(mem,old);
+                dragging = false;
+                dragEnd = {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+                ReleaseCapture();
+                createSprite();
+                renameBone = false;
+                repaint();
             }
-            if (bmp) DeleteObject(bmp); if (mem) DeleteDC(mem); EndPaint(w,&ps); return 0;
+            return 0;
+        case WM_CAPTURECHANGED:
+            dragging = false;
+            repaint();
+            return 0;
+        case WM_PAINT: {
+            PAINTSTRUCT ps{};
+            HDC dc = BeginPaint(w, &ps);
+            // Double buffer the two viewports, then present them without touching child controls.
+            RECT client{};
+            GetClientRect(w, &client);
+            HDC mem = CreateCompatibleDC(dc);
+            HBITMAP bmp = CreateCompatibleBitmap(dc, client.right, client.bottom);
+            if (mem && bmp) {
+                HGDIOBJ old = SelectObject(mem, bmp);
+                draw(mem);
+                for (const auto& r : {atlasView, rigView})
+                    BitBlt(dc, r.left, r.top, r.right - r.left, r.bottom - r.top, mem, r.left,
+                           r.top, SRCCOPY);
+                SelectObject(mem, old);
+            }
+            if (bmp)
+                DeleteObject(bmp);
+            if (mem)
+                DeleteDC(mem);
+            EndPaint(w, &ps);
+            return 0;
         }
-        case WM_CLOSE: if(discard()) DestroyWindow(w); return 0;
-        case WM_DESTROY: PostQuitMessage(0); return 0;
+        case WM_CLOSE:
+            if (discard())
+                DestroyWindow(w);
+            return 0;
+        case WM_DESTROY:
+            PostQuitMessage(0);
+            return 0;
         }
-    } catch(const std::exception& e) { MessageBoxA(w,e.what(),"MonsterAnimatorG",MB_OK|MB_ICONERROR); return 0; }
-    return DefWindowProcW(w,msg,wp,lp);
+    } catch (const std::exception& e) {
+        MessageBoxA(w, e.what(), "MonsterAnimatorG", MB_OK | MB_ICONERROR);
+        return 0;
+    }
+    return DefWindowProcW(w, msg, wp, lp);
 }
 } // namespace
 
-int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show) {
+int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     SetProcessDPIAware();
-    CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
-    INITCOMMONCONTROLSEX cc{sizeof(cc),ICC_BAR_CLASSES}; InitCommonControlsEx(&cc);
-    GdiplusStartupInput input; ULONG_PTR token=0;
-    if (GdiplusStartup(&token,&input,nullptr)!=Ok) return 1;
-    assetRoot=fs::current_path();
-    WNDCLASSW wc{}; wc.lpfnWndProc=proc; wc.hInstance=instance; wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);
-    wc.hbrBackground=reinterpret_cast<HBRUSH>(COLOR_BTNFACE+1); wc.lpszClassName=L"MonsterAnimatorGWindow";
-    if (!RegisterClassW(&wc)) { GdiplusShutdown(token); CoUninitialize(); return 1; }
-    HWND w=CreateWindowExW(0,wc.lpszClassName,L"MonsterAnimatorG",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,
-        CW_USEDEFAULT,CW_USEDEFAULT,1280,820,nullptr,nullptr,instance,nullptr);
-    if (!w) { GdiplusShutdown(token); CoUninitialize(); return 1; }
-    ShowWindow(w,show); UpdateWindow(w);
-    MSG msg{}; BOOL result;
-    while ((result=GetMessageW(&msg,nullptr,0,0))>0) {
-        if (!IsDialogMessageW(w,&msg)) { TranslateMessage(&msg); DispatchMessageW(&msg); }
+    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    INITCOMMONCONTROLSEX cc{sizeof(cc), ICC_BAR_CLASSES};
+    InitCommonControlsEx(&cc);
+    GdiplusStartupInput input;
+    ULONG_PTR token = 0;
+    if (GdiplusStartup(&token, &input, nullptr) != Ok)
+        return 1;
+    assetRoot = fs::current_path();
+    WNDCLASSW wc{};
+    wc.lpfnWndProc = proc;
+    wc.hInstance = instance;
+    wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
+    wc.lpszClassName = L"MonsterAnimatorGWindow";
+    if (!RegisterClassW(&wc)) {
+        GdiplusShutdown(token);
+        CoUninitialize();
+        return 1;
     }
-    sheets.clear(); GdiplusShutdown(token); CoUninitialize();
-    return result<0?1:static_cast<int>(msg.wParam);
+    HWND w = CreateWindowExW(0, wc.lpszClassName, L"MonsterAnimatorG",
+                             WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT,
+                             1280, 820, nullptr, nullptr, instance, nullptr);
+    if (!w) {
+        GdiplusShutdown(token);
+        CoUninitialize();
+        return 1;
+    }
+    ShowWindow(w, show);
+    UpdateWindow(w);
+    MSG msg{};
+    BOOL result;
+    while ((result = GetMessageW(&msg, nullptr, 0, 0)) > 0) {
+        if (!IsDialogMessageW(w, &msg)) {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+    sheets.clear();
+    GdiplusShutdown(token);
+    CoUninitialize();
+    return result < 0 ? 1 : static_cast<int>(msg.wParam);
 }

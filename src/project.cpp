@@ -112,46 +112,77 @@ std::uint32_t le(std::span<const std::uint8_t> b, std::size_t offset, int n) {
 }
 // MAG7 stores each distinct serialized rig once. Clip bodies contain the MAG4
 // 48-byte header and frames/metadata, but omit the atlas, bone and sprite definitions.
-Bytes compressBlock(std::span<const std::uint8_t> raw,bool fast) {
-    check(raw.size()<=maxPayload);
-    Writer w;w.u32(static_cast<std::uint32_t>(raw.size()));
-    if(raw.empty())return w.data;
-    uLongf n=compressBound(static_cast<uLong>(raw.size()));
-    w.data.resize(4+n);
-    check(compress2(w.data.data()+4,&n,raw.data(),static_cast<uLong>(raw.size()),fast?Z_BEST_SPEED:Z_BEST_COMPRESSION)==Z_OK,"Compression failed");
-    w.data.resize(4+n);return w.data;
+Bytes compressBlock(std::span<const std::uint8_t> raw, bool fast) {
+    check(raw.size() <= maxPayload);
+    Writer w;
+    w.u32(static_cast<std::uint32_t>(raw.size()));
+    if (raw.empty()) {
+        return w.data;
+    }
+    uLongf n = compressBound(static_cast<uLong>(raw.size()));
+    w.data.resize(4 + n);
+    check(compress2(w.data.data() + 4, &n, raw.data(), static_cast<uLong>(raw.size()),
+                    fast ? Z_BEST_SPEED : Z_BEST_COMPRESSION) == Z_OK,
+          "Compression failed");
+    w.data.resize(4 + n);
+    return w.data;
 }
 Bytes decompressBlock(std::span<const std::uint8_t> packed) {
-    check(packed.size()>=4);auto n=le(packed,0,4);check(n<=maxPayload);
-    if(n==0){check(packed.size()==4);return {};}
-    Bytes raw(n);uLongf dest=n;uLong source=static_cast<uLong>(packed.size()-4);
-    check(uncompress2(raw.data(),&dest,packed.data()+4,&source)==Z_OK&&dest==n&&source==packed.size()-4,"Invalid compressed block");
+    check(packed.size() >= 4);
+    auto n = le(packed, 0, 4);
+    check(n <= maxPayload);
+    if (n == 0) {
+        check(packed.size() == 4);
+        return {};
+    }
+    Bytes raw(n);
+    uLongf dest = n;
+    uLong source = static_cast<uLong>(packed.size() - 4);
+    check(uncompress2(raw.data(), &dest, packed.data() + 4, &source) == Z_OK && dest == n &&
+              source == packed.size() - 4,
+          "Invalid compressed block");
     return raw;
 }
-struct Parts {Bytes rig,body;};
-Parts splitAnimation(const Animation& a,bool fast) {
-    auto encoded=encode(a,fast);
-    Writer block;block.u32(le(encoded,8,4));block.data.insert(block.data.end(),encoded.begin()+16,encoded.end());
-    auto raw=decompressBlock(block.data);check(raw.size()>=48);
-    std::size_t end=48;
-    auto skip=[&](std::size_t count,std::size_t tail) {
-        for(std::size_t i=0;i<count;++i) {
-            auto n=le(raw,end,4);end+=4;check(n<=raw.size()-end&&tail<=raw.size()-end-n);
-            end+=n+tail;
+struct Parts {
+    Bytes rig, body;
+};
+Parts splitAnimation(const Animation& a, bool fast) {
+    auto encoded = encode(a, fast);
+    Writer block;
+    block.u32(le(encoded, 8, 4));
+    block.data.insert(block.data.end(), encoded.begin() + 16, encoded.end());
+    auto raw = decompressBlock(block.data);
+    check(raw.size() >= 48);
+    std::size_t end = 48;
+    auto skip = [&](std::size_t count, std::size_t tail) {
+        for (std::size_t i = 0; i < count; ++i) {
+            auto n = le(raw, end, 4);
+            end += 4;
+            check(n <= raw.size() - end && tail <= raw.size() - end - n);
+            end += n + tail;
         }
     };
-    skip(a.atlases.size(),8);skip(a.bones.size(),4);skip(a.sprites.size(),32);
+    skip(a.atlases.size(), 8);
+    skip(a.bones.size(), 4);
+    skip(a.sprites.size(), 32);
     Parts result;
-    result.rig.assign(raw.begin()+48,raw.begin()+end);
-    result.body.assign(raw.begin(),raw.begin()+48);result.body.insert(result.body.end(),raw.begin()+end,raw.end());
+    result.rig.assign(raw.begin() + 48, raw.begin() + end);
+    result.body.assign(raw.begin(), raw.begin() + 48);
+    result.body.insert(result.body.end(), raw.begin() + end, raw.end());
     return result;
 }
-Animation joinAnimation(std::span<const std::uint8_t> rig,std::span<const std::uint8_t> body) {
-    check(body.size()>=48&&rig.size()<=maxPayload-body.size());
-    Bytes raw(body.begin(),body.begin()+48);raw.insert(raw.end(),rig.begin(),rig.end());raw.insert(raw.end(),body.begin()+48,body.end());
-    auto packed=compressBlock(raw,true);
-    Writer out;out.u32(0x3447414d);out.u32(4);out.u32(static_cast<std::uint32_t>(raw.size()));out.u32(static_cast<std::uint32_t>(packed.size()-4));
-    out.data.insert(out.data.end(),packed.begin()+4,packed.end());
+Animation joinAnimation(std::span<const std::uint8_t> rig, std::span<const std::uint8_t> body) {
+    check(body.size() >= 48 && rig.size() <= maxPayload - body.size());
+    Bytes raw(body.begin(), body.begin() + 48);
+    raw.insert(raw.end(), rig.begin(), rig.end());
+    raw.insert(raw.end(), body.begin() + 48, body.end());
+    auto packed = compressBlock(raw, true);
+    Writer out;
+    out.u32(0x3447414d);
+    out.u32(4);
+    out.u32(static_cast<std::uint32_t>(raw.size()));
+    out.u32(static_cast<std::uint32_t>(packed.size() - 4));
+    out.data.insert(out.data.end(), packed.begin() + 4, packed.end());
     return decode(out.data);
 }
 } // namespace
@@ -187,19 +218,25 @@ std::vector<std::uint8_t> encodeProject(const Project& p, bool fast) {
     w.u32(static_cast<std::uint32_t>(p.clips.size()));
     std::vector<Bytes> rigs, bodies;
     std::vector<std::uint32_t> rigIndices;
-    std::uint64_t rawTotal=0;
-    for(const auto& c:p.clips) {
-        auto parts=splitAnimation(c.animation,fast);
-        rawTotal+=parts.rig.size()+parts.body.size();check(rawTotal<=maxProject);
-        auto it=std::find(rigs.begin(),rigs.end(),parts.rig);
-        auto id=static_cast<std::uint32_t>(it-rigs.begin());
-        if(it==rigs.end())rigs.push_back(std::move(parts.rig));
-        rigIndices.push_back(id);bodies.push_back(compressBlock(parts.body,fast));
+    std::uint64_t rawTotal = 0;
+    for (const auto& c : p.clips) {
+        auto parts = splitAnimation(c.animation, fast);
+        rawTotal += parts.rig.size() + parts.body.size();
+        check(rawTotal <= maxProject);
+        auto it = std::find(rigs.begin(), rigs.end(), parts.rig);
+        auto id = static_cast<std::uint32_t>(it - rigs.begin());
+        if (it == rigs.end()) {
+            rigs.push_back(std::move(parts.rig));
+        }
+        rigIndices.push_back(id);
+        bodies.push_back(compressBlock(parts.body, fast));
     }
     w.u32(static_cast<std::uint32_t>(rigs.size()));
-    for(const auto& rig:rigs)w.blob(compressBlock(rig,fast));
+    for (const auto& rig : rigs) {
+        w.blob(compressBlock(rig, fast));
+    }
     std::vector<std::string> names;
-    std::size_t clipIndex=0;
+    std::size_t clipIndex = 0;
     for (const auto& c : p.clips) {
         check(validName(c.name) && std::find(names.begin(), names.end(), c.name) == names.end());
         names.push_back(c.name);
@@ -208,27 +245,37 @@ std::vector<std::uint8_t> encodeProject(const Project& p, bool fast) {
         w.u32(std::bit_cast<std::uint32_t>(c.bpm));
         w.u32(rigIndices[clipIndex]);
         w.blob(bodies[clipIndex++]);
-        w.u32(c.sharedRig?1:0);
-        check(c.ik.size()<=c.animation.bones.size());
+        w.u32(c.sharedRig ? 1 : 0);
+        check(c.ik.size() <= c.animation.bones.size());
         w.u32(static_cast<std::uint32_t>(c.ik.size()));
-        for(const auto& [tip,keys]:c.ik) {
-            check(tip<c.animation.bones.size() && c.animation.bones[tip].parent!=noBone &&
-                c.animation.bones[c.animation.bones[tip].parent].parent!=noBone &&
-                !keys.empty() && keys.size()<=c.animation.frames.size());
-            w.u32(tip); w.u32(static_cast<std::uint32_t>(keys.size()));
-            for(const auto& [frame,pose]:keys) {
-                check(frame<c.animation.frames.size());
-                w.u32(static_cast<std::uint32_t>(frame)); w.u32(pose?1:0);
-                if(pose) {
-                    check(std::isfinite(pose->x)&&std::isfinite(pose->y)&&std::abs(pose->x)<=1000000&&std::abs(pose->y)<=1000000);
-                    w.u32(std::bit_cast<std::uint32_t>(pose->x)); w.u32(std::bit_cast<std::uint32_t>(pose->y)); w.u32(pose->opacity>0.5f?1:0);
+        for (const auto& [tip, keys] : c.ik) {
+            check(tip < c.animation.bones.size() && c.animation.bones[tip].parent != noBone &&
+                  c.animation.bones[c.animation.bones[tip].parent].parent != noBone &&
+                  !keys.empty() && keys.size() <= c.animation.frames.size());
+            w.u32(tip);
+            w.u32(static_cast<std::uint32_t>(keys.size()));
+            for (const auto& [frame, pose] : keys) {
+                check(frame < c.animation.frames.size());
+                w.u32(static_cast<std::uint32_t>(frame));
+                w.u32(pose ? 1 : 0);
+                if (pose) {
+                    check(std::isfinite(pose->x) && std::isfinite(pose->y) &&
+                          std::abs(pose->x) <= 1000000 && std::abs(pose->y) <= 1000000);
+                    w.u32(std::bit_cast<std::uint32_t>(pose->x));
+                    w.u32(std::bit_cast<std::uint32_t>(pose->y));
+                    w.u32(pose->opacity > 0.5f ? 1 : 0);
                 }
-                auto curve=keys.curve(frame);
-                check(static_cast<unsigned>(curve.ease)<=12 && static_cast<unsigned>(curve.direction)<=3 &&
-                    curve.x1>=0 && curve.x1<=1 && curve.x2>=0 && curve.x2<=1 &&
-                    std::isfinite(curve.y1)&&std::isfinite(curve.y2)&&std::abs(curve.y1)<=10&&std::abs(curve.y2)<=10);
-                w.u32(static_cast<std::uint32_t>(curve.ease)); w.u32(static_cast<std::uint32_t>(curve.direction));
-                for(float v:{curve.x1,curve.y1,curve.x2,curve.y2})w.u32(std::bit_cast<std::uint32_t>(v));
+                auto curve = keys.curve(frame);
+                check(static_cast<unsigned>(curve.ease) <= 12 &&
+                      static_cast<unsigned>(curve.direction) <= 3 && curve.x1 >= 0 &&
+                      curve.x1 <= 1 && curve.x2 >= 0 && curve.x2 <= 1 && std::isfinite(curve.y1) &&
+                      std::isfinite(curve.y2) && std::abs(curve.y1) <= 10 &&
+                      std::abs(curve.y2) <= 10);
+                w.u32(static_cast<std::uint32_t>(curve.ease));
+                w.u32(static_cast<std::uint32_t>(curve.direction));
+                for (float v : {curve.x1, curve.y1, curve.x2, curve.y2}) {
+                    w.u32(std::bit_cast<std::uint32_t>(v));
+                }
             }
         }
     }
@@ -237,23 +284,27 @@ std::vector<std::uint8_t> encodeProject(const Project& p, bool fast) {
 Project decodeProject(std::span<const std::uint8_t> b, std::string legacyName) {
     check(b.size() >= 4 && b.size() <= maxProject);
     Reader r{b};
-    const auto signature=r.u32();
-    if (signature != magic && signature!=0x3547414d && signature!=0x3647414d) {
+    const auto signature = r.u32();
+    if (signature != magic && signature != 0x3547414d && signature != 0x3647414d) {
         return {{{validName(legacyName) ? legacyName : "idle", decode(b)}}, 0};
     }
-    const auto version=r.u32();
-    check((signature==magic&&version==7)||(signature==0x3647414d&&version==6)||(signature==0x3547414d&&version==5));
+    const auto version = r.u32();
+    check((signature == magic && version == 7) || (signature == 0x3647414d && version == 6) ||
+          (signature == 0x3547414d && version == 5));
     Project p;
     p.active = r.u32();
     auto count = r.u32();
     check(count > 0 && count <= maxClips && p.active < count);
     std::vector<Bytes> rigs;
-    if(version==7) {
-        auto n=r.u32();check(n>0&&n<=count);
-        std::uint64_t rigTotal=0;
-        for(unsigned i=0;i<n;++i) {
-            auto block=r.blob(maxPayload+1024*1024);
-            check(block.size()>=4);rigTotal+=le(block,0,4);check(rigTotal<=maxProject);
+    if (version == 7) {
+        auto n = r.u32();
+        check(n > 0 && n <= count);
+        std::uint64_t rigTotal = 0;
+        for (unsigned i = 0; i < n; ++i) {
+            auto block = r.blob(maxPayload + 1024 * 1024);
+            check(block.size() >= 4);
+            rigTotal += le(block, 0, 4);
+            check(rigTotal <= maxProject);
             rigs.push_back(decompressBlock(block));
         }
     }
@@ -261,45 +312,73 @@ Project decodeProject(std::span<const std::uint8_t> b, std::string legacyName) {
     for (unsigned i = 0; i < count; ++i) {
         auto name = r.str();
         float bpm = std::bit_cast<float>(r.u32());
-        if(version==5) (void)r.str(); // Legacy audio path intentionally discarded.
+        if (version == 5) {
+            (void)r.str(); // Legacy audio path intentionally discarded.
+        }
         check(validName(name) && uniqueClipName(p, name) == name && std::isfinite(bpm) &&
               bpm >= 20 && bpm <= 400);
         Animation animation;
-        if(version==7) {
-            auto rig=r.u32();check(rig<rigs.size());
-            auto block=r.blob(maxPayload+1024*1024);check(block.size()>=4);
-            rawTotal+=rigs[rig].size()+le(block,0,4);check(rawTotal<=maxProject);
-            auto body=decompressBlock(block);animation=joinAnimation(rigs[rig],body);
+        if (version == 7) {
+            auto rig = r.u32();
+            check(rig < rigs.size());
+            auto block = r.blob(maxPayload + 1024 * 1024);
+            check(block.size() >= 4);
+            rawTotal += rigs[rig].size() + le(block, 0, 4);
+            check(rawTotal <= maxProject);
+            auto body = decompressBlock(block);
+            animation = joinAnimation(rigs[rig], body);
         } else {
-            auto bytes=r.blob(maxPayload+1024*1024);check(bytes.size()>=16);
-            rawTotal+=le(bytes,8,4);check(rawTotal<=maxProject);animation=decode(bytes);
+            auto bytes = r.blob(maxPayload + 1024 * 1024);
+            check(bytes.size() >= 16);
+            rawTotal += le(bytes, 8, 4);
+            check(rawTotal <= maxProject);
+            animation = decode(bytes);
         }
-        Clip clip{std::move(name),std::move(animation),bpm};
-        if(version>=6) {
-            auto shared=r.u32(); check(shared<=1); clip.sharedRig=shared!=0;
-            auto count=r.u32(); check(count<=clip.animation.bones.size());
-            for(unsigned j=0;j<count;++j) {
-                auto tip=r.u32(),n=r.u32();
-                check(tip<clip.animation.bones.size() && !clip.ik.contains(tip) && n>0 && n<=clip.animation.frames.size());
+        Clip clip{std::move(name), std::move(animation), bpm};
+        if (version >= 6) {
+            auto shared = r.u32();
+            check(shared <= 1);
+            clip.sharedRig = shared != 0;
+            auto count = r.u32();
+            check(count <= clip.animation.bones.size());
+            for (unsigned j = 0; j < count; ++j) {
+                auto tip = r.u32(), n = r.u32();
+                check(tip < clip.animation.bones.size() && !clip.ik.contains(tip) && n > 0 &&
+                      n <= clip.animation.frames.size());
                 KeyTrack keys;
-                for(unsigned k=0;k<n;++k) {
-                    auto frame=r.u32(),visible=r.u32();
-                    check(frame<clip.animation.frames.size() && visible<=1 && (keys.empty()||frame>keys.rbegin()->first));
-                    if(visible) {
-                        Pose target; target.x=std::bit_cast<float>(r.u32()); target.y=std::bit_cast<float>(r.u32());
-                        auto flip=r.u32(); check(flip<=1); target.opacity=float(flip); keys[frame]=target;
-                    } else keys[frame]=std::nullopt;
-                    Curve curve; curve.ease=static_cast<Ease>(r.u32()); curve.direction=static_cast<Direction>(r.u32());
-                    curve.x1=std::bit_cast<float>(r.u32()); curve.y1=std::bit_cast<float>(r.u32());
-                    curve.x2=std::bit_cast<float>(r.u32()); curve.y2=std::bit_cast<float>(r.u32()); keys.curves[frame]=curve;
+                for (unsigned k = 0; k < n; ++k) {
+                    auto frame = r.u32(), visible = r.u32();
+                    check(frame < clip.animation.frames.size() && visible <= 1 &&
+                          (keys.empty() || frame > keys.rbegin()->first));
+                    if (visible) {
+                        Pose target;
+                        target.x = std::bit_cast<float>(r.u32());
+                        target.y = std::bit_cast<float>(r.u32());
+                        auto flip = r.u32();
+                        check(flip <= 1);
+                        target.opacity = float(flip);
+                        keys[frame] = target;
+                    } else {
+                        keys[frame] = std::nullopt;
+                    }
+                    Curve curve;
+                    curve.ease = static_cast<Ease>(r.u32());
+                    curve.direction = static_cast<Direction>(r.u32());
+                    curve.x1 = std::bit_cast<float>(r.u32());
+                    curve.y1 = std::bit_cast<float>(r.u32());
+                    curve.x2 = std::bit_cast<float>(r.u32());
+                    curve.y2 = std::bit_cast<float>(r.u32());
+                    keys.curves[frame] = curve;
                 }
-                clip.ik.emplace(tip,std::move(keys));
+                clip.ik.emplace(tip, std::move(keys));
             }
         }
         p.clips.push_back(std::move(clip));
     }
     check(r.pos == b.size());
-    if(version>=6) (void)encodeProject(p,true); // Validate editor metadata as well.
+    if (version >= 6) {
+        (void)encodeProject(p, true); // Validate editor metadata as well.
+    }
     return p;
 }
 Project importProject(const std::filesystem::path& path) {
@@ -317,14 +396,17 @@ void exportProject(const std::filesystem::path& path, const Project& p) {
             c.animation.creationdate = now;
         }
     }
-    for(auto& clip:copy.clips) bakeIK(clip.animation,clip.ik);
+    for (auto& clip : copy.clips) {
+        bakeIK(clip.animation, clip.ik);
+    }
     auto b = encodeProject(copy);
     std::ofstream f(path, std::ios::binary | std::ios::trunc);
     f.write(reinterpret_cast<const char*>(b.data()), static_cast<std::streamsize>(b.size()));
     f.close();
     check(bool(f), "Could not write combined BIN");
 }
-static IKResult solveFrame(const Animation& a,const Frame& f,std::uint32_t tip,float targetX,float targetY,bool reverse) {
+static IKResult solveFrame(const Animation& a, const Frame& f, std::uint32_t tip, float targetX,
+                           float targetY, bool reverse) {
     check(std::isfinite(targetX) && std::isfinite(targetY), "Invalid IK target");
     auto mid = a.bones.at(tip).parent;
     check(mid != noBone, "Select an end joint with two ancestors");
@@ -355,181 +437,308 @@ static IKResult solveFrame(const Animation& a,const Frame& f,std::uint32_t tip,f
     q.rotation = nearAngle(bend + std::atan2(ay, ax) - std::atan2(by, bx), q.rotation);
     return {p, q, std::abs(distance - clamped) < 1e-4};
 }
-IKResult solveIK(const Animation& a,std::size_t frame,std::uint32_t tip,float x,float y,bool reverse) {
-    return solveFrame(a,a.frames.at(frame),tip,x,y,reverse);
+IKResult solveIK(const Animation& a, std::size_t frame, std::uint32_t tip, float x, float y,
+                 bool reverse) {
+    return solveFrame(a, a.frames.at(frame), tip, x, y, reverse);
 }
-Frame constrainedFrame(const Animation& a,std::size_t frame,const std::map<std::uint32_t,KeyTrack>& ik) {
-    auto f=a.frames.at(frame);
-    for(const auto& [tip,keys]:ik) {
-        auto next=keys.upper_bound(frame);
-        if(next==keys.begin())continue;
-        auto prev=std::prev(next);
-        if(!prev->second)continue;
-        auto p=*prev->second;
-        if(next!=keys.end() && next->second) {
-            const auto t=easeValue(keys.curve(prev->first),float(frame-prev->first)/float(next->first-prev->first));
-            p.x=std::lerp(p.x,next->second->x,t); p.y=std::lerp(p.y,next->second->y,t);
+Frame constrainedFrame(const Animation& a, std::size_t frame,
+                       const std::map<std::uint32_t, KeyTrack>& ik) {
+    auto f = a.frames.at(frame);
+    for (const auto& [tip, keys] : ik) {
+        auto next = keys.upper_bound(frame);
+        if (next == keys.begin()) {
+            continue;
         }
-        auto solution=solveFrame(a,f,tip,p.x,p.y,p.opacity>0.5f);
-        auto mid=a.bones.at(tip).parent,root=a.bones.at(mid).parent;
-        f.bones[root]=solution.root; f.bones[mid]=solution.middle;
+        auto prev = std::prev(next);
+        if (!prev->second) {
+            continue;
+        }
+        auto p = *prev->second;
+        if (next != keys.end() && next->second) {
+            const auto t = easeValue(keys.curve(prev->first),
+                                     float(frame - prev->first) / float(next->first - prev->first));
+            p.x = std::lerp(p.x, next->second->x, t);
+            p.y = std::lerp(p.y, next->second->y, t);
+        }
+        auto solution = solveFrame(a, f, tip, p.x, p.y, p.opacity > 0.5f);
+        auto mid = a.bones.at(tip).parent, root = a.bones.at(mid).parent;
+        f.bones[root] = solution.root;
+        f.bones[mid] = solution.middle;
     }
     return f;
 }
-void bakeIK(Animation& a,const std::map<std::uint32_t,KeyTrack>& ik) {
-    if(ik.empty())return;
-    for(std::size_t i=0;i<a.frames.size();++i)a.frames[i]=constrainedFrame(a,i,ik);
+void bakeIK(Animation& a, const std::map<std::uint32_t, KeyTrack>& ik) {
+    if (ik.empty()) {
+        return;
+    }
+    for (std::size_t i = 0; i < a.frames.size(); ++i) {
+        a.frames[i] = constrainedFrame(a, i, ik);
+    }
 }
-void syncSharedRig(Project& p,std::uint32_t source) {
-    auto& src=p.clips.at(source);
-    if(!src.sharedRig)return;
-    const auto& rig=src.animation;
+void syncSharedRig(Project& p, std::uint32_t source) {
+    auto& src = p.clips.at(source);
+    if (!src.sharedRig) {
+        return;
+    }
+    const auto& rig = src.animation;
     // Linked clips retain independent animation. Match by stable name, falling back to
     // same index only for a rename when topology/counts agree.
-    for(std::size_t index=0;index<p.clips.size();++index) {
-        if(index==source||!p.clips[index].sharedRig)continue;
-        auto& clip=p.clips[index];
-        const auto& previous=clip.animation;
-        bool identical=previous.width==rig.width&&previous.height==rig.height&&previous.atlases.size()==rig.atlases.size()&&previous.bones.size()==rig.bones.size()&&previous.sprites.size()==rig.sprites.size();
-        if(identical) {
-            for(std::size_t i=0;i<rig.atlases.size();++i) {
-                const auto& a=rig.atlases[i];const auto& b=previous.atlases[i];
-                identical=identical&&a.path==b.path&&a.width==b.width&&a.height==b.height;
+    for (std::size_t index = 0; index < p.clips.size(); ++index) {
+        if (index == source || !p.clips[index].sharedRig) {
+            continue;
+        }
+        auto& clip = p.clips[index];
+        const auto& previous = clip.animation;
+        bool identical = previous.width == rig.width && previous.height == rig.height &&
+                         previous.atlases.size() == rig.atlases.size() &&
+                         previous.bones.size() == rig.bones.size() &&
+                         previous.sprites.size() == rig.sprites.size();
+        if (identical) {
+            for (std::size_t i = 0; i < rig.atlases.size(); ++i) {
+                const auto& a = rig.atlases[i];
+                const auto& b = previous.atlases[i];
+                identical =
+                    identical && a.path == b.path && a.width == b.width && a.height == b.height;
             }
-            for(std::size_t i=0;i<rig.bones.size();++i)identical=identical&&rig.bones[i].name==previous.bones[i].name&&rig.bones[i].parent==previous.bones[i].parent;
-            for(std::size_t i=0;i<rig.sprites.size();++i) {
-                const auto& a=rig.sprites[i];const auto& b=previous.sprites[i];
-                identical=identical&&a.name==b.name&&a.bone==b.bone&&a.atlas==b.atlas&&a.pivotX==b.pivotX&&a.pivotY==b.pivotY&&a.crop.x==b.crop.x&&a.crop.y==b.crop.y&&a.crop.width==b.crop.width&&a.crop.height==b.crop.height;
+            for (std::size_t i = 0; i < rig.bones.size(); ++i) {
+                identical = identical && rig.bones[i].name == previous.bones[i].name &&
+                            rig.bones[i].parent == previous.bones[i].parent;
+            }
+            for (std::size_t i = 0; i < rig.sprites.size(); ++i) {
+                const auto& a = rig.sprites[i];
+                const auto& b = previous.sprites[i];
+                identical = identical && a.name == b.name && a.bone == b.bone &&
+                            a.atlas == b.atlas && a.pivotX == b.pivotX && a.pivotY == b.pivotY &&
+                            a.crop.x == b.crop.x && a.crop.y == b.crop.y &&
+                            a.crop.width == b.crop.width && a.crop.height == b.crop.height;
             }
         }
-        if(identical)continue;
-        auto old=clip.animation;
-        auto updated=old;
-        auto match=[](const auto& before,const auto& after) {
-            std::vector<int> mapping(after.size(),-1);
+        if (identical) {
+            continue;
+        }
+        auto old = clip.animation;
+        auto updated = old;
+        auto match = [](const auto& before, const auto& after) {
+            std::vector<int> mapping(after.size(), -1);
             std::vector<bool> used(before.size());
-            for(std::size_t i=0;i<after.size();++i) {
-                for(std::size_t j=0;j<before.size();++j)
-                    if(!used[j]&&before[j].name==after[i].name) {mapping[i]=static_cast<int>(j);used[j]=true;break;}
+            for (std::size_t i = 0; i < after.size(); ++i) {
+                for (std::size_t j = 0; j < before.size(); ++j) {
+                    if (!used[j] && before[j].name == after[i].name) {
+                        mapping[i] = static_cast<int>(j);
+                        used[j] = true;
+                        break;
+                    }
+                }
             }
-            if(before.size()==after.size())for(std::size_t i=0;i<after.size();++i)
-                if(mapping[i]<0&&!used[i]){mapping[i]=static_cast<int>(i);used[i]=true;}
+            if (before.size() == after.size()) {
+                for (std::size_t i = 0; i < after.size(); ++i) {
+                    if (mapping[i] < 0 && !used[i]) {
+                        mapping[i] = static_cast<int>(i);
+                        used[i] = true;
+                    }
+                }
+            }
             return mapping;
         };
-        auto bm=match(old.bones,rig.bones),sm=match(old.sprites,rig.sprites);
-        updated.atlases=rig.atlases; updated.bones=rig.bones; updated.sprites=rig.sprites;
-        updated.width=rig.width; updated.height=rig.height;
-        updated.boneKeys.clear(); updated.spriteKeys.clear();
-        for(std::uint32_t i=0;i<bm.size();++i) {
-            if(bm[i]>=0)updated.boneKeys.push_back(old.boneKeys.size()==old.bones.size()?old.boneKeys[bm[i]]:captureTrack(old,{true,static_cast<std::uint32_t>(bm[i])}));
-            else updated.boneKeys.push_back({{0,rig.frames.front().bones[i]}});
+        auto bm = match(old.bones, rig.bones), sm = match(old.sprites, rig.sprites);
+        updated.atlases = rig.atlases;
+        updated.bones = rig.bones;
+        updated.sprites = rig.sprites;
+        updated.width = rig.width;
+        updated.height = rig.height;
+        updated.boneKeys.clear();
+        updated.spriteKeys.clear();
+        for (std::uint32_t i = 0; i < bm.size(); ++i) {
+            if (bm[i] >= 0) {
+                updated.boneKeys.push_back(
+                    old.boneKeys.size() == old.bones.size()
+                        ? old.boneKeys[bm[i]]
+                        : captureTrack(old, {true, static_cast<std::uint32_t>(bm[i])}));
+            } else {
+                updated.boneKeys.push_back({{0, rig.frames.front().bones[i]}});
+            }
         }
-        for(std::uint32_t i=0;i<sm.size();++i) {
-            if(sm[i]>=0)updated.spriteKeys.push_back(old.spriteKeys.size()==old.sprites.size()?old.spriteKeys[sm[i]]:captureTrack(old,{false,static_cast<std::uint32_t>(sm[i])}));
-            else updated.spriteKeys.push_back({{0,poseAt(rig,{false,i},0)}});
+        for (std::uint32_t i = 0; i < sm.size(); ++i) {
+            if (sm[i] >= 0) {
+                updated.spriteKeys.push_back(
+                    old.spriteKeys.size() == old.sprites.size()
+                        ? old.spriteKeys[sm[i]]
+                        : captureTrack(old, {false, static_cast<std::uint32_t>(sm[i])}));
+            } else {
+                updated.spriteKeys.push_back({{0, poseAt(rig, {false, i}, 0)}});
+            }
         }
         // Keep existing keyed local transforms. Structural reparenting can change world pose.
-        for(auto& frame:updated.frames) {frame.bones.assign(rig.bones.size(),Pose{});frame.sprites.clear();}
-        for(std::uint32_t i=0;i<bm.size();++i)bakeTrack(updated,{true,i},updated.boneKeys[i]);
-        for(std::uint32_t i=0;i<sm.size();++i)bakeTrack(updated,{false,i},updated.spriteKeys[i]);
-        std::map<std::uint32_t,KeyTrack> remapped;
-        for(std::uint32_t i=0;i<bm.size();++i) if(bm[i]>=0) {
-            auto it=clip.ik.find(static_cast<std::uint32_t>(bm[i]));
-            auto mid=rig.bones[i].parent;
-            if(it!=clip.ik.end() && mid!=noBone && rig.bones[mid].parent!=noBone)remapped[i]=it->second;
+        for (auto& frame : updated.frames) {
+            frame.bones.assign(rig.bones.size(), Pose{});
+            frame.sprites.clear();
         }
-        clip.animation=std::move(updated); clip.ik=std::move(remapped);
+        for (std::uint32_t i = 0; i < bm.size(); ++i) {
+            bakeTrack(updated, {true, i}, updated.boneKeys[i]);
+        }
+        for (std::uint32_t i = 0; i < sm.size(); ++i) {
+            bakeTrack(updated, {false, i}, updated.spriteKeys[i]);
+        }
+        std::map<std::uint32_t, KeyTrack> remapped;
+        for (std::uint32_t i = 0; i < bm.size(); ++i) {
+            if (bm[i] >= 0) {
+                auto it = clip.ik.find(static_cast<std::uint32_t>(bm[i]));
+                auto mid = rig.bones[i].parent;
+                if (it != clip.ik.end() && mid != noBone && rig.bones[mid].parent != noBone) {
+                    remapped[i] = it->second;
+                }
+            }
+        }
+        clip.animation = std::move(updated);
+        clip.ik = std::move(remapped);
     }
 }
 namespace {
 void ensureTracks(Animation& a) {
-    if(a.boneKeys.size()!=a.bones.size()) {
+    if (a.boneKeys.size() != a.bones.size()) {
         a.boneKeys.clear();
-        for(std::uint32_t i=0;i<a.bones.size();++i)a.boneKeys.push_back(captureTrack(a,{true,i}));
+        for (std::uint32_t i = 0; i < a.bones.size(); ++i) {
+            a.boneKeys.push_back(captureTrack(a, {true, i}));
+        }
     }
-    if(a.spriteKeys.size()!=a.sprites.size()) {
+    if (a.spriteKeys.size() != a.sprites.size()) {
         a.spriteKeys.clear();
-        for(std::uint32_t i=0;i<a.sprites.size();++i)a.spriteKeys.push_back(captureTrack(a,{false,i}));
+        for (std::uint32_t i = 0; i < a.sprites.size(); ++i) {
+            a.spriteKeys.push_back(captureTrack(a, {false, i}));
+        }
     }
 }
-void remapBones(Clip& clip,const std::vector<std::uint32_t>& order) {
-    auto& a=clip.animation;ensureTracks(a);
-    std::vector<std::uint32_t> mapping(a.bones.size(),noBone);
-    for(std::uint32_t i=0;i<order.size();++i)mapping.at(order[i])=i;
-    std::vector<Bone> bones;std::vector<KeyTrack> tracks;
-    for(auto i:order) {
-        auto b=a.bones[i];if(b.parent!=noBone)b.parent=mapping[b.parent];
-        bones.push_back(std::move(b));tracks.push_back(std::move(a.boneKeys[i]));
+void remapBones(Clip& clip, const std::vector<std::uint32_t>& order) {
+    auto& a = clip.animation;
+    ensureTracks(a);
+    std::vector<std::uint32_t> mapping(a.bones.size(), noBone);
+    for (std::uint32_t i = 0; i < order.size(); ++i) {
+        mapping.at(order[i]) = i;
     }
-    for(auto& f:a.frames) {
-        std::vector<Pose> poses;poses.reserve(order.size());
-        for(auto i:order)poses.push_back(f.bones[i]);f.bones=std::move(poses);
+    std::vector<Bone> bones;
+    std::vector<KeyTrack> tracks;
+    for (auto i : order) {
+        auto b = a.bones[i];
+        if (b.parent != noBone) {
+            b.parent = mapping[b.parent];
+        }
+        bones.push_back(std::move(b));
+        tracks.push_back(std::move(a.boneKeys[i]));
     }
-    for(auto& s:a.sprites)if(s.bone!=noBone)s.bone=mapping[s.bone];
-    std::map<std::uint32_t,KeyTrack> ik;
-    for(auto& [tip,keys]:clip.ik)if(mapping[tip]!=noBone) {
-        auto id=mapping[tip],mid=bones[id].parent;
-        if(mid!=noBone&&bones[mid].parent!=noBone)ik.emplace(id,std::move(keys));
+    for (auto& f : a.frames) {
+        std::vector<Pose> poses;
+        poses.reserve(order.size());
+        for (auto i : order) {
+            poses.push_back(f.bones[i]);
+        }
+        f.bones = std::move(poses);
     }
-    clip.ik=std::move(ik);a.bones=std::move(bones);a.boneKeys=std::move(tracks);
+    for (auto& s : a.sprites) {
+        if (s.bone != noBone) {
+            s.bone = mapping[s.bone];
+        }
+    }
+    std::map<std::uint32_t, KeyTrack> ik;
+    for (auto& [tip, keys] : clip.ik) {
+        if (mapping[tip] != noBone) {
+            auto id = mapping[tip], mid = bones[id].parent;
+            if (mid != noBone && bones[mid].parent != noBone) {
+                ik.emplace(id, std::move(keys));
+            }
+        }
+    }
+    clip.ik = std::move(ik);
+    a.bones = std::move(bones);
+    a.boneKeys = std::move(tracks);
 }
-}
-void deleteSprite(Clip& clip,std::uint32_t sprite) {
-    auto& a=clip.animation;check(sprite<a.sprites.size(),"Invalid sprite");ensureTracks(a);
-    a.sprites.erase(a.sprites.begin()+sprite);a.spriteKeys.erase(a.spriteKeys.begin()+sprite);
-    for(auto& f:a.frames) {
-        std::erase_if(f.sprites,[&](const SpritePose& p){return p.sprite==sprite;});
-        for(auto& p:f.sprites)if(p.sprite>sprite)--p.sprite;
+} // namespace
+void deleteSprite(Clip& clip, std::uint32_t sprite) {
+    auto& a = clip.animation;
+    check(sprite < a.sprites.size(), "Invalid sprite");
+    ensureTracks(a);
+    a.sprites.erase(a.sprites.begin() + sprite);
+    a.spriteKeys.erase(a.spriteKeys.begin() + sprite);
+    for (auto& f : a.frames) {
+        std::erase_if(f.sprites, [&](const SpritePose& p) { return p.sprite == sprite; });
+        for (auto& p : f.sprites) {
+            if (p.sprite > sprite) {
+                --p.sprite;
+            }
+        }
     }
 }
-void deleteBoneSubtree(Clip& clip,std::uint32_t bone) {
-    auto& a=clip.animation;check(bone<a.bones.size(),"Invalid bone");
+void deleteBoneSubtree(Clip& clip, std::uint32_t bone) {
+    auto& a = clip.animation;
+    check(bone < a.bones.size(), "Invalid bone");
     std::vector<bool> removed(a.bones.size());
     std::vector<std::uint32_t> order;
-    for(std::uint32_t i=0;i<a.bones.size();++i) {
-        auto parent=a.bones[i].parent;
-        removed[i]=i==bone||(parent!=noBone&&removed[parent]);
-        if(!removed[i])order.push_back(i);
-    }
-    for(std::size_t i=a.sprites.size();i>0;--i) {
-        auto parent=a.sprites[i-1].bone;
-        if(parent!=noBone&&removed[parent])deleteSprite(clip,static_cast<std::uint32_t>(i-1));
-    }
-    remapBones(clip,order);
-}
-void reparentBone(Clip& clip,std::uint32_t bone,std::uint32_t parent) {
-    auto& a=clip.animation;
-    check(bone<a.bones.size()&&(parent==noBone||parent<a.bones.size()),"Invalid parent");
-    for(auto p=parent;p!=noBone;p=a.bones[p].parent)check(p!=bone,"Cannot create a bone cycle");
-    ensureTracks(a);a.bones[bone].parent=parent;
-    std::vector<std::uint32_t> order;std::vector<bool> done(a.bones.size());
-    while(order.size()<a.bones.size()) {
-        auto before=order.size();
-        for(std::uint32_t i=0;i<a.bones.size();++i)if(!done[i]&&(a.bones[i].parent==noBone||done[a.bones[i].parent])) {
-            order.push_back(i);done[i]=true;
+    for (std::uint32_t i = 0; i < a.bones.size(); ++i) {
+        auto parent = a.bones[i].parent;
+        removed[i] = i == bone || (parent != noBone && removed[parent]);
+        if (!removed[i]) {
+            order.push_back(i);
         }
-        check(order.size()>before,"Invalid bone hierarchy");
+    }
+    for (std::size_t i = a.sprites.size(); i > 0; --i) {
+        auto parent = a.sprites[i - 1].bone;
+        if (parent != noBone && removed[parent]) {
+            deleteSprite(clip, static_cast<std::uint32_t>(i - 1));
+        }
+    }
+    remapBones(clip, order);
+}
+void reparentBone(Clip& clip, std::uint32_t bone, std::uint32_t parent) {
+    auto& a = clip.animation;
+    check(bone < a.bones.size() && (parent == noBone || parent < a.bones.size()), "Invalid parent");
+    for (auto p = parent; p != noBone; p = a.bones[p].parent) {
+        check(p != bone, "Cannot create a bone cycle");
+    }
+    ensureTracks(a);
+    a.bones[bone].parent = parent;
+    std::vector<std::uint32_t> order;
+    std::vector<bool> done(a.bones.size());
+    while (order.size() < a.bones.size()) {
+        auto before = order.size();
+        for (std::uint32_t i = 0; i < a.bones.size(); ++i) {
+            if (!done[i] && (a.bones[i].parent == noBone || done[a.bones[i].parent])) {
+                order.push_back(i);
+                done[i] = true;
+            }
+        }
+        check(order.size() > before, "Invalid bone hierarchy");
     }
     // Existing IK chain topology may have changed; discard affected constraints.
-    for(auto it=clip.ik.begin();it!=clip.ik.end();) {
-        auto tip=it->first,mid=a.bones[tip].parent;
-        if(tip==bone||mid==bone||mid==noBone||a.bones[mid].parent==noBone||a.bones[mid].parent==bone)it=clip.ik.erase(it);else ++it;
+    for (auto it = clip.ik.begin(); it != clip.ik.end();) {
+        auto tip = it->first, mid = a.bones[tip].parent;
+        if (tip == bone || mid == bone || mid == noBone || a.bones[mid].parent == noBone ||
+            a.bones[mid].parent == bone) {
+            it = clip.ik.erase(it);
+        } else {
+            ++it;
+        }
     }
-    remapBones(clip,order);
+    remapBones(clip, order);
 }
-KeyTrack moveKeys(const KeyTrack& track,std::size_t first,std::size_t last,int offset,std::size_t frameCount) {
-    check(first<=last,"Invalid key range");
-    auto out=track;auto copied=copyKeys(track,first,last);
-    if(copied.empty()||offset==0)return out;
-    for(const auto& [relative,pose]:copied) {
-        const auto frame=static_cast<std::int64_t>(first+relative)+offset;
-        check(frame>=0&&frame<static_cast<std::int64_t>(frameCount),"Keys would move outside timeline");
-        out.erase(first+relative);out.curves.erase(first+relative);
+KeyTrack moveKeys(const KeyTrack& track, std::size_t first, std::size_t last, int offset,
+                  std::size_t frameCount) {
+    check(first <= last, "Invalid key range");
+    auto out = track;
+    auto copied = copyKeys(track, first, last);
+    if (copied.empty() || offset == 0) {
+        return out;
     }
-    for(const auto& [relative,pose]:copied) {
-        auto frame=static_cast<std::size_t>(static_cast<std::int64_t>(first+relative)+offset);
-        check(!out.contains(frame),"Destination already contains a key");
-        out[frame]=pose;out.curves[frame]=copied.curve(relative);
+    for (const auto& [relative, pose] : copied) {
+        const auto frame = static_cast<std::int64_t>(first + relative) + offset;
+        check(frame >= 0 && frame < static_cast<std::int64_t>(frameCount),
+              "Keys would move outside timeline");
+        out.erase(first + relative);
+        out.curves.erase(first + relative);
+    }
+    for (const auto& [relative, pose] : copied) {
+        auto frame = static_cast<std::size_t>(static_cast<std::int64_t>(first + relative) + offset);
+        check(!out.contains(frame), "Destination already contains a key");
+        out[frame] = pose;
+        out.curves[frame] = copied.curve(relative);
     }
     return out;
 }

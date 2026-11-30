@@ -131,8 +131,22 @@ enum Id {
     RangeFirst,
     RangeLast,
     CopyRange,
-    SwapSprite, LinkRig, SyncRig, IKRelease, DopeToggle, GroupSelect, GroupApply, GizmoMode, DopeCopy, DopePaste,
-    DeleteObjectTool, ReparentTool, ParentField, PreviewMode, TimelineFit, Recover
+    SwapSprite,
+    LinkRig,
+    SyncRig,
+    IKRelease,
+    DopeToggle,
+    GroupSelect,
+    GroupApply,
+    GizmoMode,
+    DopeCopy,
+    DopePaste,
+    DeleteObjectTool,
+    ReparentTool,
+    ParentField,
+    PreviewMode,
+    TimelineFit,
+    Recover
 };
 struct Sheet {
     std::unique_ptr<Bitmap> bitmap;
@@ -175,15 +189,18 @@ int dragTransform = 0;
 RECT waveView{};
 float bpm = 120;
 std::string audioPath; // Session-only absolute WAV path.
-std::map<std::uint32_t,mag::KeyTrack> ikTracks;
-bool dopeMode=false, dopeDrag=false;
-int dopeScroll=0, dopeFirstRow=-1,dopeLastRow=-1,dopeFirstFrame=0,dopeLastFrame=0;
-int dopeStart=0,dopeSpan=0,dopeDelta=0;
-bool dopeMoving=false;
-constexpr UINT_PTR autosaveTimer=2;
+std::map<std::uint32_t, mag::KeyTrack> ikTracks;
+bool dopeMode = false, dopeDrag = false;
+int dopeScroll = 0, dopeFirstRow = -1, dopeLastRow = -1, dopeFirstFrame = 0, dopeLastFrame = 0;
+int dopeStart = 0, dopeSpan = 0, dopeDelta = 0;
+bool dopeMoving = false;
+constexpr UINT_PTR autosaveTimer = 2;
 std::vector<std::uint8_t> lastRecovery;
 fs::path recoveryPath;
-struct DopeEntry {mag::Target target; mag::KeyTrack keys;};
+struct DopeEntry {
+    mag::Target target;
+    mag::KeyTrack keys;
+};
 std::vector<DopeEntry> dopeClipboard;
 std::vector<std::uint32_t> groupVariants;
 std::vector<Sheet> sheets;
@@ -367,11 +384,11 @@ mag::Project savedProject() {
     clip.animation.boneKeys = boneKeys;
     clip.animation.spriteKeys = spriteKeys;
     clip.bpm = bpm;
-    clip.ik=ikTracks;
+    clip.ik = ikTracks;
     return copy;
 }
 std::vector<std::uint8_t> snapshot() {
-    return mag::encodeProject(savedProject(),true);
+    return mag::encodeProject(savedProject(), true);
 }
 void pushHistory(std::vector<std::vector<std::uint8_t>>& stack, std::vector<std::uint8_t> data) {
     constexpr std::size_t budget = 64 * 1024 * 1024;
@@ -489,20 +506,26 @@ void refreshInspector() {
     }
     set(BindingLabel, binding);
     groupVariants.clear();
-    SendDlgItemMessageW(mainWindow,GroupSelect,CB_RESETCONTENT,0,0);
-    if(spriteIndex>=0) {
-        const auto& name=model.sprites[spriteIndex].name; auto colon=name.find(':');
-        if(colon!=std::string::npos && colon>0) {
-            auto prefix=name.substr(0,colon+1);
-            for(std::uint32_t i=0;i<model.sprites.size();++i)
-                if(model.sprites[i].name.starts_with(prefix)) {
-                    groupVariants.push_back(i); auto n=wide(model.sprites[i].name);
-                    SendDlgItemMessageW(mainWindow,GroupSelect,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(n.c_str()));
+    SendDlgItemMessageW(mainWindow, GroupSelect, CB_RESETCONTENT, 0, 0);
+    if (spriteIndex >= 0) {
+        const auto& name = model.sprites[spriteIndex].name;
+        auto colon = name.find(':');
+        if (colon != std::string::npos && colon > 0) {
+            auto prefix = name.substr(0, colon + 1);
+            for (std::uint32_t i = 0; i < model.sprites.size(); ++i) {
+                if (model.sprites[i].name.starts_with(prefix)) {
+                    groupVariants.push_back(i);
+                    auto n = wide(model.sprites[i].name);
+                    SendDlgItemMessageW(mainWindow, GroupSelect, CB_ADDSTRING, 0,
+                                        reinterpret_cast<LPARAM>(n.c_str()));
                 }
+            }
         }
     }
-    if(!groupVariants.empty())SendDlgItemMessageW(mainWindow,GroupSelect,CB_SETCURSEL,0,0);
-    EnableWindow(GetDlgItem(mainWindow,GroupApply),groupVariants.size()>1&&!playing);
+    if (!groupVariants.empty()) {
+        SendDlgItemMessageW(mainWindow, GroupSelect, CB_SETCURSEL, 0, 0);
+    }
+    EnableWindow(GetDlgItem(mainWindow, GroupApply), groupVariants.size() > 1 && !playing);
     for (int id : {CopyKey, CopyTrack, PasteKeys}) {
         EnableWindow(
             GetDlgItem(mainWindow, id),
@@ -532,7 +555,9 @@ void showFrame() {
     SendDlgItemMessageW(mainWindow, Timeline, TBM_SETPOS, TRUE, frameIndex);
     set(FrameLabel, L"Frame " + std::to_wstring(frameIndex + 1) + L" / " +
                         std::to_wstring(model.frames.size()));
-    if(!playing)refreshInspector();
+    if (!playing) {
+        refreshInspector();
+    }
     repaint();
 }
 void pausePlayback() {
@@ -625,17 +650,24 @@ void refreshClips() {
     set(ClipName, wide(project.clips.at(project.active).name));
     EnableWindow(GetDlgItem(mainWindow, RemoveClip), project.clips.size() > 1);
     set(Tempo, decimal(bpm));
-    set(AudioLabel, audioPath.empty() ? L"No WAV (session only)" : fs::path(wide(audioPath)).filename().wstring());
-    CheckDlgButton(mainWindow,LinkRig,project.clips[project.active].sharedRig?BST_CHECKED:BST_UNCHECKED);
+    set(AudioLabel, audioPath.empty() ? L"No WAV (session only)"
+                                      : fs::path(wide(audioPath)).filename().wstring());
+    CheckDlgButton(mainWindow, LinkRig,
+                   project.clips[project.active].sharedRig ? BST_CHECKED : BST_UNCHECKED);
 }
 void reset() {
-    lastRecovery.clear(); dopeStart=dopeSpan=0;
+    lastRecovery.clear();
+    dopeStart = dopeSpan = 0;
     pausePlayback();
     clearHistory();
     closeAudio();
     wave = {};
     bpm = 120;
-    audioPath.clear(); ikTracks.clear(); dopeScroll=0; dopeFirstRow=dopeLastRow=-1; dopeClipboard.clear();
+    audioPath.clear();
+    ikTracks.clear();
+    dopeScroll = 0;
+    dopeFirstRow = dopeLastRow = -1;
+    dopeClipboard.clear();
     ikMode = false;
     project = {{{"idle", {}}}, 0};
     atlasZoom = {};
@@ -790,7 +822,8 @@ void importSheet() {
 void loadClipAudio() {
     closeAudio();
     wave = {};
-    set(AudioLabel, audioPath.empty() ? L"No WAV (session only)" : fs::path(wide(audioPath)).filename().wstring());
+    set(AudioLabel, audioPath.empty() ? L"No WAV (session only)"
+                                      : fs::path(wide(audioPath)).filename().wstring());
     if (audioPath.empty()) {
         repaint();
         return;
@@ -817,10 +850,17 @@ void activateClip(std::uint32_t index) {
     auto& clip = project.clips.at(index);
     model = clip.animation;
     bpm = clip.bpm;
-    ikTracks=clip.ik;
+    ikTracks = clip.ik;
     captureKeys();
-    if(!ikTracks.empty()) for(std::uint32_t i=0;i<boneKeys.size();++i)mag::bakeTrack(model,{true,i},boneKeys[i]);
-    dopeScroll=0; dopeStart=dopeSpan=0; dopeFirstRow=dopeLastRow=-1; dopeClipboard.clear();
+    if (!ikTracks.empty()) {
+        for (std::uint32_t i = 0; i < boneKeys.size(); ++i) {
+            mag::bakeTrack(model, {true, i}, boneKeys[i]);
+        }
+    }
+    dopeScroll = 0;
+    dopeStart = dopeSpan = 0;
+    dopeFirstRow = dopeLastRow = -1;
+    dopeClipboard.clear();
     renameBone = false;
     ikMode = false;
     boneMode = false;
@@ -842,7 +882,7 @@ void switchClip(std::uint32_t index) {
         return;
     }
     project = savedProject();
-    mag::syncSharedRig(project,project.active);
+    mag::syncSharedRig(project, project.active);
     activateClip(index);
 }
 void addClip(bool duplicate) {
@@ -851,7 +891,7 @@ void addClip(bool duplicate) {
     }
     remember();
     project = savedProject();
-    project.clips[project.active].sharedRig=true;
+    project.clips[project.active].sharedRig = true;
     auto c = project.clips[project.active];
     c.name = mag::uniqueClipName(project, duplicate ? c.name + "_copy" : "clip");
     if (!duplicate) {
@@ -921,7 +961,7 @@ void appendClips() {
     auto first = static_cast<std::uint32_t>(combined.clips.size());
     for (auto& clip : incoming.clips) {
         clip.name = mag::uniqueClipName(combined, clip.name);
-        clip.sharedRig=false;
+        clip.sharedRig = false;
         combined.clips.push_back(std::move(clip));
     }
     combined.active = first;
@@ -941,7 +981,10 @@ void importBin() {
         return;
     }
     auto next = mag::importProject(path);
-    clearHistory(); closeAudio(); audioPath.clear(); wave={};
+    clearHistory();
+    closeAudio();
+    audioPath.clear();
+    wave = {};
     project = std::move(next);
     activateClip(project.active);
     dirty = false;
@@ -983,10 +1026,15 @@ void applySettings() {
             truncate({false, i});
         }
     }
-    for(auto it=ikTracks.begin();it!=ikTracks.end();) {
-        auto& keys=it->second;
-        keys.erase(keys.lower_bound(count),keys.end()); keys.curves.erase(keys.curves.lower_bound(count),keys.curves.end());
-        if(keys.empty())it=ikTracks.erase(it);else ++it;
+    for (auto it = ikTracks.begin(); it != ikTracks.end();) {
+        auto& keys = it->second;
+        keys.erase(keys.lower_bound(count), keys.end());
+        keys.curves.erase(keys.curves.lower_bound(count), keys.curves.end());
+        if (keys.empty()) {
+            it = ikTracks.erase(it);
+        } else {
+            ++it;
+        }
     }
     auto last = model.frames.back();
     model.frames.resize(count, last);
@@ -1009,8 +1057,9 @@ void exportBin() {
     if (!pick(path, L"MonsterAnimatorG (*.bin)\0*.bin\0\0", L"bin", true)) {
         return;
     }
-    auto saved=savedProject(); mag::syncSharedRig(saved,saved.active);
-    mag::exportProject(path,saved);
+    auto saved = savedProject();
+    mag::syncSharedRig(saved, saved.active);
+    mag::exportProject(path, saved);
     dirty = false;
     status(L"Exported MAG7: shared rigs, all clips, original keys, IK, no audio.");
 }
@@ -1260,7 +1309,7 @@ void importAudio() {
     }
     auto full = fs::weakly_canonical(path);
     mag::readWaveform(full);
-    audioPath=utf8(full.wstring());
+    audioPath = utf8(full.wstring());
     loadClipAudio();
     status(L"WAV loaded for this editor session only; it will never be exported.");
 }
@@ -1372,21 +1421,37 @@ void swapSprite() {
     status(L"Expression swap keyed at current frame.");
 }
 void applyGroup() {
-    auto index=SendDlgItemMessageW(mainWindow,GroupSelect,CB_GETCURSEL,0,0);
-    if(index<0 || static_cast<std::size_t>(index)>=groupVariants.size())return;
-    auto chosen=groupVariants[index]; auto bone=model.sprites[chosen].bone;
+    auto index = SendDlgItemMessageW(mainWindow, GroupSelect, CB_GETCURSEL, 0, 0);
+    if (index < 0 || static_cast<std::size_t>(index) >= groupVariants.size()) {
+        return;
+    }
+    auto chosen = groupVariants[index];
+    auto bone = model.sprites[chosen].bone;
     std::optional<mag::Pose> pose;
-    for(auto i:groupVariants) {
-        if(model.sprites[i].bone!=bone)throw std::runtime_error("Expression group sprites must share a bone.");
-        auto p=mag::poseAt(model,{false,i},frameIndex); if(p&&!pose)pose=p;
+    for (auto i : groupVariants) {
+        if (model.sprites[i].bone != bone) {
+            throw std::runtime_error("Expression group sprites must share a bone.");
+        }
+        auto p = mag::poseAt(model, {false, i}, frameIndex);
+        if (p && !pose) {
+            pose = p;
+        }
     }
-    if(!pose)pose=mag::Pose{};
+    if (!pose) {
+        pose = mag::Pose{};
+    }
     remember();
-    for(auto i:groupVariants) {
-        auto& keys=spriteKeys[i]; keys[frameIndex]=i==chosen?pose:std::nullopt;
-        keys.curves[frameIndex]={mag::Ease::Hold}; mag::bakeTrack(model,{false,i},keys);
+    for (auto i : groupVariants) {
+        auto& keys = spriteKeys[i];
+        keys[frameIndex] = i == chosen ? pose : std::nullopt;
+        keys.curves[frameIndex] = {mag::Ease::Hold};
+        mag::bakeTrack(model, {false, i}, keys);
     }
-    spriteIndex=chosen; renameBone=false; dirty=true; refreshLists(); refreshTimeline();
+    spriteIndex = chosen;
+    renameBone = false;
+    dirty = true;
+    refreshLists();
+    refreshTimeline();
     status(L"Expression group switched; other variants hidden at this frame.");
 }
 void copySelection(bool all) {
@@ -1544,35 +1609,64 @@ void attachSprite() {
                : L"Sprite bound: it inherits bone motion, rotation, scale and opacity.");
 }
 void applyIK(POINT point) {
-    if(boneIndex<0)throw std::runtime_error("Select an end joint with two ancestors.");
-    auto r=rigRect(); auto tip=static_cast<std::uint32_t>(boneIndex);
-    mag::Pose target; target.x=(point.x-r.X)*model.width/r.Width; target.y=(point.y-r.Y)*model.height/r.Height;
-    target.opacity=IsDlgButtonChecked(mainWindow,IKFlip)==BST_CHECKED?1.0f:0.0f;
-    auto solution=mag::solveIK(model,frameIndex,tip,target.x,target.y,target.opacity>0.5f);
-    auto next=ikTracks; next[tip][frameIndex]=target;
-    next[tip].curves[frameIndex]=graphCurve();
-    (void)mag::constrainedFrame(model,frameIndex,next);
-    remember(); ikTracks=std::move(next); dirty=true; refreshTimeline();
-    status(solution.reachable?L"Persistent IK target keyed. Interpolates through subsequent frames.":L"IK target keyed outside reach; solver clamps the limb.");
+    if (boneIndex < 0) {
+        throw std::runtime_error("Select an end joint with two ancestors.");
+    }
+    auto r = rigRect();
+    auto tip = static_cast<std::uint32_t>(boneIndex);
+    mag::Pose target;
+    target.x = (point.x - r.X) * model.width / r.Width;
+    target.y = (point.y - r.Y) * model.height / r.Height;
+    target.opacity = IsDlgButtonChecked(mainWindow, IKFlip) == BST_CHECKED ? 1.0f : 0.0f;
+    auto solution = mag::solveIK(model, frameIndex, tip, target.x, target.y, target.opacity > 0.5f);
+    auto next = ikTracks;
+    next[tip][frameIndex] = target;
+    next[tip].curves[frameIndex] = graphCurve();
+    (void)mag::constrainedFrame(model, frameIndex, next);
+    remember();
+    ikTracks = std::move(next);
+    dirty = true;
+    refreshTimeline();
+    status(solution.reachable
+               ? L"Persistent IK target keyed. Interpolates through subsequent frames."
+               : L"IK target keyed outside reach; solver clamps the limb.");
 }
 void releaseIK() {
-    if(boneIndex<0 || !ikTracks.contains(static_cast<std::uint32_t>(boneIndex)))return;
-    remember(); auto& keys=ikTracks[static_cast<std::uint32_t>(boneIndex)];
-    keys[frameIndex]=std::nullopt; dirty=true; refreshTimeline();
+    if (boneIndex < 0 || !ikTracks.contains(static_cast<std::uint32_t>(boneIndex))) {
+        return;
+    }
+    remember();
+    auto& keys = ikTracks[static_cast<std::uint32_t>(boneIndex)];
+    keys[frameIndex] = std::nullopt;
+    dirty = true;
+    refreshTimeline();
     status(L"IK released from current frame until next target key.");
 }
 mag::Frame previewFrame(std::size_t frame) {
-    try {return mag::constrainedFrame(model,frame,ikTracks);}
-    catch(const std::exception&) {return model.frames.at(frame);}
+    try {
+        return mag::constrainedFrame(model, frame, ikTracks);
+    } catch (const std::exception&) {
+        return model.frames.at(frame);
+    }
 }
 void syncRig() {
-    remember(); auto next=savedProject(); next.clips[next.active].sharedRig=true;
-    mag::syncSharedRig(next,next.active); project=std::move(next);
-    dirty=true; refreshClips(); refreshHistory(); status(L"Rig synchronized to all linked clips.");
+    remember();
+    auto next = savedProject();
+    next.clips[next.active].sharedRig = true;
+    mag::syncSharedRig(next, next.active);
+    project = std::move(next);
+    dirty = true;
+    refreshClips();
+    refreshHistory();
+    status(L"Rig synchronized to all linked clips.");
 }
 void toggleLink() {
-    remember(); project.clips[project.active].sharedRig=IsDlgButtonChecked(mainWindow,LinkRig)==BST_CHECKED;
-    dirty=true; refreshHistory(); status(L"Linked clips synchronize rig definitions on clip switch or export.");
+    remember();
+    project.clips[project.active].sharedRig =
+        IsDlgButtonChecked(mainWindow, LinkRig) == BST_CHECKED;
+    dirty = true;
+    refreshHistory();
+    status(L"Linked clips synchronize rig definitions on clip switch or export.");
 }
 void placeSprite(POINT point) {
     const auto target = selectedTarget();
@@ -1596,19 +1690,41 @@ void placeSprite(POINT point) {
     status(L"Position key created on the current frame.");
 }
 void applyStructure(bool reparent) {
-    auto target=selectedTarget();if(!target)return;
-    if(reparent&&!target->bone)throw std::runtime_error("Select a bone to reparent.");
-    if(!reparent&&MessageBoxW(mainWindow,target->bone?L"Delete this bone, descendants and all their bound sprites?":L"Delete this sprite and its animation keys?",L"Delete rig object",MB_YESNO|MB_ICONWARNING)!=IDYES)return;
-    auto next=savedProject();auto& clip=next.clips[next.active];
-    if(reparent) {
-        BOOL valid=FALSE;auto number=GetDlgItemInt(mainWindow,ParentField,&valid,FALSE);
-        if(!valid||number>model.bones.size())throw std::runtime_error("Enter parent bone index (0 for root, 1-based otherwise).");
-        mag::reparentBone(clip,target->index,number==0?mag::noBone:number-1);
-    } else if(target->bone)mag::deleteBoneSubtree(clip,target->index);
-    else mag::deleteSprite(clip,target->index);
-    mag::syncSharedRig(next,next.active);
-    remember();project=std::move(next);activateClip(project.active);dirty=true;
-    status(reparent?L"Bone reparented; local animation keys retained.":L"Rig object deleted; undo is available.");
+    auto target = selectedTarget();
+    if (!target) {
+        return;
+    }
+    if (reparent && !target->bone) {
+        throw std::runtime_error("Select a bone to reparent.");
+    }
+    if (!reparent &&
+        MessageBoxW(mainWindow,
+                    target->bone ? L"Delete this bone, descendants and all their bound sprites?"
+                                 : L"Delete this sprite and its animation keys?",
+                    L"Delete rig object", MB_YESNO | MB_ICONWARNING) != IDYES) {
+        return;
+    }
+    auto next = savedProject();
+    auto& clip = next.clips[next.active];
+    if (reparent) {
+        BOOL valid = FALSE;
+        auto number = GetDlgItemInt(mainWindow, ParentField, &valid, FALSE);
+        if (!valid || number > model.bones.size()) {
+            throw std::runtime_error("Enter parent bone index (0 for root, 1-based otherwise).");
+        }
+        mag::reparentBone(clip, target->index, number == 0 ? mag::noBone : number - 1);
+    } else if (target->bone) {
+        mag::deleteBoneSubtree(clip, target->index);
+    } else {
+        mag::deleteSprite(clip, target->index);
+    }
+    mag::syncSharedRig(next, next.active);
+    remember();
+    project = std::move(next);
+    activateClip(project.active);
+    dirty = true;
+    status(reparent ? L"Bone reparented; local animation keys retained."
+                    : L"Rig object deleted; undo is available.");
 }
 void renameSelected() {
     const auto value = utf8(textOf(NameField));
@@ -1672,12 +1788,19 @@ bool beginDrag(POINT point) {
     const auto frame = previewFrame(frameIndex);
     auto world = worldBones(frame);
     std::optional<mag::Target> target;
-    int handleMode=0;
-    if(renameBone && boneIndex>=0 && !(GetKeyState(VK_MENU)&0x8000)) {
-        auto joint=world.at(boneIndex);float x=r.X+joint.x*r.Width/model.width,y=r.Y+joint.y*r.Height/model.height;
-        float dx=point.x-x,dy=point.y-y;
-        if(std::hypot(dx-30,dy)<8 || std::hypot(dx,dy+30)<8) {target=mag::Target{true,static_cast<std::uint32_t>(boneIndex)};handleMode=2;}
-        else if(std::abs(std::hypot(dx,dy)-23)<6) {target=mag::Target{true,static_cast<std::uint32_t>(boneIndex)};handleMode=1;}
+    int handleMode = 0;
+    if (renameBone && boneIndex >= 0 && !(GetKeyState(VK_MENU) & 0x8000)) {
+        auto joint = world.at(boneIndex);
+        float x = r.X + joint.x * r.Width / model.width,
+              y = r.Y + joint.y * r.Height / model.height;
+        float dx = point.x - x, dy = point.y - y;
+        if (std::hypot(dx - 30, dy) < 8 || std::hypot(dx, dy + 30) < 8) {
+            target = mag::Target{true, static_cast<std::uint32_t>(boneIndex)};
+            handleMode = 2;
+        } else if (std::abs(std::hypot(dx, dy) - 23) < 6) {
+            target = mag::Target{true, static_cast<std::uint32_t>(boneIndex)};
+            handleMode = 1;
+        }
     }
     // Joint handles take precedence over sprites; Alt selects sprite through joints.
     if (!target && !(GetKeyState(VK_MENU) & 0x8000)) {
@@ -1721,8 +1844,12 @@ bool beginDrag(POINT point) {
     }
     dragLocal = localPoint(*target, point);
     dragOriginal = dragPreview = *pose;
-    auto mode=SendDlgItemMessageW(mainWindow,GizmoMode,CB_GETCURSEL,0,0);
-    dragTransform=handleMode?handleMode:(GetKeyState(VK_SHIFT)&0x8000)?1:(GetKeyState(VK_CONTROL)&0x8000)?2:static_cast<int>(std::clamp<LRESULT>(mode,0,2));
+    auto mode = SendDlgItemMessageW(mainWindow, GizmoMode, CB_GETCURSEL, 0, 0);
+    dragTransform = handleMode                         ? handleMode
+                    : (GetKeyState(VK_SHIFT) & 0x8000) ? 1
+                    : (GetKeyState(VK_CONTROL) & 0x8000)
+                        ? 2
+                        : static_cast<int>(std::clamp<LRESULT>(mode, 0, 2));
     dragTarget = target;
     renameBone = target->bone;
     if (renameBone) {
@@ -1781,10 +1908,12 @@ void finishDrag(bool commit) {
 void checker(Graphics& g, const RectF& r) {
     SolidBrush bg(Color(255, 48, 52, 60)), alt(Color(255, 61, 65, 73));
     g.FillRectangle(&bg, r);
-    RectF clip; g.GetVisibleClipBounds(&clip);
-    const int x0=std::max(0,static_cast<int>(std::floor((clip.X-r.X)/16))*16),
-              y0=std::max(0,static_cast<int>(std::floor((clip.Y-r.Y)/16))*16);
-    const float xmax=std::min(r.Width,clip.GetRight()-r.X),ymax=std::min(r.Height,clip.GetBottom()-r.Y);
+    RectF clip;
+    g.GetVisibleClipBounds(&clip);
+    const int x0 = std::max(0, static_cast<int>(std::floor((clip.X - r.X) / 16)) * 16),
+              y0 = std::max(0, static_cast<int>(std::floor((clip.Y - r.Y) / 16)) * 16);
+    const float xmax = std::min(r.Width, clip.GetRight() - r.X),
+                ymax = std::min(r.Height, clip.GetBottom() - r.Y);
     for (int y = y0; y < ymax; y += 16) {
         for (int x = x0; x < xmax; x += 16) {
             if ((x / 16 + y / 16) % 2 == 0) {
@@ -1794,109 +1923,212 @@ void checker(Graphics& g, const RectF& r) {
         }
     }
 }
-int dopeRows() {return static_cast<int>(model.bones.size()+model.sprites.size());}
-mag::Target rowTarget(int row) {
-    if(row<static_cast<int>(model.bones.size()))return {true,static_cast<std::uint32_t>(row)};
-    return {false,static_cast<std::uint32_t>(row-model.bones.size())};
+int dopeRows() {
+    return static_cast<int>(model.bones.size() + model.sprites.size());
 }
-int dopeVisible() {return std::max(1L,(atlasView.bottom-atlasView.top-26)/21);}
-int dopeRow(POINT p) {return std::clamp(dopeScroll+static_cast<int>((p.y-atlasView.top-26)/21),0,std::max(0,dopeRows()-1));}
-int visibleSpan() {return std::clamp(dopeSpan?dopeSpan:static_cast<int>(model.frames.size()),1,static_cast<int>(model.frames.size()));}
+mag::Target rowTarget(int row) {
+    if (row < static_cast<int>(model.bones.size())) {
+        return {true, static_cast<std::uint32_t>(row)};
+    }
+    return {false, static_cast<std::uint32_t>(row - model.bones.size())};
+}
+int dopeVisible() {
+    return std::max(1L, (atlasView.bottom - atlasView.top - 26) / 21);
+}
+int dopeRow(POINT p) {
+    return std::clamp(dopeScroll + static_cast<int>((p.y - atlasView.top - 26) / 21), 0,
+                      std::max(0, dopeRows() - 1));
+}
+int visibleSpan() {
+    return std::clamp(dopeSpan ? dopeSpan : static_cast<int>(model.frames.size()), 1,
+                      static_cast<int>(model.frames.size()));
+}
 int dopeFrame(POINT p) {
-    return std::clamp(dopeStart+static_cast<int>(std::lround(double(p.x-atlasView.left-122)/std::max(1L,atlasView.right-atlasView.left-132)*(visibleSpan()-1))),0,static_cast<int>(model.frames.size()-1));
+    return std::clamp(dopeStart + static_cast<int>(std::lround(
+                                      double(p.x - atlasView.left - 122) /
+                                      std::max(1L, atlasView.right - atlasView.left - 132) *
+                                      (visibleSpan() - 1))),
+                      0, static_cast<int>(model.frames.size() - 1));
 }
 void beginDope(POINT p) {
-    if(!dopeRows()||p.y<atlasView.top+26)return;
-    int row=dopeRow(p),frame=dopeFrame(p);
-    bool inside=dopeFirstRow>=0&&row>=std::min(dopeFirstRow,dopeLastRow)&&row<=std::max(dopeFirstRow,dopeLastRow)&&
-        frame>=std::min(dopeFirstFrame,dopeLastFrame)&&frame<=std::max(dopeFirstFrame,dopeLastFrame);
-    dopeMoving=(GetKeyState(VK_SHIFT)&0x8000)&&inside;
-    dopeDelta=0;
-    if(dopeMoving) {dragStart=p;dopeDrag=true;SetCapture(mainWindow);return;}
-    dopeFirstRow=dopeLastRow=row;dopeFirstFrame=dopeLastFrame=frame;
-    auto target=rowTarget(row);renameBone=target.bone;
-    if(target.bone){boneIndex=target.index;set(NameField,wide(model.bones[boneIndex].name));}
-    else {spriteIndex=target.index;atlasIndex=model.sprites[spriteIndex].atlas;set(NameField,wide(model.sprites[spriteIndex].name));}
-    frameIndex=frame;refreshLists();refreshTimeline();dopeDrag=true;SetCapture(mainWindow);
+    if (!dopeRows() || p.y < atlasView.top + 26) {
+        return;
+    }
+    int row = dopeRow(p), frame = dopeFrame(p);
+    bool inside = dopeFirstRow >= 0 && row >= std::min(dopeFirstRow, dopeLastRow) &&
+                  row <= std::max(dopeFirstRow, dopeLastRow) &&
+                  frame >= std::min(dopeFirstFrame, dopeLastFrame) &&
+                  frame <= std::max(dopeFirstFrame, dopeLastFrame);
+    dopeMoving = (GetKeyState(VK_SHIFT) & 0x8000) && inside;
+    dopeDelta = 0;
+    if (dopeMoving) {
+        dragStart = p;
+        dopeDrag = true;
+        SetCapture(mainWindow);
+        return;
+    }
+    dopeFirstRow = dopeLastRow = row;
+    dopeFirstFrame = dopeLastFrame = frame;
+    auto target = rowTarget(row);
+    renameBone = target.bone;
+    if (target.bone) {
+        boneIndex = target.index;
+        set(NameField, wide(model.bones[boneIndex].name));
+    } else {
+        spriteIndex = target.index;
+        atlasIndex = model.sprites[spriteIndex].atlas;
+        set(NameField, wide(model.sprites[spriteIndex].name));
+    }
+    frameIndex = frame;
+    refreshLists();
+    refreshTimeline();
+    dopeDrag = true;
+    SetCapture(mainWindow);
 }
 void moveDope(POINT p) {
-    if(dopeMoving)dopeDelta=dopeFrame(p)-dopeFrame(dragStart);
-    else {dopeLastRow=dopeRow(p);dopeLastFrame=dopeFrame(p);}
+    if (dopeMoving) {
+        dopeDelta = dopeFrame(p) - dopeFrame(dragStart);
+    } else {
+        dopeLastRow = dopeRow(p);
+        dopeLastFrame = dopeFrame(p);
+    }
     repaint();
 }
 void finishDope() {
-    dopeDrag=false;
-    bool moving=dopeMoving;dopeMoving=false;
-    int delta=dopeDelta;dopeDelta=0;
-    if(!moving||!delta){repaint();return;}
-    auto newBones=boneKeys,newSprites=spriteKeys;auto newIK=ikTracks;
-    auto first=std::min(dopeFirstFrame,dopeLastFrame),last=std::max(dopeFirstFrame,dopeLastFrame);
-    for(int row=std::min(dopeFirstRow,dopeLastRow);row<=std::max(dopeFirstRow,dopeLastRow)&&row<dopeRows();++row) {
-        auto t=rowTarget(row);auto& k=(t.bone?newBones:newSprites)[t.index];
-        k=mag::moveKeys(k,first,last,delta,model.frames.size());
-        if(t.bone&&newIK.contains(t.index))newIK[t.index]=mag::moveKeys(newIK[t.index],first,last,delta,model.frames.size());
+    dopeDrag = false;
+    bool moving = dopeMoving;
+    dopeMoving = false;
+    int delta = dopeDelta;
+    dopeDelta = 0;
+    if (!moving || !delta) {
+        repaint();
+        return;
     }
-    remember();boneKeys=std::move(newBones);spriteKeys=std::move(newSprites);ikTracks=std::move(newIK);
-    for(std::uint32_t i=0;i<boneKeys.size();++i)mag::bakeTrack(model,{true,i},boneKeys[i]);
-    for(std::uint32_t i=0;i<spriteKeys.size();++i)mag::bakeTrack(model,{false,i},spriteKeys[i]);
-    dopeFirstFrame=std::clamp(dopeFirstFrame+delta,0,static_cast<int>(model.frames.size())-1);
-    dopeLastFrame=std::clamp(dopeLastFrame+delta,0,static_cast<int>(model.frames.size())-1);
-    dirty=true;refreshTimeline();status(L"Selected keys moved, including IK target keys.");
-}
-void copyDope() {
-    if(dopeFirstRow<0||dopeLastRow<0)return;
-    dopeClipboard.clear();
-    int first=std::min(dopeFirstFrame,dopeLastFrame),last=std::max(dopeFirstFrame,dopeLastFrame);
-    for(int row=std::min(dopeFirstRow,dopeLastRow);row<=std::max(dopeFirstRow,dopeLastRow)&&row<dopeRows();++row) {
-        auto target=rowTarget(row);auto keys=mag::copyKeys(track(target),first,last);
-        if(!keys.empty())dopeClipboard.push_back({target,std::move(keys)});
-    }
-    status(L"Copied selected keys across "+std::to_wstring(dopeClipboard.size())+L" tracks.");
-}
-void pasteDope() {
-    if(dopeClipboard.empty())return;
-    for(const auto& e:dopeClipboard) {
-        if(e.target.index>=(e.target.bone?boneKeys.size():spriteKeys.size())||
-           e.keys.rbegin()->first>=model.frames.size()-static_cast<std::size_t>(frameIndex))
-            throw std::runtime_error("Selection does not fit current rig/timeline.");
+    auto newBones = boneKeys, newSprites = spriteKeys;
+    auto newIK = ikTracks;
+    auto first = std::min(dopeFirstFrame, dopeLastFrame),
+         last = std::max(dopeFirstFrame, dopeLastFrame);
+    for (int row = std::min(dopeFirstRow, dopeLastRow);
+         row <= std::max(dopeFirstRow, dopeLastRow) && row < dopeRows(); ++row) {
+        auto t = rowTarget(row);
+        auto& k = (t.bone ? newBones : newSprites)[t.index];
+        k = mag::moveKeys(k, first, last, delta, model.frames.size());
+        if (t.bone && newIK.contains(t.index)) {
+            newIK[t.index] = mag::moveKeys(newIK[t.index], first, last, delta, model.frames.size());
+        }
     }
     remember();
-    for(const auto& e:dopeClipboard)mag::pasteKeys(model,e.target,track(e.target),e.keys,frameIndex);
-    dirty=true;refreshTimeline();status(L"Multi-track keys pasted at playhead.");
+    boneKeys = std::move(newBones);
+    spriteKeys = std::move(newSprites);
+    ikTracks = std::move(newIK);
+    for (std::uint32_t i = 0; i < boneKeys.size(); ++i) {
+        mag::bakeTrack(model, {true, i}, boneKeys[i]);
+    }
+    for (std::uint32_t i = 0; i < spriteKeys.size(); ++i) {
+        mag::bakeTrack(model, {false, i}, spriteKeys[i]);
+    }
+    dopeFirstFrame =
+        std::clamp(dopeFirstFrame + delta, 0, static_cast<int>(model.frames.size()) - 1);
+    dopeLastFrame = std::clamp(dopeLastFrame + delta, 0, static_cast<int>(model.frames.size()) - 1);
+    dirty = true;
+    refreshTimeline();
+    status(L"Selected keys moved, including IK target keys.");
+}
+void copyDope() {
+    if (dopeFirstRow < 0 || dopeLastRow < 0) {
+        return;
+    }
+    dopeClipboard.clear();
+    int first = std::min(dopeFirstFrame, dopeLastFrame),
+        last = std::max(dopeFirstFrame, dopeLastFrame);
+    for (int row = std::min(dopeFirstRow, dopeLastRow);
+         row <= std::max(dopeFirstRow, dopeLastRow) && row < dopeRows(); ++row) {
+        auto target = rowTarget(row);
+        auto keys = mag::copyKeys(track(target), first, last);
+        if (!keys.empty()) {
+            dopeClipboard.push_back({target, std::move(keys)});
+        }
+    }
+    status(L"Copied selected keys across " + std::to_wstring(dopeClipboard.size()) + L" tracks.");
+}
+void pasteDope() {
+    if (dopeClipboard.empty()) {
+        return;
+    }
+    for (const auto& e : dopeClipboard) {
+        if (e.target.index >= (e.target.bone ? boneKeys.size() : spriteKeys.size()) ||
+            e.keys.rbegin()->first >= model.frames.size() - static_cast<std::size_t>(frameIndex)) {
+            throw std::runtime_error("Selection does not fit current rig/timeline.");
+        }
+    }
+    remember();
+    for (const auto& e : dopeClipboard) {
+        mag::pasteKeys(model, e.target, track(e.target), e.keys, frameIndex);
+    }
+    dirty = true;
+    refreshTimeline();
+    status(L"Multi-track keys pasted at playhead.");
 }
 void drawDope(Graphics& g) {
-    auto saved=g.Save();
-    RectF r(float(atlasView.left),float(atlasView.top),float(atlasView.right-atlasView.left),float(atlasView.bottom-atlasView.top));
+    auto saved = g.Save();
+    RectF r(float(atlasView.left), float(atlasView.top), float(atlasView.right - atlasView.left),
+            float(atlasView.bottom - atlasView.top));
     g.SetClip(r);
-    SolidBrush bg(Color(255,28,33,42)),alt(Color(255,39,46,57)),text(Color(255,214,221,231)),
-      bone(Color(255,91,210,228)),sprite(Color(255,244,180,83)),selection(Color(85,90,150,230));
-    Pen grid(Color(255,63,75,89)),cursor(Color(255,244,180,83),1.5f);
-    g.FillRectangle(&bg,r);FontFamily ff(L"Segoe UI");Font font(&ff,11,FontStyleRegular,UnitPixel);
-    g.DrawString(L"DOPE SHEET  /  Shift-drag selection to move",-1,&font,PointF(r.X+6,r.Y+5),&text);
-    float left=r.X+122,width=std::max(1.0f,r.Width-132),denom=std::max(1.0f,float(visibleSpan()-1));
-    auto x=[&](int frame){return left+(frame-dopeStart)/denom*width;};
-    for(int i=0;i<=10;++i)g.DrawLine(&grid,left+width*i/10,r.Y+26,left+width*i/10,r.GetBottom());
-    for(int row=dopeScroll;row<dopeRows()&&row<dopeScroll+dopeVisible();++row) {
-        float y=r.Y+26+(row-dopeScroll)*21;
-        if(row%2==0)g.FillRectangle(&alt,r.X,y,r.Width,21.0f);
-        auto target=rowTarget(row);auto name=wide(target.bone?model.bones[target.index].name:model.sprites[target.index].name);
-        g.DrawString(name.c_str(),-1,&font,RectF(r.X+4,y+3,114,19),nullptr,&text);
-        if(dopeFirstRow>=0&&row>=std::min(dopeFirstRow,dopeLastRow)&&row<=std::max(dopeFirstRow,dopeLastRow)) {
-            float a=x(std::min(dopeFirstFrame,dopeLastFrame)),b=x(std::max(dopeFirstFrame,dopeLastFrame));
-            g.FillRectangle(&selection,a-4,y,std::max(8.0f,b-a+8),21.0f);
-        }
-        for(const auto& [frame,pose]:track(target)) {
-            int f=static_cast<int>(frame);
-            if(dopeMoving&&row>=std::min(dopeFirstRow,dopeLastRow)&&row<=std::max(dopeFirstRow,dopeLastRow)&&f>=std::min(dopeFirstFrame,dopeLastFrame)&&f<=std::max(dopeFirstFrame,dopeLastFrame))f+=dopeDelta;
-            if(f<dopeStart||f>=dopeStart+visibleSpan())continue;
-            float px=x(f),py=y+10;
-            PointF diamond[]={{px,py-4},{px+4,py},{px,py+4},{px-4,py}};
-            g.FillPolygon(target.bone?&bone:&sprite,diamond,4);
-        }
-        if(target.bone)if(auto it=ikTracks.find(target.index);it!=ikTracks.end())
-            for(const auto& [frame,p]:it->second)g.FillEllipse(&sprite,x(static_cast<int>(frame))-3,y+2,6.0f,6.0f);
+    SolidBrush bg(Color(255, 28, 33, 42)), alt(Color(255, 39, 46, 57)),
+        text(Color(255, 214, 221, 231)), bone(Color(255, 91, 210, 228)),
+        sprite(Color(255, 244, 180, 83)), selection(Color(85, 90, 150, 230));
+    Pen grid(Color(255, 63, 75, 89)), cursor(Color(255, 244, 180, 83), 1.5f);
+    g.FillRectangle(&bg, r);
+    FontFamily ff(L"Segoe UI");
+    Font font(&ff, 11, FontStyleRegular, UnitPixel);
+    g.DrawString(L"DOPE SHEET  /  Shift-drag selection to move", -1, &font,
+                 PointF(r.X + 6, r.Y + 5), &text);
+    float left = r.X + 122, width = std::max(1.0f, r.Width - 132),
+          denom = std::max(1.0f, float(visibleSpan() - 1));
+    auto x = [&](int frame) { return left + (frame - dopeStart) / denom * width; };
+    for (int i = 0; i <= 10; ++i) {
+        g.DrawLine(&grid, left + width * i / 10, r.Y + 26, left + width * i / 10, r.GetBottom());
     }
-    g.DrawLine(&cursor,x(frameIndex),r.Y+26,x(frameIndex),r.GetBottom());g.Restore(saved);
+    for (int row = dopeScroll; row < dopeRows() && row < dopeScroll + dopeVisible(); ++row) {
+        float y = r.Y + 26 + (row - dopeScroll) * 21;
+        if (row % 2 == 0) {
+            g.FillRectangle(&alt, r.X, y, r.Width, 21.0f);
+        }
+        auto target = rowTarget(row);
+        auto name =
+            wide(target.bone ? model.bones[target.index].name : model.sprites[target.index].name);
+        g.DrawString(name.c_str(), -1, &font, RectF(r.X + 4, y + 3, 114, 19), nullptr, &text);
+        if (dopeFirstRow >= 0 && row >= std::min(dopeFirstRow, dopeLastRow) &&
+            row <= std::max(dopeFirstRow, dopeLastRow)) {
+            float a = x(std::min(dopeFirstFrame, dopeLastFrame)),
+                  b = x(std::max(dopeFirstFrame, dopeLastFrame));
+            g.FillRectangle(&selection, a - 4, y, std::max(8.0f, b - a + 8), 21.0f);
+        }
+        for (const auto& [frame, pose] : track(target)) {
+            int f = static_cast<int>(frame);
+            if (dopeMoving && row >= std::min(dopeFirstRow, dopeLastRow) &&
+                row <= std::max(dopeFirstRow, dopeLastRow) &&
+                f >= std::min(dopeFirstFrame, dopeLastFrame) &&
+                f <= std::max(dopeFirstFrame, dopeLastFrame)) {
+                f += dopeDelta;
+            }
+            if (f < dopeStart || f >= dopeStart + visibleSpan()) {
+                continue;
+            }
+            float px = x(f), py = y + 10;
+            PointF diamond[] = {{px, py - 4}, {px + 4, py}, {px, py + 4}, {px - 4, py}};
+            g.FillPolygon(target.bone ? &bone : &sprite, diamond, 4);
+        }
+        if (target.bone) {
+            if (auto it = ikTracks.find(target.index); it != ikTracks.end()) {
+                for (const auto& [frame, p] : it->second) {
+                    g.FillEllipse(&sprite, x(static_cast<int>(frame)) - 3, y + 2, 6.0f, 6.0f);
+                }
+            }
+        }
+    }
+    g.DrawLine(&cursor, x(frameIndex), r.Y + 26, x(frameIndex), r.GetBottom());
+    g.Restore(saved);
 }
 void drawGraph(Graphics& g) {
     auto c = graphCurve();
@@ -1993,8 +2225,9 @@ void draw(HDC dc) {
         g.FillRectangle(&dark, box);
         g.DrawRectangle(&border, box);
     }
-    if(dopeMode) drawDope(g);
-    else if (canCrop()) {
+    if (dopeMode) {
+        drawDope(g);
+    } else if (canCrop()) {
         auto atlasState = g.Save();
         g.SetClip(RectF(float(atlasView.left), float(atlasView.top),
                         float(atlasView.right - atlasView.left),
@@ -2028,9 +2261,13 @@ void draw(HDC dc) {
     auto rigState = g.Save();
     g.SetClip(RectF(float(rigView.left), float(rigView.top), float(rigView.right - rigView.left),
                     float(rigView.bottom - rigView.top)));
-    auto preview=SendDlgItemMessageW(mainWindow,PreviewMode,CB_GETCURSEL,0,0);
-    if(preview==1){SolidBrush black(Color(255,15,18,23));g.FillRectangle(&black,r);}
-    else checker(g,r);
+    auto preview = SendDlgItemMessageW(mainWindow, PreviewMode, CB_GETCURSEL, 0, 0);
+    if (preview == 1) {
+        SolidBrush black(Color(255, 15, 18, 23));
+        g.FillRectangle(&black, r);
+    } else {
+        checker(g, r);
+    }
     const float scale = r.Width / model.width;
     const auto frame = previewFrame(frameIndex);
     const auto world = worldBones(frame);
@@ -2088,7 +2325,7 @@ void draw(HDC dc) {
         }
         g.ResetTransform();
     };
-    if (!playing && preview==0) {
+    if (!playing && preview == 0) {
         BOOL ok = FALSE;
         auto step = GetDlgItemInt(mainWindow, OnionStep, &ok, FALSE);
         int distance = ok ? static_cast<int>(std::clamp(step, 1u, 100u)) : 1;
@@ -2100,34 +2337,50 @@ void draw(HDC dc) {
             renderFrame(previewFrame(frameIndex + distance), 0.30f, 0.42f, 0.9f, 1.0f, false);
         }
     }
-    if(preview!=2)renderFrame(frame, 1.0f, 1.0f, 1.0f, 1.0f, !playing&&preview==0);
-    if(preview!=1){
-    SolidBrush joint(Color(255, 80, 216, 240)), selected(Color(255, 248, 190, 80));
-    for(const auto& [tip,keys]:ikTracks) {
-        auto it=keys.upper_bound(frameIndex); if(it==keys.begin())continue; --it;
-        if(!it->second)continue;
-        auto p=*it->second; auto next=std::next(it);
-        if(next!=keys.end()&&next->second) {
-            auto t=mag::easeValue(keys.curve(it->first),float(frameIndex-it->first)/float(next->first-it->first));
-            p.x=std::lerp(p.x,next->second->x,t);p.y=std::lerp(p.y,next->second->y,t);
-        }
-        float x=r.X+p.x*scale,y=r.Y+p.y*scale;
-        g.DrawEllipse(&yellow,x-7,y-7,14.0f,14.0f);
-        if(tip<world.size())g.DrawLine(&yellow,x,y,r.X+world[tip].x*scale,r.Y+world[tip].y*scale);
+    if (preview != 2) {
+        renderFrame(frame, 1.0f, 1.0f, 1.0f, 1.0f, !playing && preview == 0);
     }
-    for (std::size_t i = 0; i < world.size(); ++i) {
-        const float x = r.X + world[i].x * scale, y = r.Y + world[i].y * scale;
-        const auto p = model.bones[i].parent;
-        if (p != mag::noBone) {
-            g.DrawLine(&cyan, r.X + world[p].x * scale, r.Y + world[p].y * scale, x, y);
+    if (preview != 1) {
+        SolidBrush joint(Color(255, 80, 216, 240)), selected(Color(255, 248, 190, 80));
+        for (const auto& [tip, keys] : ikTracks) {
+            auto it = keys.upper_bound(frameIndex);
+            if (it == keys.begin()) {
+                continue;
+            }
+            --it;
+            if (!it->second) {
+                continue;
+            }
+            auto p = *it->second;
+            auto next = std::next(it);
+            if (next != keys.end() && next->second) {
+                auto t = mag::easeValue(keys.curve(it->first), float(frameIndex - it->first) /
+                                                                   float(next->first - it->first));
+                p.x = std::lerp(p.x, next->second->x, t);
+                p.y = std::lerp(p.y, next->second->y, t);
+            }
+            float x = r.X + p.x * scale, y = r.Y + p.y * scale;
+            g.DrawEllipse(&yellow, x - 7, y - 7, 14.0f, 14.0f);
+            if (tip < world.size()) {
+                g.DrawLine(&yellow, x, y, r.X + world[tip].x * scale, r.Y + world[tip].y * scale);
+            }
         }
-        g.FillEllipse(i == static_cast<std::size_t>(boneIndex) ? &selected : &joint, x - 5, y - 5,10.0f,10.0f);
-        if(!playing && renameBone && i==static_cast<std::size_t>(boneIndex)) {
-            g.DrawEllipse(&yellow,x-23,y-23,46.0f,46.0f);
-            g.DrawLine(&yellow,x,y,x+30,y);g.DrawLine(&yellow,x,y,x,y-30);
-            g.FillRectangle(&selected,x+27,y-3,6.0f,6.0f);g.FillRectangle(&selected,x-3,y-33,6.0f,6.0f);
+        for (std::size_t i = 0; i < world.size(); ++i) {
+            const float x = r.X + world[i].x * scale, y = r.Y + world[i].y * scale;
+            const auto p = model.bones[i].parent;
+            if (p != mag::noBone) {
+                g.DrawLine(&cyan, r.X + world[p].x * scale, r.Y + world[p].y * scale, x, y);
+            }
+            g.FillEllipse(i == static_cast<std::size_t>(boneIndex) ? &selected : &joint, x - 5,
+                          y - 5, 10.0f, 10.0f);
+            if (!playing && renameBone && i == static_cast<std::size_t>(boneIndex)) {
+                g.DrawEllipse(&yellow, x - 23, y - 23, 46.0f, 46.0f);
+                g.DrawLine(&yellow, x, y, x + 30, y);
+                g.DrawLine(&yellow, x, y, x, y - 30);
+                g.FillRectangle(&selected, x + 27, y - 3, 6.0f, 6.0f);
+                g.FillRectangle(&selected, x - 3, y - 33, 6.0f, 6.0f);
+            }
         }
-    }
     }
     g.Restore(state);
     g.Restore(rigState);
@@ -2162,10 +2415,16 @@ void layout(int w, int h) {
     move(TempoLabel, 484, 113, 40, 22);
     move(Tempo, 526, 110, 65, 25);
     move(ApplyTempo, 596, 110, 85, 25);
-    move(BeatSnap,690,110,100,25); move(LinkRig,795,110,93,25); move(SyncRig,890,110,82,25);
-    move(IKRelease,978,110,95,25);
-    move(DopeToggle,12,139,120,23); move(DopeCopy,139,139,105,23); move(DopePaste,250,139,105,23);
-    move(GizmoMode,365,139,105,120); move(GroupSelect,480,139,155,180);move(GroupApply,642,139,105,23);
+    move(BeatSnap, 690, 110, 100, 25);
+    move(LinkRig, 795, 110, 93, 25);
+    move(SyncRig, 890, 110, 82, 25);
+    move(IKRelease, 978, 110, 95, 25);
+    move(DopeToggle, 12, 139, 120, 23);
+    move(DopeCopy, 139, 139, 105, 23);
+    move(DopePaste, 250, 139, 105, 23);
+    move(GizmoMode, 365, 139, 105, 120);
+    move(GroupSelect, 480, 139, 155, 180);
+    move(GroupApply, 642, 139, 105, 23);
     move(RootLabel, 12, 53, 80, 24);
     move(RootPath, 90, 50, w - 220, 25);
     move(BrowseRoot, w - 120, 50, 108, 25);
@@ -2245,30 +2504,57 @@ void layout(int w, int h) {
     move(RangeLast, 531, py, 48, 25);
     move(CopyRange, 585, py, 95, 25);
     move(SwapSprite, 685, py, 105, 25);
-    move(DeleteObjectTool,755,139,103,23);move(ParentField,863,139,44,23);move(ReparentTool,912,139,88,23);
-    move(PreviewMode,1005,139,120,120);move(TimelineFit,1097,10,78,30);move(Recover,1180,10,78,30);
+    move(DeleteObjectTool, 755, 139, 103, 23);
+    move(ParentField, 863, 139, 44, 23);
+    move(ReparentTool, 912, 139, 88, 23);
+    move(PreviewMode, 1005, 139, 120, 120);
+    move(TimelineFit, 1097, 10, 78, 30);
+    move(Recover, 1180, 10, 78, 30);
     move(Status, 12, h - 30, w - 24, 24);
     InvalidateRect(mainWindow, nullptr, TRUE);
 }
 void autoSave() {
-    if(!dirty||playing||dragTarget||dragging||dopeDrag||graphHandle||recoveryPath.empty())return;
+    if (!dirty || playing || dragTarget || dragging || dopeDrag || graphHandle ||
+        recoveryPath.empty()) {
+        return;
+    }
     try {
-        auto p=savedProject();mag::syncSharedRig(p,p.active);
-        auto bytes=mag::encodeProject(p,true);
-        if(bytes==lastRecovery)return;
-        auto temp=recoveryPath;temp+=L".tmp";
-        std::ofstream file(temp,std::ios::binary|std::ios::trunc);
-        file.write(reinterpret_cast<const char*>(bytes.data()),static_cast<std::streamsize>(bytes.size()));file.close();
-        if(!file||!MoveFileExW(temp.c_str(),recoveryPath.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))
+        auto p = savedProject();
+        mag::syncSharedRig(p, p.active);
+        auto bytes = mag::encodeProject(p, true);
+        if (bytes == lastRecovery) {
+            return;
+        }
+        auto temp = recoveryPath;
+        temp += L".tmp";
+        std::ofstream file(temp, std::ios::binary | std::ios::trunc);
+        file.write(reinterpret_cast<const char*>(bytes.data()),
+                   static_cast<std::streamsize>(bytes.size()));
+        file.close();
+        if (!file || !MoveFileExW(temp.c_str(), recoveryPath.c_str(),
+                                  MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
             throw std::runtime_error("Recovery write failed.");
-        lastRecovery=std::move(bytes);status(L"Recovery snapshot saved (audio excluded).");
-    }catch(...){status(L"Autosave failed; export a BIN to save your work.");}
+        }
+        lastRecovery = std::move(bytes);
+        status(L"Recovery snapshot saved (audio excluded).");
+    } catch (...) {
+        status(L"Autosave failed; export a BIN to save your work.");
+    }
 }
 void recoverProject() {
-    if(recoveryPath.empty()||!fs::exists(recoveryPath)){status(L"No recovery snapshot exists.");return;}
-    if(!discard())return;
-    auto p=mag::importProject(recoveryPath);clearHistory();project=std::move(p);
-    activateClip(project.active);dirty=true;status(L"Recovered unsaved animation project. Export to save.");
+    if (recoveryPath.empty() || !fs::exists(recoveryPath)) {
+        status(L"No recovery snapshot exists.");
+        return;
+    }
+    if (!discard()) {
+        return;
+    }
+    auto p = mag::importProject(recoveryPath);
+    clearHistory();
+    project = std::move(p);
+    activateClip(project.active);
+    dirty = true;
+    status(L"Recovered unsaved animation project. Export to save.");
 }
 void createUI() {
     button(NewFile, L"New");
@@ -2301,18 +2587,30 @@ void createUI() {
     edit(RangeFirst, L"1", true);
     edit(RangeLast, L"1", true);
     button(CopyRange, L"Copy range");
-    button(SwapSprite,L"Swap to #");
-    button(DeleteObjectTool,L"Delete object");button(ReparentTool,L"Reparent");edit(ParentField,L"0",true);
-    add(PreviewMode,L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_TABSTOP);
-    for(auto n:{L"Edit view",L"Clean preview",L"Skeleton only"})SendDlgItemMessageW(mainWindow,PreviewMode,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(n));
-    SendDlgItemMessageW(mainWindow,PreviewMode,CB_SETCURSEL,0,0);
-    button(TimelineFit,L"Fit time");button(Recover,L"Recover");
-    add(LinkRig,L"BUTTON",L"Link rig",WS_TABSTOP|BS_AUTOCHECKBOX);button(SyncRig,L"Sync rig");
-    button(IKRelease,L"Release IK"); button(DopeToggle,L"Dope sheet");button(DopeCopy,L"Copy selection");button(DopePaste,L"Paste selection");
-    add(GizmoMode,L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_TABSTOP);
-    for(auto n:{L"Move",L"Rotate",L"Scale"})SendDlgItemMessageW(mainWindow,GizmoMode,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(n));
-    SendDlgItemMessageW(mainWindow,GizmoMode,CB_SETCURSEL,0,0);
-    add(GroupSelect,L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_TABSTOP|WS_VSCROLL);button(GroupApply,L"Set expression");
+    button(SwapSprite, L"Swap to #");
+    button(DeleteObjectTool, L"Delete object");
+    button(ReparentTool, L"Reparent");
+    edit(ParentField, L"0", true);
+    add(PreviewMode, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP);
+    for (auto n : {L"Edit view", L"Clean preview", L"Skeleton only"}) {
+        SendDlgItemMessageW(mainWindow, PreviewMode, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(n));
+    }
+    SendDlgItemMessageW(mainWindow, PreviewMode, CB_SETCURSEL, 0, 0);
+    button(TimelineFit, L"Fit time");
+    button(Recover, L"Recover");
+    add(LinkRig, L"BUTTON", L"Link rig", WS_TABSTOP | BS_AUTOCHECKBOX);
+    button(SyncRig, L"Sync rig");
+    button(IKRelease, L"Release IK");
+    button(DopeToggle, L"Dope sheet");
+    button(DopeCopy, L"Copy selection");
+    button(DopePaste, L"Paste selection");
+    add(GizmoMode, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP);
+    for (auto n : {L"Move", L"Rotate", L"Scale"}) {
+        SendDlgItemMessageW(mainWindow, GizmoMode, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(n));
+    }
+    SendDlgItemMessageW(mainWindow, GizmoMode, CB_SETCURSEL, 0, 0);
+    add(GroupSelect, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL);
+    button(GroupApply, L"Set expression");
     label(RootLabel, L"Asset root");
     edit(RootPath, assetRoot.c_str());
     button(BrowseRoot, L"Browse...");
@@ -2412,7 +2710,10 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         case WM_COMMAND: {
             const auto id = LOWORD(wp), code = HIWORD(wp);
-            if(id==PreviewMode&&code==CBN_SELCHANGE){repaint();return 0;}
+            if (id == PreviewMode && code == CBN_SELCHANGE) {
+                repaint();
+                return 0;
+            }
             if (id == ClipSelect && code == CBN_SELCHANGE) {
                 auto index = SendDlgItemMessageW(w, ClipSelect, CB_GETCURSEL, 0, 0);
                 if (index >= 0) {
@@ -2465,17 +2766,42 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 pausePlayback();
             }
             switch (id) {
-            case DeleteObjectTool: applyStructure(false);break;
-            case ReparentTool: applyStructure(true);break;
-            case TimelineFit: dopeStart=dopeSpan=0;repaint();break;
-            case Recover: recoverProject();break;
-            case LinkRig: toggleLink(); break;
-            case SyncRig: syncRig(); break;
-            case IKRelease: releaseIK(); break;
-            case DopeToggle: dopeMode=!dopeMode;set(DopeToggle,dopeMode?L"Sprite sheet":L"Dope sheet");repaint();break;
-            case DopeCopy: copyDope();break;
-            case DopePaste: pasteDope();break;
-            case GroupApply: applyGroup();break;
+            case DeleteObjectTool:
+                applyStructure(false);
+                break;
+            case ReparentTool:
+                applyStructure(true);
+                break;
+            case TimelineFit:
+                dopeStart = dopeSpan = 0;
+                repaint();
+                break;
+            case Recover:
+                recoverProject();
+                break;
+            case LinkRig:
+                toggleLink();
+                break;
+            case SyncRig:
+                syncRig();
+                break;
+            case IKRelease:
+                releaseIK();
+                break;
+            case DopeToggle:
+                dopeMode = !dopeMode;
+                set(DopeToggle, dopeMode ? L"Sprite sheet" : L"Dope sheet");
+                repaint();
+                break;
+            case DopeCopy:
+                copyDope();
+                break;
+            case DopePaste:
+                pasteDope();
+                break;
+            case GroupApply:
+                applyGroup();
+                break;
             case NewClip:
                 addClip(false);
                 break;
@@ -2495,7 +2821,8 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 importAudio();
                 break;
             case AudioClear:
-                audioPath.clear();loadClipAudio();
+                audioPath.clear();
+                loadClipAudio();
                 break;
             case ApplyTempo:
                 setTempo();
@@ -2638,7 +2965,10 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         case WM_TIMER:
-            if(wp==autosaveTimer){autoSave();return 0;}
+            if (wp == autosaveTimer) {
+                autoSave();
+                return 0;
+            }
             if (wp == playbackTimer) {
                 tickPlayback();
             }
@@ -2654,7 +2984,10 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_LBUTTONDOWN: {
             pausePlayback();
             POINT p{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
-            if(dopeMode && PtInRect(&atlasView,p)){beginDope(p);return 0;}
+            if (dopeMode && PtInRect(&atlasView, p)) {
+                beginDope(p);
+                return 0;
+            }
             if (PtInRect(&waveView, p)) {
                 frameIndex = snapFrame(static_cast<int>(double(p.x - waveView.left) /
                                                         (waveView.right - waveView.left) *
@@ -2689,16 +3022,29 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             POINT p{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
             ScreenToClient(w, &p);
             const bool atlas = PtInRect(&atlasView, p) != FALSE;
-            if(atlas&&dopeMode){
-                int wheel=GET_WHEEL_DELTA_WPARAM(wp)/WHEEL_DELTA;
-                if(GetKeyState(VK_CONTROL)&0x8000) {
-                    int anchor=dopeFrame(p),old=visibleSpan();
-                    dopeSpan=std::clamp(static_cast<int>(std::round(old*std::pow(0.75,wheel))),std::min(2,static_cast<int>(model.frames.size())),static_cast<int>(model.frames.size()));
-                    double fraction=std::clamp(double(p.x-atlasView.left-122)/std::max(1L,atlasView.right-atlasView.left-132),0.0,1.0);
-                    dopeStart=std::clamp(anchor-static_cast<int>(fraction*(visibleSpan()-1)),0,static_cast<int>(model.frames.size())-visibleSpan());
-                } else if(GetKeyState(VK_SHIFT)&0x8000)dopeStart=std::clamp(dopeStart-wheel*std::max(1,visibleSpan()/5),0,static_cast<int>(model.frames.size())-visibleSpan());
-                else dopeScroll=std::clamp(dopeScroll-wheel*3,0,std::max(0,dopeRows()-dopeVisible()));
-                repaint();return 0;
+            if (atlas && dopeMode) {
+                int wheel = GET_WHEEL_DELTA_WPARAM(wp) / WHEEL_DELTA;
+                if (GetKeyState(VK_CONTROL) & 0x8000) {
+                    int anchor = dopeFrame(p), old = visibleSpan();
+                    dopeSpan = std::clamp(static_cast<int>(std::round(old * std::pow(0.75, wheel))),
+                                          std::min(2, static_cast<int>(model.frames.size())),
+                                          static_cast<int>(model.frames.size()));
+                    double fraction =
+                        std::clamp(double(p.x - atlasView.left - 122) /
+                                       std::max(1L, atlasView.right - atlasView.left - 132),
+                                   0.0, 1.0);
+                    dopeStart =
+                        std::clamp(anchor - static_cast<int>(fraction * (visibleSpan() - 1)), 0,
+                                   static_cast<int>(model.frames.size()) - visibleSpan());
+                } else if (GetKeyState(VK_SHIFT) & 0x8000) {
+                    dopeStart = std::clamp(dopeStart - wheel * std::max(1, visibleSpan() / 5), 0,
+                                           static_cast<int>(model.frames.size()) - visibleSpan());
+                } else {
+                    dopeScroll = std::clamp(dopeScroll - wheel * 3, 0,
+                                            std::max(0, dopeRows() - dopeVisible()));
+                }
+                repaint();
+                return 0;
             }
             if (!atlas && !PtInRect(&rigView, p)) {
                 return 0;
@@ -2734,8 +3080,9 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return 0;
         case WM_MOUSEMOVE:
-            if(dopeDrag)moveDope({GET_X_LPARAM(lp),GET_Y_LPARAM(lp)});
-            else if (graphHandle) {
+            if (dopeDrag) {
+                moveDope({GET_X_LPARAM(lp), GET_Y_LPARAM(lp)});
+            } else if (graphHandle) {
                 moveCurveDrag({GET_X_LPARAM(lp), GET_Y_LPARAM(lp)});
             } else if (panning) {
                 POINT p{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
@@ -2752,8 +3099,15 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return 0;
         case WM_LBUTTONUP:
-            if(dopeDrag){try{finishDope();}catch(...){ReleaseCapture();throw;}ReleaseCapture();}
-            else if (graphHandle) {
+            if (dopeDrag) {
+                try {
+                    finishDope();
+                } catch (...) {
+                    ReleaseCapture();
+                    throw;
+                }
+                ReleaseCapture();
+            } else if (graphHandle) {
                 finishCurveDrag(true);
                 ReleaseCapture();
             } else if (dragTarget) {
@@ -2769,7 +3123,9 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return 0;
         case WM_CAPTURECHANGED:
-            dopeDrag=false;dopeMoving=false;dopeDelta=0;
+            dopeDrag = false;
+            dopeMoving = false;
+            dopeDelta = 0;
             finishCurveDrag(false);
             finishDrag(false);
             panning = false;
@@ -2831,8 +3187,16 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         return 1;
     }
     assetRoot = fs::current_path();
-    wchar_t appdata[32768]{};auto len=GetEnvironmentVariableW(L"LOCALAPPDATA",appdata,32768);
-    if(len>0&&len<32768){std::error_code ec;auto folder=fs::path(appdata)/L"MonsterAnimatorG";fs::create_directories(folder,ec);if(!ec)recoveryPath=folder/L"recovery.bin";}
+    wchar_t appdata[32768]{};
+    auto len = GetEnvironmentVariableW(L"LOCALAPPDATA", appdata, 32768);
+    if (len > 0 && len < 32768) {
+        std::error_code ec;
+        auto folder = fs::path(appdata) / L"MonsterAnimatorG";
+        fs::create_directories(folder, ec);
+        if (!ec) {
+            recoveryPath = folder / L"recovery.bin";
+        }
+    }
     WNDCLASSW wc{};
     wc.lpfnWndProc = proc;
     wc.hInstance = instance;
@@ -2852,7 +3216,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         CoUninitialize();
         return 1;
     }
-    SetTimer(w,autosaveTimer,60000,nullptr);
+    SetTimer(w, autosaveTimer, 60000, nullptr);
     ShowWindow(w, show);
     UpdateWindow(w);
     MSG msg{};

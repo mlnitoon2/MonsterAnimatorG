@@ -41,8 +41,8 @@ enum Id {
     ImportBin,
     ExportBin,
     ImportSheet,
-    BrowseRoot,
-    RootPath,
+    ReservedBrowseRoot,
+    ReservedRootPath,
     AtlasList,
     SpriteList,
     BoneList,
@@ -1299,7 +1299,7 @@ void loadClipAudio() {
             status(L"WAV waveform loaded, but Windows audio playback could not open it.");
         }
     } catch (...) {
-        status(L"WAV reference missing or unsupported. Set the correct asset root.");
+        status(L"WAV reference missing or unsupported. Import the WAV again.");
     }
     relayout();
 }
@@ -4154,7 +4154,7 @@ void setupTooltips() {
         {ImportBin, L"Open current MAGX BIN projects. Older formats are unsupported."},
         {ExportBin, L"Export one compressed BIN for every named clip; no texture or audio bytes."},
         {ApplyStage,L"Apply stage width and height (1-8192 pixels); existing poses stay in place."},
-        {ImportSheet, L"Import a PNG under the asset root."},
+        {ImportSheet, L"Import a PNG from any folder; exported path is gfx/<parent>/<filename>."},
         {RelinkAtlas, L"Select a texture path and locate a replacement with matching dimensions."},
         {CropTool, L"Drag a rectangle on the sprite sheet to create a sprite."},
         {Recrop, L"Replace the selected sprite crop without changing its animation keys."},
@@ -5379,10 +5379,12 @@ int smokeTest(HWND w, const fs::path& fixture) {
     // Imported PNG outside the game's directory must map by parent folder.
     preferencesPath=folder/L"smoke_editor.ini";
     knownTextures.clear();localTextures.clear();
-    importSheetPath(sheet);
-    if(model.atlases.size()!=1||model.atlases[0].path!="gfx/monsters/1_sheet.png"||resolveTexture(model.atlases[0].path)!=fs::weakly_canonical(sheet))return 92;
+    auto external=folder/L"arbitrary_source"/L"monsters"/L"1_sheet.png";
+    fs::create_directories(external.parent_path());fs::copy_file(sheet,external,fs::copy_options::overwrite_existing);
+    importSheetPath(external);
+    if(model.atlases.size()!=1||model.atlases[0].path!="gfx/monsters/1_sheet.png"||resolveTexture(model.atlases[0].path)!=fs::weakly_canonical(external))return 92;
     knownTextures.clear();localTextures.clear();loadTextureRegistry();
-    if(resolveTexture("gfx/monsters/1_sheet.png")!=fs::weakly_canonical(sheet))return 93;
+    if(resolveTexture("gfx/monsters/1_sheet.png")!=fs::weakly_canonical(external))return 93;
     set(CanvasW,L"640");set(CanvasH,L"360");applyStageSize();
     if(model.width!=640||model.height!=360)return 94;
     restoreHistory(false);if(model.width!=512||model.height!=512)return 95;

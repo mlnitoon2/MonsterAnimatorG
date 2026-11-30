@@ -45,6 +45,21 @@ func _run() -> void:
 		quit(7)
 		return
 	player.stop()
+	var multi = Player.play(args[0] + ".mag5.bin", panel, Vector2(100, 80), asset_root, "singing")
+	if multi == null:
+		quit(9)
+		return
+	multi.pause()
+	if multi.clip_names != PackedStringArray(["idle", "singing"]) or multi.current_clip != "singing" or multi.fps != 48 or multi.bpm != 96.0 or not multi.loop:
+		quit(10)
+		return
+	if not multi.play_clip("idle"):
+		quit(11)
+		return
+	multi.pause()
+	if multi.current_clip != "idle" or multi.fps != 24 or multi.loop or multi.current_frame != 0:
+		quit(12)
+		return
 	panel.queue_free()
 	await process_frame
 	quit(0)

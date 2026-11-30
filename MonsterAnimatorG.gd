@@ -1,6 +1,6 @@
 class_name MonsterAnimatorG
 extends Node2D
-## Standalone MAG3/MAG4 player. Example:
+## Standalone MAG3/MAG4/MAG5 player. Example:
 ## var animation = MonsterAnimatorG.play("res://monster.bin", $Panel, Vector2(320, 240))
 
 const MAGIC := 0x3447414d
@@ -66,6 +66,12 @@ class Reader:
 			valid = false
 		return [Transform2D(angle, s, 0.0, p), alpha]
 
+var clip_names: PackedStringArray = []
+var current_clip: String = ""
+var bpm := 120.0
+var audio_path := ""
+var _clip_data: Array[Dictionary] = []
+var _asset_root := "res://"
 var builddate: int
 var creationdate: int
 var loop := true
@@ -85,12 +91,12 @@ var _world_bones: Array[Transform2D] = []
 var _world_alpha: Array[float] = []
 
 ## Returns a player owned by the panel, or null on failure. Zero size fits the panel.
-static func play(bin_path: String, panel: Control, target_size: Vector2 = Vector2.ZERO, asset_root: String = "res://") -> MonsterAnimatorG:
+static func play(bin_path: String, panel: Control, target_size: Vector2 = Vector2.ZERO, asset_root: String = "res://", clip_name: String = "") -> MonsterAnimatorG:
 	if not is_instance_valid(panel):
 		push_error("MonsterAnimatorG: a valid Panel or Control is required")
 		return null
 	var player := MonsterAnimatorG.new()
-	if not player.load_bin(bin_path, asset_root):
+	if not player.load_bin(bin_path, asset_root, clip_name):
 		player.free()
 		return null
 	player._target = panel
@@ -129,15 +135,91 @@ static func _texture(path: String) -> Texture2D:
 	return ImageTexture.create_from_image(image)
 
 ## Load a packed file; use play() for automatically attaching and starting playback.
-func load_bin(bin_path: String, asset_root: String = "res://") -> bool:
+func load_bin(bin_path: String, asset_root: String = "res://", clip_name: String = "") -> bool:
 	var file := FileAccess.open(bin_path, FileAccess.READ)
 	if file == null:
 		return _fail("could not open " + bin_path)
-	if file.get_length() < 16 or file.get_length() > MAX_PAYLOAD + 1024 * 1024:
+	if file.get_length() < 16 or file.get_length() > 256 * 1024 * 1024:
 		return _fail("invalid file size")
-	return load_bytes(file.get_buffer(file.get_length()), asset_root)
+	return load_bytes(file.get_buffer(file.get_length()), asset_root, clip_name)
 
-func load_bytes(data: PackedByteArray, asset_root: String = "res://") -> bool:
+func load_bytes(data: PackedByteArray, asset_root: String = "res://", clip_name: String = "") -> bool:
+	if data.size() < 4:
+		return _fail("truncated animation")
+	if data.decode_u32(0) != 0x3547414d:
+		if not clip_name.is_empty() and clip_name != "idle":
+			return _fail("legacy BIN has only the idle clip")
+		if not _load_single(data, asset_root):
+			return false
+		_clip_data = []
+		clip_names = PackedStringArray(["idle"])
+		current_clip = "idle"
+		bpm = 120.0
+		audio_path = ""
+		_asset_root = asset_root
+		return true
+	if data.size() > 256 * 1024 * 1024:
+		return _fail("project too large")
+	var r := Reader.new(data)
+	r.u32()
+	if r.u32() != 5:
+		return _fail("unsupported project version")
+	var active := r.u32()
+	var count := r.u32()
+	if not r.valid or count < 1 or count > 128 or active >= count:
+		return _fail("invalid clip directory")
+	var entries: Array[Dictionary] = []
+	var names := PackedStringArray()
+	var total := 0
+	for i in range(count):
+		var name := r.name_string()
+		var tempo := r.f32()
+		var sound := r.name_string()
+		var payload := r.blob(MAX_PAYLOAD + 1024 * 1024)
+		if not r.valid or name.is_empty() or names.has(name) or tempo < 20 or tempo > 400 or (not sound.is_empty() and not _valid_asset_path(sound)) or payload.size() < 16:
+			return _fail("invalid clip entry")
+		if payload.decode_u32(0) != 0x3447414d or payload.decode_u32(4) != 4:
+			return _fail("invalid clip payload")
+		total += payload.decode_u32(8)
+		if total > 256 * 1024 * 1024:
+			return _fail("project data too large")
+		names.append(name)
+		entries.append({"name":name,"bpm":tempo,"audio":sound,"data":payload})
+	if not r.valid or r.remaining() != 0:
+		return _fail("trailing clip data")
+	var index := active if clip_name.is_empty() else names.find(clip_name)
+	if index < 0:
+		return _fail("unknown clip: " + clip_name)
+	var entry := entries[index]
+	if not _load_single(entry["data"], asset_root):
+		return false
+	_clip_data = entries
+	clip_names = names
+	current_clip = names[index]
+	bpm = entry["bpm"]
+	audio_path = entry["audio"]
+	_asset_root = asset_root
+	return true
+
+## Switch named animations without recreating the player or Panel.
+func play_clip(name: String, restart_if_same: bool = true) -> bool:
+	if name == current_clip:
+		if restart_if_same:
+			restart()
+		return true
+	var index := clip_names.find(name)
+	if index < 0 or index >= _clip_data.size():
+		return _fail("unknown clip: " + name)
+	var entry := _clip_data[index]
+	if not _load_single(entry["data"], _asset_root):
+		return false
+	current_clip = name
+	bpm = entry["bpm"]
+	audio_path = entry["audio"]
+	restart()
+	return true
+
+func _load_single(data: PackedByteArray, asset_root: String) -> bool:
 	var header := Reader.new(data)
 	var signature := header.u32()
 	var version := header.u32()

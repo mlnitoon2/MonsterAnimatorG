@@ -338,6 +338,11 @@ void bindSprite(Animation& a, std::uint32_t sprite, std::uint32_t bone, std::siz
     keys = std::move(converted);
 }
 
+KeyTrack rebaseBoneKeys(const Animation& a,std::uint32_t bone,std::uint32_t parent,std::size_t referenceFrame,const KeyTrack& keys){
+    auto basis=compose(inverse(boneWorld(a,parent,referenceFrame)),boneWorld(a,a.bones.at(bone).parent,referenceFrame));
+    auto result=keys;for(auto& [frame,pose]:result)if(pose)pose=convert(basis,*pose);
+    return result;
+}
 KeyTrack copyKeys(const KeyTrack& track, std::size_t first, std::size_t last) {
     KeyTrack copied;
     if (first > last) {

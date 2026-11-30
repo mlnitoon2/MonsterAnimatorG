@@ -224,7 +224,8 @@ enum Id {
     FollowLabel,
     ExtendTimeline,
     QuickBind,
-    QuickBindLabel
+    QuickBindLabel,
+    ConnectRoots
 };
 struct Sheet {
     std::unique_ptr<Bitmap> bitmap;
@@ -546,7 +547,7 @@ LRESULT CALLBACK checkProc(HWND w, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, DWO
 void applyTheme() {
     BOOL dark = darkTheme ? TRUE : FALSE;
     DwmSetWindowAttribute(mainWindow, 20, &dark, sizeof(dark));
-    for (int id = NewFile; id <= QuickBindLabel; ++id) {
+    for (int id = NewFile; id <= ConnectRoots; ++id) {
         auto c = GetDlgItem(mainWindow, id);
         if (c) {
             SetWindowTheme(c, darkTheme ? L"DarkMode_Explorer" : L"Explorer", nullptr);
@@ -893,6 +894,7 @@ void refreshInspector() {
                    : 0,
                true);
     EnableWindow(GetDlgItem(mainWindow, QuickBind), target && !target->bone && !playing);
+    EnableWindow(GetDlgItem(mainWindow,ConnectRoots),target&&target->bone&&model.bones[target->index].parent==mag::noBone&&!playing&&std::count_if(model.bones.begin(),model.bones.end(),[](const auto& b){return b.parent==mag::noBone;})>1);
     if (target && target->bone) {
         unsigned attached = 0;
         for (const auto& sprite : model.sprites) {
@@ -3074,6 +3076,21 @@ void retargetCurrent() {
     dirty = true;
     status(L"Active source clip retargeted onto current skeleton by compatible bone names.");
 }
+void connectSelectedRoots(){
+    auto target=selectedTarget();if(!target||!target->bone||model.bones[target->index].parent!=mag::noBone)throw std::runtime_error("Select the main body root bone first.");
+    auto next=savedProject();auto& active=next.clips[next.active];
+    auto name=active.animation.bones[target->index].name;
+    for(std::size_t i=0;i<next.clips.size();++i){
+        auto& c=next.clips[i];
+        if(i!=next.active&&!(active.sharedRig&&c.sharedRig))continue;
+        auto it=std::find_if(c.animation.bones.begin(),c.animation.bones.end(),[&](const auto& b){return b.name==name&&b.parent==mag::noBone;});
+        if(it==c.animation.bones.end())throw std::runtime_error("Linked clip has a different root hierarchy.");
+        mag::connectRoots(c,static_cast<std::uint32_t>(it-c.animation.bones.begin()),std::min<std::size_t>(frameIndex,c.animation.frames.size()-1));
+    }
+    remember();project=std::move(next);activateClip(project.active,true);
+    enterPoseMode();SendDlgItemMessageW(mainWindow,GizmoMode,CB_SETCURSEL,0,0);refreshTimeline();dirty=true;
+    status(L"Connected all root chains to "+wide(name)+L". Current pose retained; move the root to move the monster.");
+}
 void applyStructure(bool reparent) {
     auto target = selectedTarget();
     if (!target) {
@@ -3557,7 +3574,7 @@ bool beginDrag(POINT point) {
                     : (GetKeyState(VK_SHIFT) & 0x8000) ? 1
                     : (GetKeyState(VK_CONTROL) & 0x8000)
                         ? 2
-                        : static_cast<int>(std::clamp<LRESULT>(mode, 0, 2));
+                        : editOffsets?0:static_cast<int>(std::clamp<LRESULT>(mode, 0, 2));
     if(!editOffsets&&target->bone&&model.bones[target->index].parent!=mag::noBone&&(dragTransform==0||dragTransform==3))dragTransform=1;
     dragTarget = target;
     renameBone = target->bone;
@@ -4417,7 +4434,7 @@ void layout(int w, int h) {
             layoutBusy = false;
         }
     } guard;
-    bool visible[QuickBindLabel - NewFile + 1]{};
+    bool visible[ConnectRoots - NewFile + 1]{};
     bool inspectorContent = false;
     int contentTop = 0, contentBottom = h - 36;
     auto p = [&](int id, int x, int y, int width, int height = 27) {
@@ -4429,7 +4446,7 @@ void layout(int w, int h) {
             (y < contentTop || y + (height > 100 ? 28 : height) > contentBottom)) {
             return;
         }
-        if (id >= NewFile && id <= QuickBindLabel) {
+        if (id >= NewFile && id <= ConnectRoots) {
             visible[id - NewFile] = true;
         }
         RECT old{};
@@ -4506,9 +4523,7 @@ void layout(int w, int h) {
     p(RigTitle, rx, top - 1, rw, 24);
     p(AtlasTitle, bx, top - 1, browser, 24);
     set(AtlasTitle, showSheet ? L"SPRITE SHEET" : L"SCENE");
-    set(RigTitle, boneMode ? L"CANVAS  /  Add joints; click a joint to select parent"
-                  : ikMode ? L"CANVAS  /  Place IK target"
-                           : L"CANVAS  /  Drag to pose   |   Wheel: zoom");
+    set(RigTitle,boneMode?L"CANVAS / Add joints; click joint to choose parent":ikMode?L"CANVAS / Place IK target":rigOffsets()?L"RIG OFFSETS / Adjust joints and artwork":L"POSE / Drag limb to rotate; root to move");
     set(ShowSheet, showSheet ? L"Hide sheet" : L"Show sheet");
     int sy = top + 26 + sheetHeight + (showSheet ? 8 : 0), bw = (browser - 8) / 3;
     p(SceneTextures, bx, sy, bw, 26);
@@ -4588,6 +4603,7 @@ void layout(int w, int h) {
             pair(Recrop, TrimExisting);
         } else {
             lab(QuickBindLabel, 40);
+            one(ConnectRoots);
         }
         one(DeleteObjectTool);
         break;
@@ -4622,6 +4638,7 @@ void layout(int w, int h) {
         pair(FollowBind, FollowClear);
         lab(ParentLabel);
         pair(ParentField, ReparentTool);
+        one(ConnectRoots);
         pair(LinkRig, SyncRig);
         pair(IKFlip, IKRelease);
         lab(LimitLabel);
@@ -4732,7 +4749,7 @@ void layout(int w, int h) {
     }
     set(DopeToggle, dopeMode ? L"Hide tracks" : L"Show tracks");
     p(Status, margin, h - 27, w - 20, 24);
-    for (int id = NewFile; id <= QuickBindLabel; ++id) {
+    for (int id = NewFile; id <= ConnectRoots; ++id) {
         if (!visible[id - NewFile]) {
             auto child = GetDlgItem(mainWindow, id);
             if (child && (GetWindowLongPtrW(child, GWL_STYLE) & WS_VISIBLE)) {
@@ -4895,6 +4912,7 @@ void setupTooltips() {
         {DeleteKey, L"Delete current animation key (Shift+Delete)."},
         {ExtendTimeline, L"Add one second of frames and move the playhead to the end."},
         {Apply, L"Apply total frames and FPS. Enter also applies these fields."},
+        {ConnectRoots,L"Select the main body root. Connect every other root while retaining the current pose. Undoable."},
         {QuickBind, L"Attach the selected sprite to a bone, keeping its current world pose."},
         {PlaceTool, L"Return to normal posing (V or Escape); drag to record a transform key."},
         {BoneParentSelect,
@@ -5090,7 +5108,7 @@ void createUI() {
     button(CopyRange, L"Copy range");
     button(SwapSprite, L"Swap to #");
     button(DeleteObjectTool, L"Delete object");
-    button(ReparentTool, L"Reparent");
+    button(ReparentTool,L"Reparent");button(ConnectRoots,L"Connect other roots");
     edit(ParentField, L"0", true);
     add(PreviewMode, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP);
     for (auto n : {L"Edit view", L"Clean preview", L"Skeleton only"}) {
@@ -5641,6 +5659,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             case DeleteObjectTool:
                 applyStructure(false);
                 break;
+            case ConnectRoots:connectSelectedRoots();break;
             case ReparentTool:
                 applyStructure(true);
                 break;
@@ -6595,6 +6614,13 @@ int smokeTest(HWND w, const fs::path& fixture) {
     auto newArt=model.frames[30].sprites[0].pose;
     if(newArt.x!=oldArt.x||newArt.y!=oldArt.y||newArt.rotation!=oldArt.rotation||std::abs(newWorld[2].a-oldWorld[2].a)<0.5f)return 138;
     if(std::abs(std::hypot(newWorld[2].x-newWorld[0].x,newWorld[2].y-newWorld[0].y)-std::hypot(oldWorld[2].x-oldWorld[0].x,oldWorld[2].y-oldWorld[0].y))>0.01f)return 139;
+    restoreHistory(false);
+    boneIndex=0;renameBone=true;refreshTimeline();
+    auto connectedBefore=worldBones(model.frames[30]);std::map<std::string,PointF> positions;
+    for(std::size_t i=0;i<model.bones.size();++i)positions[model.bones[i].name]={connectedBefore[i].x,connectedBefore[i].y};
+    connectSelectedRoots();auto connectedAfter=worldBones(model.frames[30]);
+    if(std::count_if(model.bones.begin(),model.bones.end(),[](const auto& b){return b.parent==mag::noBone;})!=1)return 140;
+    for(std::size_t i=0;i<model.bones.size();++i){auto at=positions.at(model.bones[i].name);if(std::hypot(at.X-connectedAfter[i].x,at.Y-connectedAfter[i].y)>0.01f)return 141;}
     restoreHistory(false);
     extendTimeline();
     if (model.frames.size() != 90 || frameIndex != 89) {

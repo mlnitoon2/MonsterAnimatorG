@@ -24,6 +24,7 @@ void trimTrack(const Animation& a, Target target, KeyTrack& keys, std::size_t co
 void bindSprite(Animation& a, std::uint32_t sprite, std::uint32_t bone, std::size_t referenceFrame,
                 KeyTrack& keys);
 
+KeyTrack rebaseBoneKeys(const Animation& a,std::uint32_t bone,std::uint32_t parent,std::size_t referenceFrame,const KeyTrack& keys);
 // Clipboard keys are relative to the first copied frame.
 KeyTrack copyKeys(const KeyTrack& track, std::size_t first, std::size_t last);
 void pasteKeys(Animation& a, Target target, KeyTrack& track, const KeyTrack& copied,

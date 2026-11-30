@@ -222,7 +222,9 @@ enum Id {
     FollowClear,
     FollowAxis,
     FollowLabel,
-    ExtendTimeline, QuickBind, QuickBindLabel
+    ExtendTimeline,
+    QuickBind,
+    QuickBindLabel
 };
 struct Sheet {
     std::unique_ptr<Bitmap> bitmap;
@@ -269,7 +271,7 @@ std::map<std::uint32_t, mag::KeyTrack> ikTracks;
 std::vector<mag::MeshBinding> meshes;
 std::vector<mag::FollowBinding> follows;
 std::string placementParent;
-bool scrubbingTimeline=false;
+bool scrubbingTimeline = false;
 void enterPoseMode();
 mag::Frame previewFrame(std::size_t frame);
 int meshDrag = -1, meshVertex = -1;
@@ -299,8 +301,9 @@ Shortcut shortcuts[] = {
     {LayerForward, L"Bring forward", hot(VK_UP, HOTKEYF_CONTROL), hot(VK_UP, HOTKEYF_CONTROL)},
     {LayerBack, L"Send backward", hot(VK_DOWN, HOTKEYF_CONTROL), hot(VK_DOWN, HOTKEYF_CONTROL)},
     {Play, L"Play / pause", hot(VK_SPACE), hot(VK_SPACE)},
-    {PlaceTool,L"Pose tool",hot('V'),hot('V')},
-    {ExtendTimeline,L"Extend timeline one second",hot('T',HOTKEYF_CONTROL),hot('T',HOTKEYF_CONTROL)},
+    {PlaceTool, L"Pose tool", hot('V'), hot('V')},
+    {ExtendTimeline, L"Extend timeline one second", hot('T', HOTKEYF_CONTROL),
+     hot('T', HOTKEYF_CONTROL)},
     {SetKey, L"Set key", hot('K'), hot('K')},
     {DeleteObjectTool, L"Delete selected object", hot(VK_DELETE), hot(VK_DELETE)},
     {DeleteKey, L"Delete key", hot(VK_DELETE, HOTKEYF_SHIFT), hot(VK_DELETE, HOTKEYF_SHIFT)},
@@ -336,7 +339,7 @@ RECT atlasView{}, rigView{}, graphView{}, dopeView{}, splitter{};
 float splitRatio = 0.27f, previewSpeed = 1;
 int inspectorPage = 0, scenePage = 1, timelineHeight = 232, splitKind = 0;
 int inspectorOffset = 0, inspectorMax = 0;
-bool layoutBusy = false,poseLayoutBone=false;
+bool layoutBusy = false, poseLayoutBone = false;
 RECT timelineDivider{}, scenePane{}, inspectorPane{}, timelinePane{};
 bool showSheet = true;
 HFONT uiFont = nullptr, headingFont = nullptr;
@@ -571,7 +574,9 @@ void refreshTabPaint() {
     }
 }
 void repaint() {
-    set(RigTitle,boneMode?L"CANVAS  /  Add joints; click a joint to choose parent":ikMode?L"CANVAS  /  Place IK target":L"CANVAS  /  Drag to pose   |   Wheel: zoom");
+    set(RigTitle, boneMode ? L"CANVAS  /  Add joints; click a joint to choose parent"
+                  : ikMode ? L"CANVAS  /  Place IK target"
+                           : L"CANVAS  /  Drag to pose   |   Wheel: zoom");
     InvalidateRect(mainWindow, nullptr, FALSE);
     for (int id : {BoneTool, IKTool, PlaceTool}) {
         auto c = GetDlgItem(mainWindow, id);
@@ -841,7 +846,10 @@ void playAudio() {
     mciSendStringW(cmd.c_str(), nullptr, 0, nullptr);
 }
 void refreshInspector() {
-    if(inspectorPage==0&&poseLayoutBone!=renameBone&&!layoutBusy){inspectorOffset=0;relayout();}
+    if (inspectorPage == 0 && poseLayoutBone != renameBone && !layoutBusy) {
+        inspectorOffset = 0;
+        relayout();
+    }
     const auto target = selectedTarget();
     auto pose = target ? mag::poseAt(model, *target, frameIndex) : std::nullopt;
     const auto p = pose.value_or(mag::Pose{});
@@ -869,16 +877,35 @@ void refreshInspector() {
             title += L"  |  Hidden";
         }
     }
-    set(InspectorLabel,title);
+    set(InspectorLabel, title);
     std::vector<std::wstring> bindChoices{L"Unbound (world)"};
-    for(const auto& bone:model.bones)bindChoices.push_back(wide(bone.name));
-    updateList(QuickBind,bindChoices,target&&!target->bone?(model.sprites[target->index].bone==mag::noBone?0:static_cast<int>(model.sprites[target->index].bone)+1):0,true);
-    EnableWindow(GetDlgItem(mainWindow,QuickBind),target&&!target->bone&&!playing);
-    if(target&&target->bone){
-        unsigned attached=0;
-        for(const auto& sprite:model.sprites)for(auto b=sprite.bone;b!=mag::noBone;b=model.bones[b].parent)if(b==target->index){++attached;break;}
-        set(QuickBindLabel,attached?L"Attached sprites (including children): "+std::to_wstring(attached):L"No sprites attached. Select a sprite to bind it.");
-    }else set(QuickBindLabel,L"Attach to bone (preserves current pose)");
+    for (const auto& bone : model.bones) {
+        bindChoices.push_back(wide(bone.name));
+    }
+    updateList(QuickBind, bindChoices,
+               target && !target->bone
+                   ? (model.sprites[target->index].bone == mag::noBone
+                          ? 0
+                          : static_cast<int>(model.sprites[target->index].bone) + 1)
+                   : 0,
+               true);
+    EnableWindow(GetDlgItem(mainWindow, QuickBind), target && !target->bone && !playing);
+    if (target && target->bone) {
+        unsigned attached = 0;
+        for (const auto& sprite : model.sprites) {
+            for (auto b = sprite.bone; b != mag::noBone; b = model.bones[b].parent) {
+                if (b == target->index) {
+                    ++attached;
+                    break;
+                }
+            }
+        }
+        set(QuickBindLabel,
+            attached ? L"Attached sprites (including children): " + std::to_wstring(attached)
+                     : L"No sprites attached. Select a sprite to bind it.");
+    } else {
+        set(QuickBindLabel, L"Attach to bone (preserves current pose)");
+    }
     mag::Curve curve;
     if (target) {
         auto& keys = track(*target);
@@ -979,9 +1006,9 @@ void refreshTicks() {
         }
     }
 }
-void enterPoseMode(){
-    boneMode=ikMode=placeMode=recropMode=false;
-    SendDlgItemMessageW(mainWindow,MeshEdit,CB_SETCURSEL,0,0);
+void enterPoseMode() {
+    boneMode = ikMode = placeMode = recropMode = false;
+    SendDlgItemMessageW(mainWindow, MeshEdit, CB_SETCURSEL, 0, 0);
     repaint();
 }
 void showFrame() {
@@ -1224,7 +1251,7 @@ void reset() {
     model.width = 512;
     model.height = 512;
     mag::initialize(model);
-    model.frames.resize(60,model.frames.front());
+    model.frames.resize(60, model.frames.front());
     captureKeys();
     renameBone = false;
     sheets.clear();
@@ -1237,7 +1264,8 @@ void reset() {
     refreshLists();
     refreshSettings();
     refreshClips();
-    status(L"Import a PNG, build your rig, then choose a frame and drag to animate. 60 frames ready.");
+    status(
+        L"Import a PNG, build your rig, then choose a frame and drag to animate. 60 frames ready.");
     relayout();
 }
 bool pick(wchar_t (&path)[32768], const wchar_t* filter, const wchar_t* ext, bool save) {
@@ -1701,8 +1729,12 @@ void addClip(bool duplicate) {
     c.name = mag::uniqueClipName(project, duplicate ? c.name + "_copy" : "clip");
     if (!duplicate) {
         auto pose = c.animation.frames.at(frameIndex);
-        auto frames=std::max(2u,c.animation.fps*2);
-        if(std::uint64_t(frames)*(4+24*c.animation.bones.size()+28*c.animation.sprites.size())>mag::maxPayload/2)frames=1;
+        auto frames = std::max(2u, c.animation.fps * 2);
+        if (std::uint64_t(frames) *
+                (4 + 24 * c.animation.bones.size() + 28 * c.animation.sprites.size()) >
+            mag::maxPayload / 2) {
+            frames = 1;
+        }
         c.animation.frames.assign(frames, pose);
         c.animation.boneKeys.clear();
         c.animation.spriteKeys.clear();
@@ -1913,16 +1945,26 @@ void applySettings() {
     model.loop = IsDlgButtonChecked(mainWindow, Loop) == BST_CHECKED;
     dirty = true;
     refreshSettings();
-    status(L"Timeline: "+std::to_wstring(count)+L" frames at "+std::to_wstring(fps)+L" FPS. Click a later frame and drag a joint or sprite to add a key.");
+    status(L"Timeline: " + std::to_wstring(count) + L" frames at " + std::to_wstring(fps) +
+           L" FPS. Click a later frame and drag a joint or sprite to add a key.");
 }
-void extendTimeline(){
-    const auto count=std::min<std::size_t>(100000,model.frames.size()+model.fps);
-    if(count==model.frames.size())return;
-    if(std::uint64_t(count)*(4+24*model.bones.size()+28*model.sprites.size())>mag::maxPayload/2)
+void extendTimeline() {
+    const auto count = std::min<std::size_t>(100000, model.frames.size() + model.fps);
+    if (count == model.frames.size()) {
+        return;
+    }
+    if (std::uint64_t(count) * (4 + 24 * model.bones.size() + 28 * model.sprites.size()) >
+        mag::maxPayload / 2) {
         throw std::runtime_error("Timeline is too large.");
-    remember();auto last=model.frames.back();model.frames.resize(count,last);
-    dopeStart=dopeSpan=0;frameIndex=static_cast<int>(count)-1;dirty=true;
-    enterPoseMode();refreshSettings();
+    }
+    remember();
+    auto last = model.frames.back();
+    model.frames.resize(count, last);
+    dopeStart = dopeSpan = 0;
+    frameIndex = static_cast<int>(count) - 1;
+    dirty = true;
+    enterPoseMode();
+    refreshSettings();
     status(L"Added one second. Drag the selected object to create the next pose, then press Play.");
 }
 void exportBin() {
@@ -2917,7 +2959,8 @@ void moveMeshEdit(POINT p) {
 }
 bool beginMeshEdit(POINT p) {
     auto mode = SendDlgItemMessageW(mainWindow, MeshEdit, CB_GETCURSEL, 0, 0);
-    if (mode <= 0 || inspectorPage!=3 || SendDlgItemMessageW(mainWindow, PreviewMode, CB_GETCURSEL, 0, 0) != 0) {
+    if (mode <= 0 || inspectorPage != 3 ||
+        SendDlgItemMessageW(mainWindow, PreviewMode, CB_GETCURSEL, 0, 0) != 0) {
         return false;
     }
     auto index = selectedMesh();
@@ -3215,7 +3258,7 @@ struct TransformBox {
 };
 std::optional<TransformBox> transformBox(const mag::Frame& frame, const RectF& r) {
     if (playing || boneMode || ikMode ||
-        (inspectorPage==3&&SendDlgItemMessageW(mainWindow, MeshEdit, CB_GETCURSEL, 0, 0) > 0)) {
+        (inspectorPage == 3 && SendDlgItemMessageW(mainWindow, MeshEdit, CB_GETCURSEL, 0, 0) > 0)) {
         return {};
     }
     auto preview = SendDlgItemMessageW(mainWindow, PreviewMode, CB_GETCURSEL, 0, 0);
@@ -3497,7 +3540,10 @@ bool beginDrag(POINT point) {
         atlasIndex = model.sprites[spriteIndex].atlas;
         set(NameField, wide(model.sprites[spriteIndex].name));
     }
-    if(scenePage!=(target->bone?2:1)){scenePage=target->bone?2:1;relayout();}
+    if (scenePage != (target->bone ? 2 : 1)) {
+        scenePage = target->bone ? 2 : 1;
+        relayout();
+    }
     refreshLists();
     refreshTimeline();
     SetCapture(mainWindow);
@@ -3547,10 +3593,22 @@ void finishDrag(bool commit) {
          dragOriginal.rotation != dragPreview.rotation ||
          dragOriginal.scaleX != dragPreview.scaleX || dragOriginal.scaleY != dragPreview.scaleY)) {
         writeKey(target, dragPreview);
-        status(L"Key recorded on frame "+std::to_wstring(frameIndex+1)+L". Move to another frame to animate.");
-        if(target.bone){
-            bool attached=false;for(const auto& sprite:model.sprites)for(auto b=sprite.bone;b!=mag::noBone;b=model.bones[b].parent)if(b==target.index){attached=true;break;}
-            if(!attached)status(L"Bone moved, but no sprites are attached to it. Select a sprite and choose its bone in Pose.");
+        status(L"Key recorded on frame " + std::to_wstring(frameIndex + 1) +
+               L". Move to another frame to animate.");
+        if (target.bone) {
+            bool attached = false;
+            for (const auto& sprite : model.sprites) {
+                for (auto b = sprite.bone; b != mag::noBone; b = model.bones[b].parent) {
+                    if (b == target.index) {
+                        attached = true;
+                        break;
+                    }
+                }
+            }
+            if (!attached) {
+                status(L"Bone moved, but no sprites are attached to it. Select a sprite and choose "
+                       L"its bone in Pose.");
+            }
         }
     } else {
         repaint();
@@ -3603,13 +3661,17 @@ int dopeFrame(POINT p) {
 }
 void beginDope(POINT p) {
     enterPoseMode();
-    if(p.y<dopeView.top+26){
-        frameIndex=snapFrame(dopeFrame(p));showFrame();scrubbingTimeline=true;SetCapture(mainWindow);return;
+    if (p.y < dopeView.top + 26) {
+        frameIndex = snapFrame(dopeFrame(p));
+        showFrame();
+        scrubbingTimeline = true;
+        SetCapture(mainWindow);
+        return;
     }
     if (!dopeRows()) {
         return;
     }
-    int row = dopeRow(p), frame = p.x<dopeView.left+122?frameIndex:dopeFrame(p);
+    int row = dopeRow(p), frame = p.x < dopeView.left + 122 ? frameIndex : dopeFrame(p);
     bool inside = dopeFirstRow >= 0 && row >= std::min(dopeFirstRow, dopeLastRow) &&
                   row <= std::max(dopeFirstRow, dopeLastRow) &&
                   frame >= std::min(dopeFirstFrame, dopeLastFrame) &&
@@ -3635,11 +3697,17 @@ void beginDope(POINT p) {
         set(NameField, wide(model.sprites[spriteIndex].name));
     }
     frameIndex = frame;
-    if(inspectorPage!=0){inspectorPage=0;inspectorOffset=0;relayout();}
+    if (inspectorPage != 0) {
+        inspectorPage = 0;
+        inspectorOffset = 0;
+        relayout();
+    }
     refreshLists();
     refreshTimeline();
-    dopeDrag = p.x>=dopeView.left+122;
-    if(!dopeDrag)return;
+    dopeDrag = p.x >= dopeView.left + 122;
+    if (!dopeDrag) {
+        return;
+    }
     SetCapture(mainWindow);
 }
 void moveDope(POINT p) {
@@ -3742,12 +3810,17 @@ void drawDope(Graphics& g) {
     float left = r.X + 122, width = std::max(1.0f, r.Width - 132),
           denom = std::max(1.0f, float(visibleSpan() - 1));
     auto x = [&](int frame) { return left + (frame - dopeStart) / denom * width; };
-    int step=std::max(1,(visibleSpan()+9)/10);
-    for(int f=dopeStart;f<dopeStart+visibleSpan();f+=step){
-        float tick=x(f);g.DrawLine(&grid,tick,r.Y+23,tick,r.GetBottom());
-        auto number=std::to_wstring(f+1);g.DrawString(number.c_str(),-1,&font,PointF(tick-5,r.Y+4),&text);
+    int step = std::max(1, (visibleSpan() + 9) / 10);
+    for (int f = dopeStart; f < dopeStart + visibleSpan(); f += step) {
+        float tick = x(f);
+        g.DrawLine(&grid, tick, r.Y + 23, tick, r.GetBottom());
+        auto number = std::to_wstring(f + 1);
+        g.DrawString(number.c_str(), -1, &font, PointF(tick - 5, r.Y + 4), &text);
     }
-    if(visibleSpan()==1)g.DrawString(L"One-frame clip: +1 sec to animate",-1,&font,PointF(left+35,r.Y+4),&sprite);
+    if (visibleSpan() == 1) {
+        g.DrawString(L"One-frame clip: +1 sec to animate", -1, &font, PointF(left + 35, r.Y + 4),
+                     &sprite);
+    }
     if (!dopeRows()) {
         g.DrawString(L"Create a sprite or bone to begin animating.", -1, &font,
                      PointF(left + 12, r.Y + 42), &text);
@@ -3758,7 +3831,11 @@ void drawDope(Graphics& g) {
             g.FillRectangle(&alt, r.X, y, r.Width, 21.0f);
         }
         auto target = rowTarget(row);
-        if(auto selected=selectedTarget();selected&&selected->bone==target.bone&&selected->index==target.index){SolidBrush highlight(Color(255,45,78,88));g.FillRectangle(&highlight,r.X,y,118.0f,21.0f);}
+        if (auto selected = selectedTarget();
+            selected && selected->bone == target.bone && selected->index == target.index) {
+            SolidBrush highlight(Color(255, 45, 78, 88));
+            g.FillRectangle(&highlight, r.X, y, 118.0f, 21.0f);
+        }
         auto name =
             wide(target.bone ? model.bones[target.index].name : model.sprites[target.index].name);
         g.DrawString(name.c_str(), -1, &font, RectF(r.X + 4, y + 3, 114, 19), nullptr, &text);
@@ -4399,7 +4476,9 @@ void layout(int w, int h) {
     p(RigTitle, rx, top - 1, rw, 24);
     p(AtlasTitle, bx, top - 1, browser, 24);
     set(AtlasTitle, showSheet ? L"SPRITE SHEET" : L"SCENE");
-    set(RigTitle, boneMode?L"CANVAS  /  Add joints; click a joint to select parent":ikMode?L"CANVAS  /  Place IK target":L"CANVAS  /  Drag to pose   |   Wheel: zoom");
+    set(RigTitle, boneMode ? L"CANVAS  /  Add joints; click a joint to select parent"
+                  : ikMode ? L"CANVAS  /  Place IK target"
+                           : L"CANVAS  /  Drag to pose   |   Wheel: zoom");
     set(ShowSheet, showSheet ? L"Hide sheet" : L"Show sheet");
     int sy = top + 26 + sheetHeight + (showSheet ? 8 : 0), bw = (browser - 8) / 3;
     p(SceneTextures, bx, sy, bw, 26);
@@ -4459,7 +4538,7 @@ void layout(int w, int h) {
     graphView = {};
     switch (inspectorPage) {
     case 0: // Pose
-        poseLayoutBone=renameBone;
+        poseLayoutBone = renameBone;
         lab(InspectorLabel, 30);
         p(NameField, ix, y, iw - 78, 27);
         p(Rename, ix + iw - 72, y, 72, 27);
@@ -4467,10 +4546,19 @@ void layout(int w, int h) {
         twoFields(PosX, PosY, PosXLabel, PosYLabel);
         twoFields(Angle, Opacity, AngleLabel, OpacityLabel);
         twoFields(ScaleX, ScaleY, ScaleXLabel, ScaleYLabel);
-        pair(SetKey,DeleteKey);
-        if(!renameBone){pair(FlipHorizontal,FlipVertical);lab(QuickBindLabel,30);combo(QuickBind);
-            pair(HideKey,DuplicateSprite);lab(PivotLabel);pair(PivotX,PivotY);one(ApplyPivot);pair(Recrop,TrimExisting);
-        }else lab(QuickBindLabel,40);
+        pair(SetKey, DeleteKey);
+        if (!renameBone) {
+            pair(FlipHorizontal, FlipVertical);
+            lab(QuickBindLabel, 30);
+            combo(QuickBind);
+            pair(HideKey, DuplicateSprite);
+            lab(PivotLabel);
+            pair(PivotX, PivotY);
+            one(ApplyPivot);
+            pair(Recrop, TrimExisting);
+        } else {
+            lab(QuickBindLabel, 40);
+        }
         one(DeleteObjectTool);
         break;
     case 1: // Easing
@@ -4575,17 +4663,30 @@ void layout(int w, int h) {
         p(id, tx, ty, width, 28);
         tx += width + 4;
     };
-    t(Play,64);t(Stop,46);t(PrevKey,58);t(NextKey,58);t(DopeToggle,72);t(TimelineFit,58);
-    int settingsX=tx+8;
-    p(FramesLabel,settingsX,ty+3,45,24);p(FrameCount,settingsX+47,ty,59,28);
-    p(FPSLabel,settingsX+113,ty+3,30,24);p(FPS,settingsX+145,ty,43,28);
-    p(Apply,settingsX+194,ty,58,28);p(ExtendTimeline,settingsX+258,ty,67,28);
-    int line=ty+34;
-    p(CopyKey,margin,line,65,24);p(CopyTrack,margin+69,line,77,24);p(PasteKeys,margin+150,line,56,24);
-    p(DopeCopy,margin+214,line,81,24);p(DopePaste,margin+299,line,79,24);
-    p(OnionPrev,margin+385,line,78,24);p(OnionNext,margin+465,line,77,24);
-    p(OnionLabel,margin+546,line+2,31,20);p(OnionStep,margin+580,line,42,24);
-    p(FrameLabel,right-147,line,137,24);
+    t(Play, 64);
+    t(Stop, 46);
+    t(PrevKey, 58);
+    t(NextKey, 58);
+    t(DopeToggle, 72);
+    t(TimelineFit, 58);
+    int settingsX = tx + 8;
+    p(FramesLabel, settingsX, ty + 3, 45, 24);
+    p(FrameCount, settingsX + 47, ty, 59, 28);
+    p(FPSLabel, settingsX + 113, ty + 3, 30, 24);
+    p(FPS, settingsX + 145, ty, 43, 28);
+    p(Apply, settingsX + 194, ty, 58, 28);
+    p(ExtendTimeline, settingsX + 258, ty, 67, 28);
+    int line = ty + 34;
+    p(CopyKey, margin, line, 65, 24);
+    p(CopyTrack, margin + 69, line, 77, 24);
+    p(PasteKeys, margin + 150, line, 56, 24);
+    p(DopeCopy, margin + 214, line, 81, 24);
+    p(DopePaste, margin + 299, line, 79, 24);
+    p(OnionPrev, margin + 385, line, 78, 24);
+    p(OnionNext, margin + 465, line, 77, 24);
+    p(OnionLabel, margin + 546, line + 2, 31, 20);
+    p(OnionStep, margin + 580, line, 42, 24);
+    p(FrameLabel, right - 147, line, 137, 24);
     int content = line + 29;
     int tail = h - 36;
     waveView = {};
@@ -4599,7 +4700,7 @@ void layout(int w, int h) {
     } else {
         p(Timeline, margin, content, right - margin - 8, 28);
     }
-    set(DopeToggle,dopeMode?L"Hide tracks":L"Show tracks");
+    set(DopeToggle, dopeMode ? L"Hide tracks" : L"Show tracks");
     p(Status, margin, h - 27, w - 20, 24);
     for (int id = NewFile; id <= QuickBindLabel; ++id) {
         if (!visible[id - NewFile]) {
@@ -4701,7 +4802,10 @@ void setupMenus() {
                        {DopeCopy, L"Copy timeline selection"},
                        {DopePaste, L"Paste timeline selection"},
                        {ShortcutSettings, L"Keyboard shortcuts..."}});
-    section(L"&Animation", {{Play, L"Play / pause"},{ExtendTimeline,L"Add one second"},{Apply,L"Apply timeline settings"},{PlaceTool,L"Pose tool"},
+    section(L"&Animation", {{Play, L"Play / pause"},
+                            {ExtendTimeline, L"Add one second"},
+                            {Apply, L"Apply timeline settings"},
+                            {PlaceTool, L"Pose tool"},
                             {Stop, L"Stop"},
                             {PrevFrame, L"Previous frame"},
                             {NextFrame, L"Next frame"},
@@ -4759,10 +4863,10 @@ void setupTooltips() {
         {LayerBack, L"Move sprite one layer backward (Ctrl+Down)."},
         {DeleteObjectTool, L"Delete selected sprite or bone (Delete). Use Undo to restore."},
         {DeleteKey, L"Delete current animation key (Shift+Delete)."},
-        {ExtendTimeline,L"Add one second of frames and move the playhead to the end."},
-        {Apply,L"Apply total frames and FPS. Enter also applies these fields."},
-        {QuickBind,L"Attach the selected sprite to a bone, keeping its current world pose."},
-        {PlaceTool,L"Return to normal posing (V or Escape); drag to record a transform key."},
+        {ExtendTimeline, L"Add one second of frames and move the playhead to the end."},
+        {Apply, L"Apply total frames and FPS. Enter also applies these fields."},
+        {QuickBind, L"Attach the selected sprite to a bone, keeping its current world pose."},
+        {PlaceTool, L"Return to normal posing (V or Escape); drag to record a transform key."},
         {BoneParentSelect,
          L"Choose the parent for subsequent new bones. New joints do not change this selection."},
         {FollowBind, L"Select shadow sprite, then body bone. Follows translation only; X-only "
@@ -4930,7 +5034,7 @@ void createUI() {
     button(ImportSheet, L"Import PNG");
     button(CropTool, L"Crop");
     button(BoneTool, L"Add bone");
-    button(PlaceTool,L"Pose (V)");
+    button(PlaceTool, L"Pose (V)");
     button(Undo, L"Undo");
     button(Redo, L"Redo");
     button(ResetZoom, L"Fit views");
@@ -5047,7 +5151,8 @@ void createUI() {
                             reinterpret_cast<LPARAM>(title));
     }
     SendDlgItemMessageW(mainWindow, FollowAxis, CB_SETCURSEL, 0, 0);
-    label(QuickBindLabel,L"Attach to bone");add(QuickBind,L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_TABSTOP);
+    label(QuickBindLabel, L"Attach to bone");
+    add(QuickBind, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP);
     label(FollowLabel, L"Translation-only follow");
     button(FollowBind, L"Follow bone");
     button(FollowClear, L"Clear follow");
@@ -5068,10 +5173,12 @@ void createUI() {
     edit(CanvasW, L"512", true);
     edit(CanvasH, L"512", true);
     add(Loop, L"BUTTON", L"Loop", WS_TABSTOP | BS_AUTOCHECKBOX);
-    button(Apply,L"Apply");button(ExtendTimeline,L"+1 sec");
+    button(Apply, L"Apply");
+    button(ExtendTimeline, L"+1 sec");
     button(Play, L"Play");
     button(Stop, L"Stop");
-    button(PrevKey,L"Prev key");button(NextKey,L"Next key");
+    button(PrevKey, L"Prev key");
+    button(NextKey, L"Next key");
     button(SetKey, L"Set key");
     button(DeleteKey, L"Delete key");
     button(HideKey, L"Hide sprite");
@@ -5086,8 +5193,8 @@ void createUI() {
     button(LayerForward, L"Up");
     button(LayerFront, L"To front");
     button(LayerBottom, L"To back");
-    add(OnionPrev,L"BUTTON",L"Onion -",WS_TABSTOP|BS_AUTOCHECKBOX);
-    add(OnionNext,L"BUTTON",L"Onion +",WS_TABSTOP|BS_AUTOCHECKBOX);
+    add(OnionPrev, L"BUTTON", L"Onion -", WS_TABSTOP | BS_AUTOCHECKBOX);
+    add(OnionNext, L"BUTTON", L"Onion +", WS_TABSTOP | BS_AUTOCHECKBOX);
     label(OnionLabel, L"Step");
     edit(OnionStep, L"1", true);
     label(InspectorLabel, L"");
@@ -5191,7 +5298,9 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                     state |= controlPrimary;
                 }
                 if ((id == BoneTool && boneMode) || (id == IKTool && ikMode) ||
-                    (id == PlaceTool && !boneMode&&!ikMode&&(inspectorPage!=3||SendDlgItemMessageW(w,MeshEdit,CB_GETCURSEL,0,0)<=0))) {
+                    (id == PlaceTool && !boneMode && !ikMode &&
+                     (inspectorPage != 3 ||
+                      SendDlgItemMessageW(w, MeshEdit, CB_GETCURSEL, 0, 0) <= 0))) {
                     state |= controlActive;
                 }
                 POINT mouse{};
@@ -5273,8 +5382,12 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 } else {
                     inspectorPage = id - PanelPose;
                     inspectorOffset = 0;
-                    if(inspectorPage==0||inspectorPage==1)enterPoseMode();
-                    if(inspectorPage!=3)SendDlgItemMessageW(w,MeshEdit,CB_SETCURSEL,0,0);
+                    if (inspectorPage == 0 || inspectorPage == 1) {
+                        enterPoseMode();
+                    }
+                    if (inspectorPage != 3) {
+                        SendDlgItemMessageW(w, MeshEdit, CB_SETCURSEL, 0, 0);
+                    }
                 }
                 relayout();
                 return 0;
@@ -5315,8 +5428,16 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 }
                 return 0;
             }
-            if(id==QuickBind&&code==CBN_SELCHANGE){
-                auto target=selectedTarget();if(target&&!target->bone){auto i=SendDlgItemMessageW(w,QuickBind,CB_GETCURSEL,0,0);if(i>=0&&i<=static_cast<LRESULT>(model.bones.size())){boneIndex=static_cast<int>(i)-1;attachSprite();enterPoseMode();}}
+            if (id == QuickBind && code == CBN_SELCHANGE) {
+                auto target = selectedTarget();
+                if (target && !target->bone) {
+                    auto i = SendDlgItemMessageW(w, QuickBind, CB_GETCURSEL, 0, 0);
+                    if (i >= 0 && i <= static_cast<LRESULT>(model.bones.size())) {
+                        boneIndex = static_cast<int>(i) - 1;
+                        attachSprite();
+                        enterPoseMode();
+                    }
+                }
                 return 0;
             }
             if (id == MeshEdit && code == CBN_SELCHANGE) {
@@ -5689,8 +5810,14 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                        L"bones do not change the parent.");
                 break;
             case PlaceTool:
-                enterPoseMode();SendDlgItemMessageW(w,PreviewMode,CB_SETCURSEL,0,0);inspectorPage=0;inspectorOffset=0;relayout();SetFocus(w);
-                status(L"Pose mode: drag a joint or sprite, or its transform handles. Every edit records a key.");
+                enterPoseMode();
+                SendDlgItemMessageW(w, PreviewMode, CB_SETCURSEL, 0, 0);
+                inspectorPage = 0;
+                inspectorOffset = 0;
+                relayout();
+                SetFocus(w);
+                status(L"Pose mode: drag a joint or sprite, or its transform handles. Every edit "
+                       L"records a key.");
                 break;
             case Rename:
                 renameSelected();
@@ -5698,7 +5825,9 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             case Attach:
                 attachSprite();
                 break;
-            case ExtendTimeline:extendTimeline();break;
+            case ExtendTimeline:
+                extendTimeline();
+                break;
             case Apply:
                 applySettings();
                 break;
@@ -5928,8 +6057,10 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return 0;
         case WM_MOUSEMOVE:
-            if(scrubbingTimeline){frameIndex=snapFrame(dopeFrame({GET_X_LPARAM(lp),GET_Y_LPARAM(lp)}));showFrame();}
-            else if (meshDrag >= 0) {
+            if (scrubbingTimeline) {
+                frameIndex = snapFrame(dopeFrame({GET_X_LPARAM(lp), GET_Y_LPARAM(lp)}));
+                showFrame();
+            } else if (meshDrag >= 0) {
                 moveMeshEdit({GET_X_LPARAM(lp), GET_Y_LPARAM(lp)});
             } else if (splitting) {
                 RECT r{};
@@ -5962,8 +6093,10 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return 0;
         case WM_LBUTTONUP:
-            if(scrubbingTimeline){scrubbingTimeline=false;ReleaseCapture();}
-            else if (meshDrag >= 0) {
+            if (scrubbingTimeline) {
+                scrubbingTimeline = false;
+                ReleaseCapture();
+            } else if (meshDrag >= 0) {
                 try {
                     finishMeshEdit(true);
                 } catch (...) {
@@ -5987,7 +6120,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 ReleaseCapture();
             } else if (dragTarget) {
                 try {
-                    moveDrag({GET_X_LPARAM(lp),GET_Y_LPARAM(lp)});
+                    moveDrag({GET_X_LPARAM(lp), GET_Y_LPARAM(lp)});
                     finishDrag(true);
                 } catch (...) {
                     ReleaseCapture();
@@ -6004,7 +6137,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return 0;
         case WM_CAPTURECHANGED:
-            scrubbingTimeline=false;
+            scrubbingTimeline = false;
             finishMeshEdit(false);
             splitting = false;
             dopeDrag = false;
@@ -6301,7 +6434,11 @@ int smokeTest(HWND w, const fs::path& fixture) {
                 atlasView.bottom - atlasView.top < 85 || dopeView.top < rigView.bottom) {
                 return 81;
             }
-            for(int id:{FrameCount,FPS,Apply,ExtendTimeline})if(!(GetWindowLongPtrW(GetDlgItem(w,id),GWL_STYLE)&WS_VISIBLE))return 127;
+            for (int id : {FrameCount, FPS, Apply, ExtendTimeline}) {
+                if (!(GetWindowLongPtrW(GetDlgItem(w, id), GWL_STYLE) & WS_VISIBLE)) {
+                    return 127;
+                }
+            }
             if (!(GetWindowLongPtrW(GetDlgItem(w, PanelPose), GWL_STYLE) & WS_VISIBLE)) {
                 return 82;
             }
@@ -6321,7 +6458,9 @@ int smokeTest(HWND w, const fs::path& fixture) {
         }
     }
     reset();
-    if(model.frames.size()!=60)return 128;
+    if (model.frames.size() != 60) {
+        return 128;
+    }
     dockMode = 0;
     scenePage = 2;
     boneMode = true;
@@ -6356,28 +6495,59 @@ int smokeTest(HWND w, const fs::path& fixture) {
     }
     // Actual canvas gesture at a later frame: attached artwork follows its moved parent,
     // creates a key, and undo restores the original pose.
-    model.atlases.push_back({"gfx/monsters/1_sheet.png",2,1});
-    model.sprites.push_back({"artwork",0,2,{0,0,1,1},0,0});
-    spriteKeys.push_back({{0,mag::Pose{}}});for(auto& frame:model.frames)frame.sprites.push_back({0,mag::Pose{}});
+    model.atlases.push_back({"gfx/monsters/1_sheet.png", 2, 1});
+    model.sprites.push_back({"artwork", 0, 2, {0, 0, 1, 1}, 0, 0});
+    spriteKeys.push_back({{0, mag::Pose{}}});
+    for (auto& frame : model.frames) {
+        frame.sprites.push_back({0, mag::Pose{}});
+    }
     reloadSheets();
-    enterPoseMode();inspectorPage=0;inspectorOffset=0;scenePage=2;rigZoom={};layout(1440,880);
-    frameIndex=30;boneIndex=0;renameBone=true;refreshTimeline();
-    auto base=model.frames[0].bones[0];auto childBefore=worldBones(model.frames[30])[2];
-    auto artBefore=compose(childBefore,transform(model.frames[30].sprites[0].pose));
-    auto box=transformBox(previewFrame(30),rigRect());if(!box)return 129;
-    POINT from{LONG(std::lround(box->center.X)),LONG(std::lround(box->center.Y))};
-    POINT to{from.x+24,from.y+12};
-    if(!beginDrag(from))return 130;
-    moveDrag(to);finishDrag(true);ReleaseCapture();
-    auto moved=model.frames[30].bones[0];auto childAfter=worldBones(model.frames[30])[2];
-    auto artAfter=compose(childAfter,transform(model.frames[30].sprites[0].pose));
-    if(std::abs(artAfter.x-artBefore.x)<1)return 135;
-    if(std::abs(moved.x-base.x)<1||std::abs(childAfter.x-childBefore.x)<1||!boneKeys[0].contains(30)||model.frames[0].bones[0].x!=base.x)return 131;
-    if(std::abs(model.frames[15].bones[0].x-(base.x+moved.x)/2)>0.01f)return 132;
+    enterPoseMode();
+    inspectorPage = 0;
+    inspectorOffset = 0;
+    scenePage = 2;
+    rigZoom = {};
+    layout(1440, 880);
+    frameIndex = 30;
+    boneIndex = 0;
+    renameBone = true;
+    refreshTimeline();
+    auto base = model.frames[0].bones[0];
+    auto childBefore = worldBones(model.frames[30])[2];
+    auto artBefore = compose(childBefore, transform(model.frames[30].sprites[0].pose));
+    auto box = transformBox(previewFrame(30), rigRect());
+    if (!box) {
+        return 129;
+    }
+    POINT from{LONG(std::lround(box->center.X)), LONG(std::lround(box->center.Y))};
+    POINT to{from.x + 24, from.y + 12};
+    if (!beginDrag(from)) {
+        return 130;
+    }
+    moveDrag(to);
+    finishDrag(true);
+    ReleaseCapture();
+    auto moved = model.frames[30].bones[0];
+    auto childAfter = worldBones(model.frames[30])[2];
+    auto artAfter = compose(childAfter, transform(model.frames[30].sprites[0].pose));
+    if (std::abs(artAfter.x - artBefore.x) < 1) {
+        return 135;
+    }
+    if (std::abs(moved.x - base.x) < 1 || std::abs(childAfter.x - childBefore.x) < 1 ||
+        !boneKeys[0].contains(30) || model.frames[0].bones[0].x != base.x) {
+        return 131;
+    }
+    if (std::abs(model.frames[15].bones[0].x - (base.x + moved.x) / 2) > 0.01f) {
+        return 132;
+    }
     restoreHistory(false);
-    if(std::abs(model.frames[30].bones[0].x-base.x)>0.001f||frameIndex!=30)return 133;
+    if (std::abs(model.frames[30].bones[0].x - base.x) > 0.001f || frameIndex != 30) {
+        return 133;
+    }
     extendTimeline();
-    if(model.frames.size()!=90||frameIndex!=89)return 134;
+    if (model.frames.size() != 90 || frameIndex != 89) {
+        return 134;
+    }
     return 0;
 }
 } // namespace
@@ -6466,8 +6636,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             GetClassNameW(GetFocus(), cls, 32);
             bool editing = lstrcmpiW(cls, L"Edit") == 0 || lstrcmpiW(cls, L"ComboBox") == 0 ||
                            lstrcmpiW(cls, L"ComboLBox") == 0;
-            if (msg.wParam == VK_ESCAPE && (meshDrag >= 0 || graphHandle || dragTarget ||
-                                            dragging || panning || dopeDrag || splitting||scrubbingTimeline)) {
+            if (msg.wParam == VK_ESCAPE &&
+                (meshDrag >= 0 || graphHandle || dragTarget || dragging || panning || dopeDrag ||
+                 splitting || scrubbingTimeline)) {
                 finishMeshEdit(false);
                 finishCurveDrag(false);
                 finishDrag(false);
@@ -6477,8 +6648,24 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
                 repaint();
                 continue;
             }
-            if(msg.wParam==VK_ESCAPE&&!editing){enterPoseMode();continue;}
-            if(msg.wParam==VK_RETURN&&editing){int id=GetDlgCtrlID(GetFocus());int command=id==FrameCount||id==FPS?Apply:id==CanvasW||id==CanvasH?ApplyStage:id==PosX||id==PosY||id==Angle||id==ScaleX||id==ScaleY||id==Opacity?SetKey:0;if(command){SendMessageW(w,WM_COMMAND,MAKEWPARAM(command,BN_CLICKED),0);SetFocus(w);continue;}}
+            if (msg.wParam == VK_ESCAPE && !editing) {
+                enterPoseMode();
+                continue;
+            }
+            if (msg.wParam == VK_RETURN && editing) {
+                int id = GetDlgCtrlID(GetFocus());
+                int command = id == FrameCount || id == FPS    ? Apply
+                              : id == CanvasW || id == CanvasH ? ApplyStage
+                              : id == PosX || id == PosY || id == Angle || id == ScaleX ||
+                                      id == ScaleY || id == Opacity
+                                  ? SetKey
+                                  : 0;
+                if (command) {
+                    SendMessageW(w, WM_COMMAND, MAKEWPARAM(command, BN_CLICKED), 0);
+                    SetFocus(w);
+                    continue;
+                }
+            }
             unsigned mods = ((GetKeyState(VK_CONTROL) & 0x8000) ? HOTKEYF_CONTROL : 0) |
                             ((GetKeyState(VK_SHIFT) & 0x8000) ? HOTKEYF_SHIFT : 0) |
                             ((GetKeyState(VK_MENU) & 0x8000) ? HOTKEYF_ALT : 0);

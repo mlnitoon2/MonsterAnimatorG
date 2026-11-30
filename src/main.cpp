@@ -1342,7 +1342,7 @@ void applySettings() {
     remember();
     if (count < model.frames.size()) {
         auto truncate = [&](mag::Target target) {
-            mag::trimTrack(model,target,track(target),count);
+            mag::trimTrack(model, target, track(target), count);
         };
         for (std::uint32_t i = 0; i < model.bones.size(); ++i) {
             truncate({true, i});
@@ -1353,7 +1353,7 @@ void applySettings() {
     }
     for (auto it = ikTracks.begin(); it != ikTracks.end();) {
         auto& keys = it->second;
-        mag::trimIKTrack(keys,count);
+        mag::trimIKTrack(keys, count);
         if (keys.empty()) {
             it = ikTracks.erase(it);
         } else {
@@ -2447,7 +2447,7 @@ void setPreviewPose(mag::Target target, const mag::Pose& p) {
     }
 }
 bool opaqueAt(const mag::Sprite& s, float u, float v) {
-    if (!std::isfinite(u)||!std::isfinite(v)||u < 0 || u >= 1 || v < 0 || v >= 1) {
+    if (!std::isfinite(u) || !std::isfinite(v) || u < 0 || u >= 1 || v < 0 || v >= 1) {
         return false;
     }
     if (s.atlas >= sheets.size() || !sheets[s.atlas].bitmap) {
@@ -3394,11 +3394,11 @@ void layout(int w, int h) {
         move(pair.second, right, y + 20, side - 12, lh);
         y += lh + 26;
     }
-    move(NameLabel,right,y,side-12,18);
-    move(NameField,right,y+18,side-12,22);
-    move(Rename,right,y+42,105,24);
-    move(Attach,right+112,y+42,side-124,24);
-    move(BindingLabel,right,y+68,side-12,std::max(0,std::min(30,bottom-y-68)));
+    move(NameLabel, right, y, side - 12, 18);
+    move(NameField, right, y + 18, side - 12, 22);
+    move(Rename, right, y + 42, 105, 24);
+    move(Attach, right + 112, y + 42, side - 124, 24);
+    move(BindingLabel, right, y + 68, side - 12, std::max(0, std::min(30, bottom - y - 68)));
     move(TimelineLabel, 12, bottom + 12, 100, 22);
     move(FrameLabel, w - 145, bottom + 12, 133, 22);
     move(CopyKey, 322, bottom + 7, 90, 26);

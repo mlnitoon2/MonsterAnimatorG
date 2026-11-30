@@ -273,23 +273,31 @@ void bakeTrack(Animation& a, Target target, const KeyTrack& keys) {
     }
 }
 
-void trimTrack(const Animation& a,Target target,KeyTrack& keys,std::size_t count) {
-    if(!count||count>a.frames.size()||keys.empty())throw std::invalid_argument("Invalid timeline trim.");
-    auto next=keys.lower_bound(count);
-    if(next==keys.end())return;
-    if(next==keys.begin()) {
-        auto sample=poseAt(a,target,0);
-        keys.clear();keys.curves.clear();keys[0]=sample;return;
+void trimTrack(const Animation& a, Target target, KeyTrack& keys, std::size_t count) {
+    if (!count || count > a.frames.size() || keys.empty()) {
+        throw std::invalid_argument("Invalid timeline trim.");
     }
-    const auto previous=std::prev(next);
+    auto next = keys.lower_bound(count);
+    if (next == keys.end()) {
+        return;
+    }
+    if (next == keys.begin()) {
+        auto sample = poseAt(a, target, 0);
+        keys.clear();
+        keys.curves.clear();
+        keys[0] = sample;
+        return;
+    }
+    const auto previous = std::prev(next);
     // Before the next visible key a hidden track is held; no corrective samples needed.
-    if(previous->second&&next->second&&previous->first+1<count) {
-        for(auto frame=previous->first+1;frame<count;++frame) {
-            keys[frame]=poseAt(a,target,frame);keys.curves[frame]={};
+    if (previous->second && next->second && previous->first + 1 < count) {
+        for (auto frame = previous->first + 1; frame < count; ++frame) {
+            keys[frame] = poseAt(a, target, frame);
+            keys.curves[frame] = {};
         }
     }
-    keys.erase(keys.lower_bound(count),keys.end());
-    keys.curves.erase(keys.curves.lower_bound(count),keys.curves.end());
+    keys.erase(keys.lower_bound(count), keys.end());
+    keys.curves.erase(keys.curves.lower_bound(count), keys.curves.end());
 }
 void changePivot(Animation& a, std::uint32_t sprite, float x, float y, KeyTrack& keys) {
     auto& s = a.sprites.at(sprite);

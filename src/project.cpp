@@ -533,21 +533,29 @@ Frame constrainedFrame(const Animation& a, std::size_t frame,
     }
     return f;
 }
-void trimIKTrack(KeyTrack& keys,std::size_t count) {
-    check(count>0,"Invalid timeline trim");
-    auto next=keys.lower_bound(count);
-    if(next==keys.end())return;
-    if(next!=keys.begin()) {
-        auto previous=std::prev(next);
-        if(previous->second&&next->second)for(auto frame=previous->first+1;frame<count;++frame) {
-            auto value=*previous->second;
-            auto t=easeValue(keys.curve(previous->first),float(frame-previous->first)/float(next->first-previous->first));
-            value.x=std::lerp(value.x,next->second->x,t);value.y=std::lerp(value.y,next->second->y,t);
-            keys[frame]=value;keys.curves[frame]={};
+void trimIKTrack(KeyTrack& keys, std::size_t count) {
+    check(count > 0, "Invalid timeline trim");
+    auto next = keys.lower_bound(count);
+    if (next == keys.end()) {
+        return;
+    }
+    if (next != keys.begin()) {
+        auto previous = std::prev(next);
+        if (previous->second && next->second) {
+            for (auto frame = previous->first + 1; frame < count; ++frame) {
+                auto value = *previous->second;
+                auto t = easeValue(keys.curve(previous->first),
+                                   float(frame - previous->first) /
+                                       float(next->first - previous->first));
+                value.x = std::lerp(value.x, next->second->x, t);
+                value.y = std::lerp(value.y, next->second->y, t);
+                keys[frame] = value;
+                keys.curves[frame] = {};
+            }
         }
     }
-    keys.erase(keys.lower_bound(count),keys.end());
-    keys.curves.erase(keys.curves.lower_bound(count),keys.curves.end());
+    keys.erase(keys.lower_bound(count), keys.end());
+    keys.curves.erase(keys.curves.lower_bound(count), keys.curves.end());
 }
 void bakeIK(Animation& a, const std::map<std::uint32_t, KeyTrack>& ik) {
     if (ik.empty()) {

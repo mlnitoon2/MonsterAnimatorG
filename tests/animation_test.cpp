@@ -362,21 +362,33 @@ int main(int argc, char** argv) {
         bounded.curve(0).ease != mag::Ease::Back) {
         return 55;
     }
-    auto trimmed=rig;auto trimKeys=boneKeys;trimKeys.curves[0]={mag::Ease::Elastic,mag::Direction::Out};
-    mag::bakeTrack(trimmed,{true,0},trimKeys);
-    auto beforeTrim=trimmed.frames;
-    mag::trimTrack(trimmed,{true,0},trimKeys,6);
-    trimmed.frames.resize(6);mag::bakeTrack(trimmed,{true,0},trimKeys);
-    for(std::size_t i=0;i<trimmed.frames.size();++i)
-        if(std::abs(trimmed.frames[i].bones[0].x-beforeTrim[i].bones[0].x)>1e-5f||
-           std::abs(trimmed.frames[i].bones[0].rotation-beforeTrim[i].bones[0].rotation)>1e-5f)return 69;
-    if(trimKeys.curve(0).ease!=mag::Ease::Elastic)return 70;
-    auto trimTargets=targets;trimTargets.curves[0]={mag::Ease::Quad,mag::Direction::In};
-    auto originalTarget=mag::constrainedFrame(arm,5,{{2,trimTargets}});
-    mag::trimIKTrack(trimTargets,6);
-    auto trimmedTarget=mag::constrainedFrame(arm,5,{{2,trimTargets}});
-    if(std::abs(originalTarget.bones[0].rotation-trimmedTarget.bones[0].rotation)>1e-5f||
-       std::abs(originalTarget.bones[1].rotation-trimmedTarget.bones[1].rotation)>1e-5f)return 78;
+    auto trimmed = rig;
+    auto trimKeys = boneKeys;
+    trimKeys.curves[0] = {mag::Ease::Elastic, mag::Direction::Out};
+    mag::bakeTrack(trimmed, {true, 0}, trimKeys);
+    auto beforeTrim = trimmed.frames;
+    mag::trimTrack(trimmed, {true, 0}, trimKeys, 6);
+    trimmed.frames.resize(6);
+    mag::bakeTrack(trimmed, {true, 0}, trimKeys);
+    for (std::size_t i = 0; i < trimmed.frames.size(); ++i) {
+        if (std::abs(trimmed.frames[i].bones[0].x - beforeTrim[i].bones[0].x) > 1e-5f ||
+            std::abs(trimmed.frames[i].bones[0].rotation - beforeTrim[i].bones[0].rotation) >
+                1e-5f) {
+            return 69;
+        }
+    }
+    if (trimKeys.curve(0).ease != mag::Ease::Elastic) {
+        return 70;
+    }
+    auto trimTargets = targets;
+    trimTargets.curves[0] = {mag::Ease::Quad, mag::Direction::In};
+    auto originalTarget = mag::constrainedFrame(arm, 5, {{2, trimTargets}});
+    mag::trimIKTrack(trimTargets, 6);
+    auto trimmedTarget = mag::constrainedFrame(arm, 5, {{2, trimTargets}});
+    if (std::abs(originalTarget.bones[0].rotation - trimmedTarget.bones[0].rotation) > 1e-5f ||
+        std::abs(originalTarget.bones[1].rotation - trimmedTarget.bones[1].rotation) > 1e-5f) {
+        return 78;
+    }
     auto mesh = mag::bindMesh(a, 0, 0, 0, 1, true, 8);
     auto vertices = mag::meshVertices(a, a.frames[0], a.frames[0].sprites[0], mesh);
     if (vertices.size() != 18 || !mag::validMesh(a, mesh)) {

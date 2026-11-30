@@ -1264,7 +1264,7 @@ void reset() {
     meshDrag = meshVertex = -1;
     SendDlgItemMessageW(mainWindow, MeshEdit, CB_SETCURSEL, 0, 0);
     dopeScroll = 0;
-    dopeFirstRow = dopeLastRow = -1;
+    timelineContext=false;dopeFirstRow = dopeLastRow = -1;
     dopeClipboard.clear();
     ikMode = false;
     project = {{{"idle", {}}}, 0};
@@ -1634,6 +1634,7 @@ void activateClip(std::uint32_t index, bool keepWorkspace = false) {
          savedSpan = dopeSpan;
     auto savedBoneMode = boneMode, savedPlaceMode = placeMode, savedIK = ikMode,
          savedRename = renameBone;
+    const bool savedTimelineContext=timelineContext;
     auto selectedBone = boneIndex >= 0 && boneIndex < static_cast<int>(model.bones.size())
                             ? model.bones[boneIndex].name
                             : std::string{};
@@ -1692,6 +1693,7 @@ void activateClip(std::uint32_t index, bool keepWorkspace = false) {
     atlasZoom = {};
     rigZoom = {};
     if (keepWorkspace) {
+        timelineContext=savedTimelineContext;
         atlasZoom = savedAtlasZoom;
         rigZoom = savedRigZoom;
         frameIndex = std::clamp(savedFrame, 0, static_cast<int>(model.frames.size()) - 1);
@@ -6796,7 +6798,19 @@ int smokeTest(HWND w, const fs::path& fixture) {
     spriteIndex=0;renameBone=false;frameIndex=30;refreshTimeline();
     auto attachedBox=transformBox(previewFrame(30),rigRect());
     if(!attachedBox||!attachedBox->offsetLocked)return 142;
-    clearObjectSelection();if(selectedTarget()||spriteIndex!=-1||boneIndex!=-1||transformBox(previewFrame(30),rigRect()))return 143;
+    // Click opaque attached artwork away from its joint; retain the sprite as
+    // the selection even though subsequent drags rotate the bone.
+    spriteKeys[0][0]=mag::Pose{40,-30,0,80,80,1};
+    mag::bakeTrack(model,{false,0},spriteKeys[0]);
+    attachedBox=transformBox(previewFrame(30),rigRect());
+    if(!attachedBox)return 146;
+    POINT artPoint{LONG(std::lround(attachedBox->center.X)),LONG(std::lround(attachedBox->center.Y))};
+    clearObjectSelection();
+    if(!beginDrag(artPoint)||!dragTarget||!dragTarget->bone||dragTarget->index!=2||!selectedTarget()||selectedTarget()->bone||selectedTarget()->index!=0)return 147;
+    finishDrag(false);ReleaseCapture();
+    POINT empty{rigView.left+4,rigView.top+4};
+    SendMessageW(w,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(empty.x,empty.y));
+    if(selectedTarget()||spriteIndex!=-1||boneIndex!=-1||transformBox(previewFrame(30),rigRect()))return 143;
     // Range deletion affects keys, never the rig definitions.
     boneIndex=0;renameBone=true;
     frameIndex=20;auto key=model.frames[20].bones[0];key.rotation=0.5f;writeKey({true,0},key);
@@ -6807,7 +6821,7 @@ int smokeTest(HWND w, const fs::path& fixture) {
     deleteTimelineKeys();
     if(model.bones.size()!=boneCount||model.sprites.size()!=spriteCount||boneKeys[0].contains(20)||boneKeys[0].contains(30)||boneKeys[1].contains(30)||!boneKeys[0].contains(0))return 144;
     restoreHistory(false);
-    if(!boneKeys[0].contains(20)||!boneKeys[0].contains(30)||!boneKeys[1].contains(30))return 145;
+    if(!boneKeys[0].contains(20)||!boneKeys[0].contains(30)||!boneKeys[1].contains(30)||!timelineContext)return 145;
     extendTimeline();
     if (model.frames.size() != 90 || frameIndex != 89) {
         return 134;
@@ -6947,7 +6961,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
                 }
                 if(command==DeleteObjectTool&&timelineContext){
                     // Never fall back to deleting a rig object when the timeline has focus.
-                    pausePlayback();deleteTimelineKeys();continue;
+                    if(!(msg.lParam&(1LL<<30)))SendMessageW(w,WM_COMMAND,MAKEWPARAM(DeleteKey,BN_CLICKED),0);
+                    continue;
                 }
                 if (command) {
                     if (command == DeleteObjectTool && (msg.lParam & (1LL << 30))) {

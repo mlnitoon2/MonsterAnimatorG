@@ -60,6 +60,14 @@ func _run() -> void:
 	if multi.current_clip != "idle" or multi.fps != 24 or multi.loop or multi.current_frame != 0:
 		quit(12)
 		return
+	multi.set_speed(2.0)
+	multi.restart()
+	multi._process(1.0 / 48.0)
+	multi.pause()
+	if multi.current_frame != 1 or multi.playback_speed != 2.0:
+		quit(17)
+		return
+	multi.set_speed(1.0)
 	if not multi.blend_to("singing", 0.1):
 		quit(13)
 		return

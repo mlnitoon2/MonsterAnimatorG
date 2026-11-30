@@ -86,6 +86,7 @@ var atlases: Array[Texture2D] = []
 var atlas_paths: Array[String] = []
 var current_frame := 0
 var playing := false
+var playback_speed := 1.0
 var _clock := 0.0
 var _target: Control
 var _requested_size := Vector2.ZERO
@@ -425,6 +426,11 @@ func set_target_size(target_size: Vector2) -> void:
 	_requested_size = target_size
 	_fit()
 
+## Adjust animation playback independently of the BIN's authored FPS.
+func set_speed(multiplier: float) -> void:
+	if is_finite(multiplier) and multiplier > 0.0:
+		playback_speed = clampf(multiplier, 0.05, 8.0)
+
 func restart() -> void:
 	seek(0)
 	resume()
@@ -458,7 +464,7 @@ func _process(delta: float) -> void:
 		if _fade_elapsed >= _fade_duration:
 			_fade_source.clear()
 		queue_redraw()
-	_clock += delta
+	_clock += delta * playback_speed
 	var duration := float(frames.size()) / fps
 	if loop:
 		_clock = fposmod(_clock, duration)

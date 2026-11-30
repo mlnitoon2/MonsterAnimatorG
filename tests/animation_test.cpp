@@ -335,6 +335,15 @@ int main(int argc, char** argv) {
         spriteClip.animation.frames[0].sprites[0].sprite != 0) {
         return 49;
     }
+    auto cropped=rig; auto oldPivot=cropped.sprites[0].pivotX;
+    mag::replaceCrop(cropped,0,{1,0,9,10});
+    if(cropped.sprites[0].crop.x!=1||cropped.sprites[0].pivotX!=oldPivot-1)return 52;
+    try{mag::replaceCrop(cropped,0,{9,0,2,10});return 53;}catch(const std::invalid_argument&){}
+    auto limited=boneKeys;limited.curves[0]={mag::Ease::Back,mag::Direction::Out};
+    auto bounded=mag::limitRotation(rig,0,limited,0,1);
+    auto limitRig=rig;mag::bakeTrack(limitRig,{true,0},bounded);
+    for(const auto& frame:limitRig.frames)if(frame.bones[0].rotation<0||frame.bones[0].rotation>1.00001f)return 54;
+    if(bounded.at(0)->rotation!=0||bounded.at(10)->rotation!=1||bounded.curve(0).ease!=mag::Ease::Back)return 55;
     if (argc > 1) {
         auto fixture = std::filesystem::path(argv[1]);
         mag::Project runtime{{{"idle", a, 120, {}}, {"singing", a, 96, {}}}, 0};

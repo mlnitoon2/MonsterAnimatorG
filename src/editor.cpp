@@ -399,4 +399,40 @@ std::uint32_t moveSpriteLayer(Animation& a, std::vector<KeyTrack>& tracks, std::
     return next;
 }
 
+void replaceCrop(Animation& a,std::uint32_t sprite,Crop crop) {
+    auto& s=a.sprites.at(sprite);const auto& atlas=a.atlases.at(s.atlas);
+    if(!crop.width||!crop.height||crop.x>=atlas.width||crop.y>=atlas.height||
+       crop.width>atlas.width-crop.x||crop.height>atlas.height-crop.y)
+        throw std::invalid_argument("Crop must fit inside the selected sprite sheet.");
+    s.pivotX+=float(s.crop.x)-float(crop.x);s.pivotY+=float(s.crop.y)-float(crop.y);
+    s.crop=crop;
+}
+KeyTrack limitRotation(const Animation& a,std::uint32_t bone,const KeyTrack& keys,float minimum,float maximum) {
+    if(bone>=a.bones.size()||!std::isfinite(minimum)||!std::isfinite(maximum)||minimum>maximum||keys.empty())
+        throw std::invalid_argument("Invalid bone rotation limits.");
+    auto limited=keys;
+    for(auto& [frame,p]:limited) {
+        if(!p||frame>=a.frames.size())throw std::invalid_argument("Invalid bone key.");
+        p->rotation=std::clamp(p->rotation,minimum,maximum);
+    }
+    // If a curve overshoots, preserve the sampled motion of all channels by
+    // adding frame keys across that particular segment, including its curve metadata.
+    auto sample=limited;
+    for(auto it=limited.begin();it!=limited.end();++it) {
+        auto next=std::next(it);if(next==limited.end())break;
+        bool overshoot=false;
+        for(auto frame=it->first+1;frame<next->first;++frame) {
+            float t=easeValue(limited.curve(it->first),float(frame-it->first)/float(next->first-it->first));
+            auto p=interpolate(*it->second,*next->second,t);
+            if(p.rotation<minimum||p.rotation>maximum){overshoot=true;break;}
+        }
+        if(!overshoot)continue;
+        for(auto frame=it->first+1;frame<next->first;++frame) {
+            float t=easeValue(limited.curve(it->first),float(frame-it->first)/float(next->first-it->first));
+            auto p=interpolate(*it->second,*next->second,t);p.rotation=std::clamp(p.rotation,minimum,maximum);
+            sample[frame]=p;sample.curves[frame]={};
+        }
+    }
+    return sample;
+}
 } // namespace mag

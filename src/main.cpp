@@ -7,6 +7,8 @@ using std::max;
 using std::min;
 #include <gdiplus.h>
 #include <windowsx.h>
+#include <uxtheme.h>
+#include <dwmapi.h>
 
 #include "mag/animation.hpp"
 #include "mag/editor.hpp"
@@ -146,7 +148,7 @@ enum Id {
     ParentField,
     PreviewMode,
     TimelineFit,
-    Recover
+    Recover, Recrop, TrimExisting, RotationMin, RotationMax, LimitLabel, LimitApply, SpeedSelect, SpeedLabel, DockSelect, DarkTheme
 };
 struct Sheet {
     std::unique_ptr<Bitmap> bitmap;
@@ -208,7 +210,10 @@ fs::path assetRoot;
 int atlasIndex = -1, spriteIndex = -1, boneIndex = -1, frameIndex = 0;
 bool boneMode = false, placeMode = false, dragging = false, dirty = false;
 POINT dragStart{}, dragEnd{};
-RECT atlasView{}, rigView{}, graphView{};
+RECT atlasView{}, rigView{}, graphView{}, dopeView{}, splitter{};
+float splitRatio=0.5f, previewSpeed=1;
+int dockMode=0; bool splitting=false, recropMode=false, darkTheme=true;
+HBRUSH darkBackground=nullptr,darkInput=nullptr;
 HWND mainWindow = nullptr;
 bool renameBone = false, playing = false;
 std::vector<mag::KeyTrack> boneKeys, spriteKeys;
@@ -285,14 +290,51 @@ void set(int id, const std::wstring& text) {
 void status(const std::wstring& text) {
     set(Status, text);
 }
+COLORREF uiBackground() {return darkTheme?RGB(29,33,41):GetSysColor(COLOR_BTNFACE);}
+COLORREF uiText(bool enabled=true) {return darkTheme?(enabled?RGB(224,230,238):RGB(130,139,151)):GetSysColor(enabled?COLOR_BTNTEXT:COLOR_GRAYTEXT);}
+void paintControl(HDC dc,RECT r,const std::wstring& text,UINT state,bool checkbox=false,bool checked=false) {
+    const bool disabled=(state&ODS_DISABLED)!=0,selected=(state&ODS_SELECTED)!=0;
+    COLORREF bg=darkTheme?(checkbox?uiBackground():selected?RGB(50,94,113):RGB(49,57,69)):GetSysColor(selected?COLOR_HIGHLIGHT:COLOR_BTNFACE);
+    HBRUSH brush=CreateSolidBrush(bg);FillRect(dc,&r,brush);DeleteObject(brush);
+    if(!checkbox) {brush=CreateSolidBrush(darkTheme?RGB(76,89,105):GetSysColor(COLOR_BTNSHADOW));FrameRect(dc,&r,brush);DeleteObject(brush);}
+    SetBkMode(dc,TRANSPARENT);SetTextColor(dc,uiText(!disabled));
+    if(checkbox) {
+        RECT box{r.left+3,r.top+(r.bottom-r.top-14)/2,r.left+17,r.top+(r.bottom-r.top-14)/2+14};
+        brush=CreateSolidBrush(checked?RGB(67,174,192):RGB(73,83,97));FillRect(dc,&box,brush);DeleteObject(brush);
+        if(checked){SetTextColor(dc,RGB(16,31,37));DrawTextW(dc,L"\u2713",1,&box,DT_CENTER|DT_VCENTER|DT_SINGLELINE);}
+        r.left+=22;SetTextColor(dc,uiText(!disabled));
+    }
+    DrawTextW(dc,text.c_str(),-1,&r,(checkbox?DT_LEFT:DT_CENTER)|DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS);
+    if(state&ODS_FOCUS){InflateRect(&r,-3,-3);DrawFocusRect(dc,&r);}
+}
+LRESULT CALLBACK checkProc(HWND w,UINT msg,WPARAM wp,LPARAM lp,UINT_PTR,DWORD_PTR) {
+    if(msg==WM_PAINT && darkTheme) {
+        PAINTSTRUCT ps{};auto dc=BeginPaint(w,&ps);RECT r{};GetClientRect(w,&r);
+        wchar_t title[256]{};GetWindowTextW(w,title,256);
+        SelectObject(dc,reinterpret_cast<HFONT>(SendMessageW(w,WM_GETFONT,0,0)));
+        paintControl(dc,r,title,(IsWindowEnabled(w)?0:ODS_DISABLED)|(GetFocus()==w?ODS_FOCUS:0),true,SendMessageW(w,BM_GETCHECK,0,0)==BST_CHECKED);
+        EndPaint(w,&ps);return 0;
+    }
+    auto result=DefSubclassProc(w,msg,wp,lp);
+    if(msg==BM_SETCHECK||msg==WM_SETFOCUS||msg==WM_KILLFOCUS||msg==WM_LBUTTONUP||msg==WM_KEYUP||msg==WM_ENABLE)InvalidateRect(w,nullptr,TRUE);
+    return result;
+}
+void applyTheme() {
+    BOOL dark=darkTheme?TRUE:FALSE;
+    DwmSetWindowAttribute(mainWindow,20,&dark,sizeof(dark));
+    RedrawWindow(mainWindow,nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_ALLCHILDREN);
+}
 void repaint() {
     InvalidateRect(mainWindow, nullptr, FALSE);
 }
 HWND add(int id, const wchar_t* cls, const wchar_t* title, DWORD style = 0, DWORD ex = 0) {
+    if(lstrcmpiW(cls,L"COMBOBOX")==0)style|=CBS_OWNERDRAWFIXED|CBS_HASSTRINGS;
     HWND c = CreateWindowExW(ex, cls, title, WS_CHILD | WS_VISIBLE | style, 0, 0, 1, 1, mainWindow,
                              reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),
                              GetModuleHandleW(nullptr), nullptr);
     SendMessageW(c, WM_SETFONT, reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)), TRUE);
+    if(lstrcmpiW(cls,L"BUTTON")==0 && (style&BS_TYPEMASK)==BS_AUTOCHECKBOX)SetWindowSubclass(c,checkProc,1,0);
+    if(lstrcmpiW(cls,L"COMBOBOX")==0)SendMessageW(c,CB_SETITEMHEIGHT,0,22);
     return c;
 }
 void move(int id, int x, int y, int w, int h) {
@@ -302,7 +344,7 @@ void label(int id, const wchar_t* text) {
     add(id, L"STATIC", text);
 }
 void button(int id, const wchar_t* text) {
-    add(id, L"BUTTON", text, WS_TABSTOP | BS_PUSHBUTTON);
+    add(id, L"BUTTON", text, WS_TABSTOP | BS_OWNERDRAW);
 }
 void edit(int id, const wchar_t* text, bool numeric = false) {
     add(id, L"EDIT", text, WS_TABSTOP | ES_AUTOHSCROLL | (numeric ? ES_NUMBER : 0),
@@ -439,6 +481,7 @@ void playAudio() {
     if (!audioOpen) {
         return;
     }
+    if(previewSpeed!=1.0f){mciSendStringW(L"stop mag_audio",nullptr,0,nullptr);return;}
     const auto ms = static_cast<unsigned long long>(1000.0 * frameIndex / model.fps);
     if (ms >= wave.duration * 1000) {
         mciSendStringW(L"stop mag_audio", nullptr, 0, nullptr);
@@ -496,6 +539,8 @@ void refreshInspector() {
     }
     set(PivotX, sprite ? decimal(model.sprites[target->index].pivotX) : L"0");
     set(PivotY, sprite ? decimal(model.sprites[target->index].pivotY) : L"0");
+    for(int id:{Recrop,TrimExisting})EnableWindow(GetDlgItem(mainWindow,id),sprite&&!playing);
+    EnableWindow(GetDlgItem(mainWindow,LimitApply),target&&target->bone&&!playing);
     refreshHistory();
     EnableWindow(GetDlgItem(mainWindow, CopyRange), target.has_value() && !playing);
     std::wstring binding = L"Select a sprite and bone, then Bind / unbind.";
@@ -593,6 +638,7 @@ void startPlayback() {
     refreshInspector();
     playAudio();
     set(Play, L"Pause");
+    if(audioOpen&&previewSpeed!=1.0f)status(L"Audio muted at non-1x preview speed to avoid desynchronization.");
     showFrame();
 }
 void tickPlayback() {
@@ -601,7 +647,7 @@ void tickPlayback() {
     }
     const auto elapsed =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - playbackStart).count();
-    auto next = static_cast<std::uint64_t>(playbackFrame + elapsed * model.fps);
+    auto next = static_cast<std::uint64_t>(playbackFrame + elapsed * model.fps * previewSpeed);
     if (model.loop) {
         next %= model.frames.size();
     } else if (next >= model.frames.size()) {
@@ -658,6 +704,7 @@ void refreshClips() {
 void reset() {
     lastRecovery.clear();
     dopeStart = dopeSpan = 0;
+    recropMode=false;
     pausePlayback();
     clearHistory();
     closeAudio();
@@ -868,6 +915,7 @@ void activateClip(std::uint32_t index) {
     atlasIndex = model.atlases.empty() ? -1 : 0;
     spriteIndex = boneIndex = -1;
     frameIndex = 0;
+    recropMode=false;
     atlasZoom = {};
     rigZoom = {};
     refreshClips();
@@ -1038,6 +1086,8 @@ void applySettings() {
     }
     auto last = model.frames.back();
     model.frames.resize(count, last);
+    dopeSpan=std::min(dopeSpan,static_cast<int>(count));dopeStart=std::clamp(dopeStart,0,std::max(0,static_cast<int>(count)-(dopeSpan?dopeSpan:static_cast<int>(count))));
+    dopeFirstRow=dopeLastRow=-1;
     model.fps = fps;
     model.width = w;
     model.height = h;
@@ -1095,6 +1145,15 @@ bool canCrop() {
     return atlasIndex >= 0 && static_cast<std::size_t>(atlasIndex) < sheets.size() &&
            sheets[atlasIndex].bitmap != nullptr;
 }
+void trimExisting() {
+    if(spriteIndex<0)throw std::runtime_error("Select a sprite.");
+    const auto& s=model.sprites[spriteIndex];const auto& atlas=model.atlases[s.atlas];
+    if(s.atlas>=sheets.size()||!sheets[s.atlas].bitmap)throw std::runtime_error("Load the sprite sheet first.");
+    auto c=mag::trimCrop(s.crop,sheets[s.atlas].pixels,atlas.width,atlas.height);
+    if(c.width==s.crop.width&&c.height==s.crop.height){status(L"Crop already tight, or entirely transparent.");return;}
+    remember();mag::replaceCrop(model,static_cast<std::uint32_t>(spriteIndex),c);
+    dirty=true;refreshTimeline();status(L"Transparent margins trimmed; pivot and keys preserved.");
+}
 void createSprite() {
     if (std::abs(dragStart.x - dragEnd.x) < 2 || std::abs(dragStart.y - dragEnd.y) < 2) {
         return;
@@ -1107,10 +1166,10 @@ void createSprite() {
     if (right <= x || bottom <= y) {
         return;
     }
-    if (model.sprites.size() >= 10000 ||
+    if (!recropMode && (model.sprites.size() >= 10000 ||
         std::uint64_t(model.frames.size()) *
                 (4 + 24 * model.bones.size() + 28 * (model.sprites.size() + 1)) >
-            mag::maxPayload / 2) {
+            mag::maxPayload / 2)) {
         throw std::runtime_error("Sprite limit reached.");
     }
     mag::Crop crop{x, y, right - x, bottom - y};
@@ -1125,8 +1184,13 @@ void createSprite() {
             crop = better;
         }
     }
+    if(recropMode) {
+        if(spriteIndex<0||model.sprites[spriteIndex].atlas!=static_cast<std::uint32_t>(atlasIndex))throw std::runtime_error("Select a sprite on this atlas to re-crop.");
+        remember();mag::replaceCrop(model,static_cast<std::uint32_t>(spriteIndex),crop);
+        recropMode=false;dirty=true;refreshTimeline();status(L"Crop replaced; texture-space pivot and animation retained.");return;
+    }
     mag::Sprite s;
-    s.name = "sprite_" + std::to_string(model.sprites.size() + 1);
+    for(std::size_t n=model.sprites.size()+1;;++n){s.name="sprite_"+std::to_string(n);if(std::none_of(model.sprites.begin(),model.sprites.end(),[&](const auto& item){return item.name==s.name;}))break;}
     s.atlas = static_cast<std::uint32_t>(atlasIndex);
     s.crop = crop;
     s.pivotX = crop.width / 2.0f;
@@ -1181,7 +1245,9 @@ void createBone(POINT point) {
     pose.x = p.X;
     pose.y = p.Y;
     remember();
-    model.bones.push_back({"bone_" + std::to_string(model.bones.size() + 1), parent});
+    std::string name;
+    for(std::size_t n=model.bones.size()+1;;++n){name="bone_"+std::to_string(n);if(std::none_of(model.bones.begin(),model.bones.end(),[&](const auto& item){return item.name==name;}))break;}
+    model.bones.push_back({name,parent});
     for (auto& frame : model.frames) {
         frame.bones.push_back(pose);
     }
@@ -1221,6 +1287,15 @@ float fieldFloat(int id, float lower, float upper) {
         throw std::invalid_argument("Transform value outside the supported range.");
     }
     return value;
+}
+void applyRotationLimits() {
+    auto target=selectedTarget();
+    if(!target||!target->bone)throw std::runtime_error("Select a bone to limit.");
+    float minimum=fieldFloat(RotationMin,-360000,360000)*pi/180,maximum=fieldFloat(RotationMax,-360000,360000)*pi/180;
+    auto bounded=mag::limitRotation(model,target->index,track(*target),minimum,maximum);
+    if(MessageBoxW(mainWindow,L"Clamp this bone's authored rotation keys and add corrective samples where easing exceeds the range? This is an undoable bake, not a live IK constraint.",L"Bake rotation limits",MB_YESNO|MB_ICONQUESTION)!=IDYES)return;
+    remember();track(*target)=std::move(bounded);mag::bakeTrack(model,*target,track(*target));dirty=true;refreshTimeline();
+    status(L"Rotation limits baked into the selected bone track.");
 }
 mag::Curve readCurve() {
     mag::Curve c;
@@ -1933,10 +2008,10 @@ mag::Target rowTarget(int row) {
     return {false, static_cast<std::uint32_t>(row - model.bones.size())};
 }
 int dopeVisible() {
-    return std::max(1L, (atlasView.bottom - atlasView.top - 26) / 21);
+    return std::max(1L, (dopeView.bottom - dopeView.top - 26) / 21);
 }
 int dopeRow(POINT p) {
-    return std::clamp(dopeScroll + static_cast<int>((p.y - atlasView.top - 26) / 21), 0,
+    return std::clamp(dopeScroll + static_cast<int>((p.y - dopeView.top - 26) / 21), 0,
                       std::max(0, dopeRows() - 1));
 }
 int visibleSpan() {
@@ -1945,13 +2020,13 @@ int visibleSpan() {
 }
 int dopeFrame(POINT p) {
     return std::clamp(dopeStart + static_cast<int>(std::lround(
-                                      double(p.x - atlasView.left - 122) /
-                                      std::max(1L, atlasView.right - atlasView.left - 132) *
+                                      double(p.x - dopeView.left - 122) /
+                                      std::max(1L, dopeView.right - dopeView.left - 132) *
                                       (visibleSpan() - 1))),
                       0, static_cast<int>(model.frames.size() - 1));
 }
 void beginDope(POINT p) {
-    if (!dopeRows() || p.y < atlasView.top + 26) {
+    if (!dopeRows() || p.y < dopeView.top + 26) {
         return;
     }
     int row = dopeRow(p), frame = dopeFrame(p);
@@ -2071,8 +2146,8 @@ void pasteDope() {
 }
 void drawDope(Graphics& g) {
     auto saved = g.Save();
-    RectF r(float(atlasView.left), float(atlasView.top), float(atlasView.right - atlasView.left),
-            float(atlasView.bottom - atlasView.top));
+    RectF r(float(dopeView.left), float(dopeView.top), float(dopeView.right - dopeView.left),
+            float(dopeView.bottom - dopeView.top));
     g.SetClip(r);
     SolidBrush bg(Color(255, 28, 33, 42)), alt(Color(255, 39, 46, 57)),
         text(Color(255, 214, 221, 231)), bone(Color(255, 91, 210, 228)),
@@ -2081,13 +2156,16 @@ void drawDope(Graphics& g) {
     g.FillRectangle(&bg, r);
     FontFamily ff(L"Segoe UI");
     Font font(&ff, 11, FontStyleRegular, UnitPixel);
-    g.DrawString(L"DOPE SHEET  /  Shift-drag selection to move", -1, &font,
+    g.DrawString(L"DOPE SHEET  /  Shift-drag keys | Ctrl-wheel zoom", -1, &font,
                  PointF(r.X + 6, r.Y + 5), &text);
     float left = r.X + 122, width = std::max(1.0f, r.Width - 132),
           denom = std::max(1.0f, float(visibleSpan() - 1));
     auto x = [&](int frame) { return left + (frame - dopeStart) / denom * width; };
     for (int i = 0; i <= 10; ++i) {
-        g.DrawLine(&grid, left + width * i / 10, r.Y + 26, left + width * i / 10, r.GetBottom());
+        float tick=left+width*i/10;
+        g.DrawLine(&grid,tick,r.Y+26,tick,r.GetBottom());
+        auto number=std::to_wstring(dopeStart+1+static_cast<int>((visibleSpan()-1)*i/10));
+        g.DrawString(number.c_str(),-1,&font,PointF(tick-9,r.Y+15),&text);
     }
     for (int row = dopeScroll; row < dopeRows() && row < dopeScroll + dopeVisible(); ++row) {
         float y = r.Y + 26 + (row - dopeScroll) * 21;
@@ -2225,9 +2303,8 @@ void draw(HDC dc) {
         g.FillRectangle(&dark, box);
         g.DrawRectangle(&border, box);
     }
-    if (dopeMode) {
-        drawDope(g);
-    } else if (canCrop()) {
+    if (dopeMode) drawDope(g);
+    if ((!dopeMode||dockMode==2) && canCrop()) {
         auto atlasState = g.Save();
         g.SetClip(RectF(float(atlasView.left), float(atlasView.top),
                         float(atlasView.right - atlasView.left),
@@ -2386,9 +2463,12 @@ void draw(HDC dc) {
     g.Restore(rigState);
     drawGraph(g);
     drawWave(g);
+    SolidBrush bar(Color(255,83,96,112));g.FillRectangle(&bar,RectF(float(splitter.left),float(splitter.top),float(splitter.right-splitter.left),float(splitter.bottom-splitter.top)));
 }
 void layout(int w, int h) {
-    int top = 184, bottom = h - 399, side = 252, mid = (w - side - 36) / 2;
+    int top = 216, bottom = h - 399, side = 252, available=w-side-36;
+    int mid=static_cast<int>(available*splitRatio), other=available-mid;
+    int viewBottom=dopeMode&&dockMode==2?bottom-std::clamp((bottom-top)/3,80,180)-8:bottom;
     int right = w - side;
     for (int i = 0; i < 4; ++i) {
         move(NewFile + i, 12 + i * 125, 10, 116, 30);
@@ -2428,11 +2508,14 @@ void layout(int w, int h) {
     move(RootLabel, 12, 53, 80, 24);
     move(RootPath, 90, 50, w - 220, 25);
     move(BrowseRoot, w - 120, 50, 108, 25);
-    move(AtlasTitle, 12, top - 18, mid, 20);
-    move(RigTitle, mid + 24, top - 18, mid, 20);
-    atlasView = {12, top, 12 + mid, bottom};
-    rigView = {24 + mid, top, 24 + 2 * mid, bottom};
-    int y = top - 18, avail = bottom - top - 195, lh = std::max(45, avail / 3);
+    RECT left{12,top,12+mid,viewBottom},rightPane{24+mid,top,24+mid+other,viewBottom};
+    splitter={left.right+2,top,rightPane.left-2,viewBottom};
+    atlasView=dockMode==1?rightPane:left;rigView=dockMode==1?left:rightPane;
+    dopeView=dopeMode&&dockMode==2?RECT{12,viewBottom+8,w-side-12,bottom}:atlasView;
+    move(AtlasTitle,atlasView.left,top-18,atlasView.right-atlasView.left,20);
+    move(RigTitle,rigView.left,top-18,rigView.right-rigView.left,20);
+    set(AtlasTitle,dopeMode&&dockMode!=2?L"DOPE SHEET":L"SPRITE SHEET / DRAG TO CROP");
+    int y = top - 18, avail = bottom - top - 195, lh = std::max(24, avail / 3);
     for (auto pair : {std::pair{AtlasLabel, AtlasList}, std::pair{SpriteLabel, SpriteList},
                       std::pair{BoneLabel, BoneList}}) {
         move(pair.first, right, y, side - 12, 20);
@@ -2509,7 +2592,10 @@ void layout(int w, int h) {
     move(ReparentTool, 912, 139, 88, 23);
     move(PreviewMode, 1005, 139, 120, 120);
     move(TimelineFit, 1097, 10, 78, 30);
-    move(Recover, 1180, 10, 78, 30);
+    move(Recover, 1178,10,74,30);
+    move(Recrop,12,169,92,24);move(TrimExisting,110,169,85,24);
+    move(LimitLabel,208,171,123,22);move(RotationMin,334,169,60,24);move(RotationMax,400,169,60,24);move(LimitApply,466,169,106,24);
+    move(SpeedLabel,584,171,42,22);move(SpeedSelect,629,169,82,150);move(DockSelect,723,169,140,160);move(DarkTheme,875,169,100,24);
     move(Status, 12, h - 30, w - 24, 24);
     InvalidateRect(mainWindow, nullptr, TRUE);
 }
@@ -2597,7 +2683,15 @@ void createUI() {
     }
     SendDlgItemMessageW(mainWindow, PreviewMode, CB_SETCURSEL, 0, 0);
     button(TimelineFit, L"Fit time");
-    button(Recover, L"Recover");
+    button(Recover,L"Recover");button(Recrop,L"Re-crop");button(TrimExisting,L"Trim crop");
+    label(LimitLabel,L"Rotation limits (deg)");edit(RotationMin,L"-90");edit(RotationMax,L"90");button(LimitApply,L"Bake limits");
+    label(SpeedLabel,L"Speed");add(SpeedSelect,L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_TABSTOP);
+    for(auto n:{L"0.25x",L"0.5x",L"1x",L"1.5x",L"2x"})SendDlgItemMessageW(mainWindow,SpeedSelect,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(n));
+    SendDlgItemMessageW(mainWindow,SpeedSelect,CB_SETCURSEL,2,0);
+    add(DockSelect,L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_TABSTOP);
+    for(auto n:{L"Sheet left",L"Sheet right",L"Timeline bottom"})SendDlgItemMessageW(mainWindow,DockSelect,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(n));
+    SendDlgItemMessageW(mainWindow,DockSelect,CB_SETCURSEL,0,0);
+    add(DarkTheme,L"BUTTON",L"Dark theme",WS_TABSTOP|BS_AUTOCHECKBOX);CheckDlgButton(mainWindow,DarkTheme,BST_CHECKED);
     add(LinkRig, L"BUTTON", L"Link rig", WS_TABSTOP | BS_AUTOCHECKBOX);
     button(SyncRig, L"Sync rig");
     button(IKRelease, L"Release IK");
@@ -2698,18 +2792,58 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         switch (msg) {
         case WM_CREATE:
             mainWindow = w;
-            createUI();
+            createUI();applyTheme();
             return 0;
         case WM_GETMINMAXINFO:
-            reinterpret_cast<MINMAXINFO*>(lp)->ptMinTrackSize = {1140, 920};
+            reinterpret_cast<MINMAXINFO*>(lp)->ptMinTrackSize = {1280, 950};
             return 0;
         case WM_SIZE:
             if (wp != SIZE_MINIMIZED) {
                 layout(LOWORD(lp), HIWORD(lp));
             }
             return 0;
+        case WM_ERASEBKGND: {
+            RECT r{};GetClientRect(w,&r);FillRect(reinterpret_cast<HDC>(wp),&r,darkTheme?darkBackground:GetSysColorBrush(COLOR_BTNFACE));return 1;
+        }
+        case WM_CTLCOLORSTATIC: case WM_CTLCOLORBTN: case WM_CTLCOLOREDIT: case WM_CTLCOLORLISTBOX: {
+            if(!darkTheme)break;
+            auto dc=reinterpret_cast<HDC>(wp);
+            auto input=msg==WM_CTLCOLOREDIT||msg==WM_CTLCOLORLISTBOX;
+            SetTextColor(dc,uiText(IsWindowEnabled(reinterpret_cast<HWND>(lp))!=FALSE));
+            SetBkColor(dc,input?RGB(40,46,56):uiBackground());
+            return reinterpret_cast<LRESULT>(input?darkInput:darkBackground);
+        }
+        case WM_MEASUREITEM: {
+            auto item=reinterpret_cast<MEASUREITEMSTRUCT*>(lp);
+            if(item->CtlType==ODT_COMBOBOX){item->itemHeight=22;return TRUE;}break;
+        }
+        case WM_DRAWITEM: {
+            auto item=reinterpret_cast<DRAWITEMSTRUCT*>(lp);
+            if(item->CtlType==ODT_BUTTON) {
+                wchar_t title[256]{};GetWindowTextW(item->hwndItem,title,256);
+                paintControl(item->hDC,item->rcItem,title,item->itemState);return TRUE;
+            }
+            if(item->CtlType==ODT_COMBOBOX) {
+                std::wstring title;
+                if(item->itemID!=static_cast<UINT>(-1)) {
+                    auto len=SendMessageW(item->hwndItem,CB_GETLBTEXTLEN,item->itemID,0);
+                    if(len>=0){title.resize(static_cast<std::size_t>(len)+1);SendMessageW(item->hwndItem,CB_GETLBTEXT,item->itemID,reinterpret_cast<LPARAM>(title.data()));title.resize(len);}
+                }
+                paintControl(item->hDC,item->rcItem,title,item->itemState);return TRUE;
+            }break;
+        }
         case WM_COMMAND: {
             const auto id = LOWORD(wp), code = HIWORD(wp);
+            if(id==DockSelect&&code==CBN_SELCHANGE) {
+                dockMode=static_cast<int>(SendDlgItemMessageW(w,DockSelect,CB_GETCURSEL,0,0));splitRatio=0.5f;
+                if(dockMode==2){dopeMode=true;set(DopeToggle,L"Hide dope");}
+                RECT r{};GetClientRect(w,&r);layout(r.right,r.bottom);return 0;
+            }
+            if(id==SpeedSelect&&code==CBN_SELCHANGE) {
+                bool was=playing;pausePlayback();const float speeds[]={0.25f,0.5f,1,1.5f,2};
+                auto i=std::clamp<LRESULT>(SendDlgItemMessageW(w,SpeedSelect,CB_GETCURSEL,0,0),0,4);previewSpeed=speeds[i];
+                if(was)startPlayback();return 0;
+            }
             if (id == PreviewMode && code == CBN_SELCHANGE) {
                 repaint();
                 return 0;
@@ -2766,6 +2900,11 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 pausePlayback();
             }
             switch (id) {
+            case DarkTheme: darkTheme=IsDlgButtonChecked(w,DarkTheme)==BST_CHECKED;applyTheme();break;
+            case Recrop:
+                if(spriteIndex>=0){atlasIndex=model.sprites[spriteIndex].atlas;recropMode=true;boneMode=placeMode=ikMode=false;if(dockMode!=2)dopeMode=false;refreshLists();RECT r{};GetClientRect(w,&r);layout(r.right,r.bottom);status(L"Drag a replacement crop on the current sheet.");}break;
+            case TrimExisting: trimExisting();break;
+            case LimitApply: applyRotationLimits();break;
             case DeleteObjectTool:
                 applyStructure(false);
                 break;
@@ -2790,8 +2929,8 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 break;
             case DopeToggle:
                 dopeMode = !dopeMode;
-                set(DopeToggle, dopeMode ? L"Sprite sheet" : L"Dope sheet");
-                repaint();
+                set(DopeToggle,dopeMode?(dockMode==2?L"Hide dope":L"Sprite sheet"):L"Dope sheet");
+                {RECT r{};GetClientRect(w,&r);layout(r.right,r.bottom);}
                 break;
             case DopeCopy:
                 copyDope();
@@ -2928,6 +3067,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 }
                 break;
             case CropTool:
+                recropMode=false;
                 ikMode = false;
                 boneMode = false;
                 placeMode = false;
@@ -2984,7 +3124,8 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_LBUTTONDOWN: {
             pausePlayback();
             POINT p{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
-            if (dopeMode && PtInRect(&atlasView, p)) {
+            if(PtInRect(&splitter,p)){splitting=true;SetCapture(w);return 0;}
+            if (dopeMode && PtInRect(&dopeView, p)) {
                 beginDope(p);
                 return 0;
             }
@@ -3022,7 +3163,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             POINT p{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
             ScreenToClient(w, &p);
             const bool atlas = PtInRect(&atlasView, p) != FALSE;
-            if (atlas && dopeMode) {
+            if (dopeMode && PtInRect(&dopeView,p)) {
                 int wheel = GET_WHEEL_DELTA_WPARAM(wp) / WHEEL_DELTA;
                 if (GetKeyState(VK_CONTROL) & 0x8000) {
                     int anchor = dopeFrame(p), old = visibleSpan();
@@ -3030,8 +3171,8 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                                           std::min(2, static_cast<int>(model.frames.size())),
                                           static_cast<int>(model.frames.size()));
                     double fraction =
-                        std::clamp(double(p.x - atlasView.left - 122) /
-                                       std::max(1L, atlasView.right - atlasView.left - 132),
+                        std::clamp(double(p.x - dopeView.left - 122) /
+                                       std::max(1L, dopeView.right - dopeView.left - 132),
                                    0.0, 1.0);
                     dopeStart =
                         std::clamp(anchor - static_cast<int>(fraction * (visibleSpan() - 1)), 0,
@@ -3080,7 +3221,8 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return 0;
         case WM_MOUSEMOVE:
-            if (dopeDrag) {
+            if(splitting){RECT r{};GetClientRect(w,&r);splitRatio=std::clamp(float(GET_X_LPARAM(lp)-12)/std::max(1L,r.right-288),0.25f,0.75f);layout(r.right,r.bottom);}
+            else if (dopeDrag) {
                 moveDope({GET_X_LPARAM(lp), GET_Y_LPARAM(lp)});
             } else if (graphHandle) {
                 moveCurveDrag({GET_X_LPARAM(lp), GET_Y_LPARAM(lp)});
@@ -3099,7 +3241,8 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return 0;
         case WM_LBUTTONUP:
-            if (dopeDrag) {
+            if(splitting){splitting=false;ReleaseCapture();}
+            else if (dopeDrag) {
                 try {
                     finishDope();
                 } catch (...) {
@@ -3123,6 +3266,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return 0;
         case WM_CAPTURECHANGED:
+            splitting=false;
             dopeDrag = false;
             dopeMoving = false;
             dopeDelta = 0;
@@ -3143,7 +3287,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             if (mem && bmp) {
                 HGDIOBJ old = SelectObject(mem, bmp);
                 draw(mem);
-                for (const auto& r : {atlasView, rigView, graphView, waveView}) {
+                for (const auto& r : {atlasView, rigView, graphView, waveView, dopeView, splitter}) {
                     BitBlt(dc, r.left, r.top, r.right - r.left, r.bottom - r.top, mem, r.left,
                            r.top, SRCCOPY);
                 }
@@ -3201,6 +3345,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     wc.lpfnWndProc = proc;
     wc.hInstance = instance;
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    darkBackground=CreateSolidBrush(RGB(29,33,41));darkInput=CreateSolidBrush(RGB(40,46,56));
     wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
     wc.lpszClassName = L"MonsterAnimatorGWindow";
     if (!RegisterClassW(&wc)) {
@@ -3208,7 +3353,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         CoUninitialize();
         return 1;
     }
-    HWND w = CreateWindowExW(0, wc.lpszClassName, L"MonsterAnimatorG 0.9 - Animation Studio",
+    HWND w = CreateWindowExW(0, wc.lpszClassName, L"MonsterAnimatorG 0.10 - Animation Studio",
                              WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT,
                              1360, 980, nullptr, nullptr, instance, nullptr);
     if (!w) {
@@ -3308,7 +3453,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         }
     }
     closeAudio();
-    sheets.clear();
+    sheets.clear();DeleteObject(darkBackground);DeleteObject(darkInput);
     GdiplusShutdown(token);
     CoUninitialize();
     return result < 0 ? 1 : static_cast<int>(msg.wParam);

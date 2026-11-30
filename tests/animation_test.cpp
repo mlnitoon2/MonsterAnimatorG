@@ -162,6 +162,34 @@ int main(int argc, char** argv) {
                  (original.x + std::cos(original.rotation) * original.scaleX * 3)) > 0.001f) {
         return 23;
     }
+    // Copy a sparse range with curve metadata and hidden sprite keys.
+    mag::Animation editing=rig;
+    editing.boneKeys.clear(); editing.spriteKeys.clear();
+    editing.frames.resize(21,editing.frames.back());
+    auto originalKeys=boneKeys;
+    auto copied=mag::copyKeys(originalKeys,0,10);
+    if (copied.size()!=2 || copied.curve(0).ease!=mag::Ease::Quint) return 24;
+    mag::pasteKeys(editing,{true,0},originalKeys,copied,10);
+    if (originalKeys.size()!=3 || originalKeys.at(20)->x!=20 ||
+        originalKeys.curve(10).ease!=mag::Ease::Quint) return 25;
+    try { mag::pasteKeys(editing,{true,0},originalKeys,copied,11); return 26; }
+    catch(const std::invalid_argument&) {}
+    auto hidden=spriteKeys;
+    hidden[20]=std::nullopt;
+    mag::bakeTrack(editing,{false,0},hidden);
+    std::vector<mag::KeyTrack> tracks{hidden};
+    const auto id=mag::duplicateSprite(editing,tracks,0);
+    if (id!=1 || tracks.size()!=2 || editing.frames[0].sprites.size()!=2 ||
+        !editing.frames[20].sprites.empty() || tracks[1].at(20).has_value()) return 27;
+    editing.sprites[1].name="copy";
+    if (mag::moveSpriteLayer(editing,tracks,1,false)!=0 ||
+        editing.sprites[0].name!="copy" || editing.frames[0].sprites[0].sprite!=0) return 28;
+    if (mag::moveSpriteLayer(editing,tracks,0,true)!=1 ||
+        editing.sprites[1].name!="copy" || editing.frames[0].sprites.back().sprite!=1) return 29;
+    editing.boneKeys={originalKeys}; editing.spriteKeys=tracks;
+    auto again=mag::decode(mag::encode(editing));
+    if (again.spriteKeys.size()!=2 || again.boneKeys[0].size()!=3 ||
+        again.sprites[1].name!="copy") return 30;
     if (argc > 1) {
         std::ofstream file(argv[1], std::ios::binary);
         file.write(reinterpret_cast<const char*>(data.data()),

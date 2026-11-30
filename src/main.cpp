@@ -97,7 +97,8 @@ enum Id {
     PivotY,
     PivotLabel,
     ApplyPivot,
-    ResetZoom
+    ResetZoom, CopyKey, CopyTrack, PasteKeys, DuplicateSprite, LayerBack, LayerForward,
+    OnionPrev, OnionNext, OnionStep, OnionLabel
 };
 struct Sheet {
     std::unique_ptr<Bitmap> bitmap;
@@ -138,7 +139,7 @@ fs::path assetRoot;
 int atlasIndex = -1, spriteIndex = -1, boneIndex = -1, frameIndex = 0;
 bool boneMode = false, placeMode = false, dragging = false, dirty = false;
 POINT dragStart{}, dragEnd{};
-RECT atlasView{}, rigView{};
+RECT atlasView{}, rigView{}, graphView{};
 HWND mainWindow = nullptr;
 bool renameBone = false, playing = false;
 std::vector<mag::KeyTrack> boneKeys, spriteKeys;
@@ -156,6 +157,23 @@ mag::Pose dragOriginal, dragPreview;
 PointF dragLocal;
 bool panning = false, panAtlas = false;
 POINT panLast{};
+mag::KeyTrack keyClipboard;
+bool clipboardBone=false;
+int graphHandle=0;
+struct GraphMap {
+    RectF area;
+    float low=-0.15f, high=1.15f;
+    PointF point(float x,float y) const {
+        return {area.X+x*area.Width,area.Y+(high-y)*area.Height/(high-low)};
+    }
+    PointF value(POINT p) const {
+        return {std::clamp((p.x-area.X)/area.Width,0.0f,1.0f),
+                std::clamp(high-(p.y-area.Y)*(high-low)/area.Height,-10.0f,10.0f)};
+    }
+};
+GraphMap dragGraph;
+mag::Curve graphOriginal;
+bool graphChanged=false;
 
 std::wstring wide(const std::string& str) {
     if (str.empty()) {
@@ -397,6 +415,13 @@ void refreshInspector() {
                   (sprite.bone == mag::noBone ? L"(unbound)" : wide(model.bones[sprite.bone].name));
     }
     set(BindingLabel, binding);
+    for (int id:{CopyKey,CopyTrack,PasteKeys})
+        EnableWindow(GetDlgItem(mainWindow,id),target.has_value() && !playing &&
+            (id!=PasteKeys || (!keyClipboard.empty() && clipboardBone==target->bone)));
+    for (int id:{DuplicateSprite,LayerBack,LayerForward})
+        EnableWindow(GetDlgItem(mainWindow,id),spriteIndex>=0 && !playing &&
+            (id!=LayerBack || spriteIndex>0) &&
+            (id!=LayerForward || spriteIndex+1<static_cast<int>(model.sprites.size())));
 }
 void refreshTicks() {
     SendDlgItemMessageW(mainWindow, Timeline, TBM_CLEARTICS, TRUE, 0);
@@ -901,6 +926,55 @@ mag::Curve readCurve() {
     c.y2 = fieldFloat(BezierY2, -10, 10);
     return c;
 }
+mag::Curve graphCurve() {
+    try { return readCurve(); }
+    catch (...) {
+        if (auto target=selectedTarget()) {
+            auto& keys=track(*target);
+            auto it=keys.upper_bound(frameIndex);
+            if (it!=keys.begin()) return keys.curve(std::prev(it)->first);
+        }
+        return {};
+    }
+}
+GraphMap graphMap(const mag::Curve& curve) {
+    GraphMap map;
+    map.area={float(graphView.left+31),float(graphView.top+28),
+              float(std::max(1L,graphView.right-graphView.left-45)),
+              float(std::max(1L,graphView.bottom-graphView.top-48))};
+    for (int i=0;i<=100;++i) {
+        auto y=mag::easeValue(curve,i/100.0f);
+        map.low=std::min(map.low,y-0.05f); map.high=std::max(map.high,y+0.05f);
+    }
+    if (curve.ease==mag::Ease::Bezier) {
+        map.low=std::min({map.low,curve.y1-0.08f,curve.y2-0.08f});
+        map.high=std::max({map.high,curve.y1+0.08f,curve.y2+0.08f});
+    }
+    return map;
+}
+bool beginCurveDrag(POINT point) {
+    auto target=selectedTarget();
+    if (!target || !track(*target).contains(frameIndex)) {
+        status(L"Select an authored key before dragging curve handles."); return false;
+    }
+    auto c=graphCurve();
+    if (c.ease!=mag::Ease::Bezier) {
+        status(L"Choose Bezier in Outgoing easing to drag its control handles."); return false;
+    }
+    auto map=graphMap(c);
+    const auto p1=map.point(c.x1,c.y1),p2=map.point(c.x2,c.y2);
+    const auto d1=std::hypot(point.x-p1.X,point.y-p1.Y),d2=std::hypot(point.x-p2.X,point.y-p2.Y);
+    if (std::min(d1,d2)>14) return false;
+    graphHandle=d1<d2?1:2; dragGraph=map; graphOriginal=c; graphChanged=false;
+    SetCapture(mainWindow); return true;
+}
+void moveCurveDrag(POINT point) {
+    if (!graphHandle) return;
+    auto p=dragGraph.value(point);
+    set(graphHandle==1?BezierX1:BezierX2,decimal(p.X));
+    set(graphHandle==1?BezierY1:BezierY2,decimal(p.Y));
+    graphChanged=true; repaint();
+}
 void setCurve() {
     const auto target = selectedTarget();
     if (!target) {
@@ -918,6 +992,58 @@ void setCurve() {
     dirty = true;
     refreshTimeline();
     status(L"Outgoing easing updated.");
+}
+void finishCurveDrag(bool commit) {
+    if (!graphHandle) return;
+    graphHandle=0;
+    if (commit && graphChanged) setCurve();
+    else {
+        set(BezierX1,decimal(graphOriginal.x1)); set(BezierY1,decimal(graphOriginal.y1));
+        set(BezierX2,decimal(graphOriginal.x2)); set(BezierY2,decimal(graphOriginal.y2));
+        repaint();
+    }
+    graphChanged=false;
+}
+void copySelection(bool all) {
+    const auto target=selectedTarget(); if (!target) return;
+    const auto& keys=track(*target);
+    if (keys.empty()) return;
+    auto copied=all?mag::copyKeys(keys,keys.begin()->first,keys.rbegin()->first):
+        mag::copyKeys(keys,frameIndex,frameIndex);
+    if (copied.empty()) { status(L"Select an authored key to copy, or use Copy track."); return; }
+    clipboardBone=target->bone; keyClipboard=std::move(copied);
+    EnableWindow(GetDlgItem(mainWindow,PasteKeys),TRUE);
+    status(L"Copied "+std::to_wstring(keyClipboard.size())+L" key(s), including easing. Paste at the playhead.");
+}
+void pasteSelection() {
+    const auto target=selectedTarget();
+    if (!target || keyClipboard.empty() || clipboardBone!=target->bone) {
+        status(L"Select a compatible bone or sprite track to paste."); return;
+    }
+    if (keyClipboard.rbegin()->first>=model.frames.size()-static_cast<std::size_t>(frameIndex)) {
+        status(L"Copied keys extend past the timeline. Increase frame count first."); return;
+    }
+    remember(); mag::pasteKeys(model,*target,track(*target),keyClipboard,frameIndex);
+    dirty=true; refreshTimeline(); status(L"Pasted keys and easing at the playhead.");
+}
+void duplicateSelected() {
+    if (spriteIndex<0) return;
+    remember();
+    spriteIndex=static_cast<int>(mag::duplicateSprite(model,spriteKeys,static_cast<std::uint32_t>(spriteIndex)));
+    renameBone=false; atlasIndex=model.sprites[spriteIndex].atlas;
+    set(NameField,wide(model.sprites[spriteIndex].name));
+    dirty=true; refreshLists(); refreshTimeline();
+    status(L"Sprite duplicated with crop, bone, pivot and keys. Drag the copy to move it.");
+}
+void reorderSelected(bool forward) {
+    if (spriteIndex<0 || (forward && spriteIndex+1>=static_cast<int>(model.sprites.size())) ||
+        (!forward && spriteIndex==0)) return;
+    remember();
+    spriteIndex=static_cast<int>(mag::moveSpriteLayer(model,spriteKeys,static_cast<std::uint32_t>(spriteIndex),forward));
+    renameBone=false; atlasIndex=model.sprites[spriteIndex].atlas;
+    set(NameField,wide(model.sprites[spriteIndex].name));
+    dirty=true; refreshLists(); refreshTimeline();
+    status(forward?L"Sprite moved forward across all frames.":L"Sprite moved backward across all frames.");
 }
 void setPivot() {
     const auto target = selectedTarget();
@@ -1189,6 +1315,43 @@ void checker(Graphics& g, const RectF& r) {
         }
     }
 }
+void drawGraph(Graphics& g) {
+    auto c=graphCurve();
+    const auto m=graphHandle?dragGraph:graphMap(c);
+    auto saved=g.Save();
+    RectF bounds(float(graphView.left),float(graphView.top),float(graphView.right-graphView.left),float(graphView.bottom-graphView.top));
+    g.SetClip(bounds); g.SetSmoothingMode(SmoothingModeAntiAlias);
+    SolidBrush bg(Color(255,27,31,39)),text(Color(255,205,214,227)),muted(Color(255,145,156,173)),
+        handle(Color(255,249,191,82));
+    Pen border(Color(255,80,93,110)),grid(Color(255,52,61,75)),baseline(Color(255,99,112,129)),
+        curve(Color(255,85,215,232),2.2f),tangent(Color(255,249,191,82),1.4f);
+    tangent.SetDashStyle(DashStyleDash);
+    g.FillRectangle(&bg,bounds); g.DrawRectangle(&border,bounds);
+    FontFamily family(L"Segoe UI"); Font font(&family,11,FontStyleRegular,UnitPixel);
+    g.DrawString(L"EASING  /  OUTGOING SEGMENT",-1,&font,PointF(bounds.X+9,bounds.Y+6),&text);
+    for (int i=0;i<=4;++i) {
+        auto a=m.point(i/4.0f,m.low),b=m.point(i/4.0f,m.high); g.DrawLine(&grid,a,b);
+    }
+    for (float y:{0.0f,0.5f,1.0f}) {
+        auto a=m.point(0,y),b=m.point(1,y); g.DrawLine(y==0||y==1?&baseline:&grid,a,b);
+        const auto label=decimal(y);
+        g.DrawString(label.c_str(),-1,&font,PointF(bounds.X+4,a.Y-7),&muted);
+    }
+    std::vector<PointF> points;
+    points.reserve(129);
+    for (int i=0;i<=128;++i) {
+        float t=i/128.0f; points.push_back(m.point(t,mag::easeValue(c,t)));
+    }
+    g.DrawLines(&curve,points.data(),static_cast<INT>(points.size()));
+    if (c.ease==mag::Ease::Bezier) {
+        auto p1=m.point(c.x1,c.y1),p2=m.point(c.x2,c.y2);
+        g.DrawLine(&tangent,m.point(0,0),p1); g.DrawLine(&tangent,m.point(1,1),p2);
+        for (auto p:{p1,p2}) g.FillEllipse(&handle,p.X-5,p.Y-5,10.0f,10.0f);
+    }
+    g.DrawString(L"0%",-1,&font,PointF(m.area.X,m.area.GetBottom()+2),&muted);
+    g.DrawString(L"100%",-1,&font,PointF(m.area.GetRight()-29,m.area.GetBottom()+2),&muted);
+    g.Restore(saved);
+}
 void draw(HDC dc) {
     Graphics g(dc);
     g.SetInterpolationMode(InterpolationModeNearestNeighbor);
@@ -1239,31 +1402,33 @@ void draw(HDC dc) {
     const float scale = r.Width / model.width;
     const auto& frame = model.frames[frameIndex];
     const auto world = worldBones(frame);
+    auto state = g.Save();
+    g.SetClip(r, CombineModeIntersect);
+    auto renderFrame=[&](const mag::Frame& sample,float strength,float red,float green,float blue,bool outline) {
+    const auto sampleWorld=worldBones(sample);
     std::vector<float> alpha;
     for (std::size_t i = 0; i < model.bones.size(); ++i) {
         const auto p = model.bones[i].parent;
-        alpha.push_back(frame.bones[i].opacity * (p == mag::noBone ? 1.0f : alpha[p]));
+        alpha.push_back(sample.bones[i].opacity * (p == mag::noBone ? 1.0f : alpha[p]));
     }
-    auto state = g.Save();
-    g.SetClip(r, CombineModeIntersect);
-    for (const auto& entry : frame.sprites) {
+    for (const auto& entry : sample.sprites) {
         const auto& s = model.sprites[entry.sprite];
         const auto& sheet = sheets[s.atlas];
         if (!sheet.bitmap) {
             continue;
         }
         auto t = transform(entry.pose);
-        float opacity = entry.pose.opacity;
+        float opacity = entry.pose.opacity*strength;
         if (s.bone != mag::noBone) {
-            t = compose(world[s.bone], t);
+            t = compose(sampleWorld[s.bone], t);
             opacity *= alpha[s.bone];
         }
         Matrix m(t.a * scale, t.b * scale, t.c * scale, t.d * scale, r.X + t.x * scale,
                  r.Y + t.y * scale);
         g.SetTransform(&m);
-        ColorMatrix cm = {{{1, 0, 0, 0, 0},
-                           {0, 1, 0, 0, 0},
-                           {0, 0, 1, 0, 0},
+        ColorMatrix cm = {{{red, 0, 0, 0, 0},
+                           {0, green, 0, 0, 0},
+                           {0, 0, blue, 0, 0},
                            {0, 0, 0, opacity, 0},
                            {0, 0, 0, 0, 1}}};
         ImageAttributes attr;
@@ -1272,8 +1437,29 @@ void draw(HDC dc) {
                     RectF(-s.pivotX, -s.pivotY, float(s.crop.width), float(s.crop.height)),
                     float(s.crop.x), float(s.crop.y), float(s.crop.width), float(s.crop.height),
                     UnitPixel, &attr);
+        if (outline && !renameBone && entry.sprite==static_cast<std::uint32_t>(spriteIndex)) {
+            auto p1=t.apply(-s.pivotX,-s.pivotY),p2=t.apply(s.crop.width-s.pivotX,-s.pivotY),
+                p3=t.apply(s.crop.width-s.pivotX,s.crop.height-s.pivotY),p4=t.apply(-s.pivotX,s.crop.height-s.pivotY);
+            g.ResetTransform();
+            PointF corners[]={{r.X+p1.X*scale,r.Y+p1.Y*scale},{r.X+p2.X*scale,r.Y+p2.Y*scale},
+                             {r.X+p3.X*scale,r.Y+p3.Y*scale},{r.X+p4.X*scale,r.Y+p4.Y*scale}};
+            g.DrawPolygon(&yellow,corners,4);
+            const float px=r.X+t.x*scale,py=r.Y+t.y*scale;
+            g.DrawLine(&yellow,px-6,py,px+6,py); g.DrawLine(&yellow,px,py-6,px,py+6);
+        }
     }
     g.ResetTransform();
+    };
+    if (!playing) {
+        BOOL ok=FALSE; auto step=GetDlgItemInt(mainWindow,OnionStep,&ok,FALSE);
+        int distance=ok?static_cast<int>(std::clamp(step,1u,100u)):1;
+        if (IsDlgButtonChecked(mainWindow,OnionPrev)==BST_CHECKED && frameIndex>=distance)
+            renderFrame(model.frames[frameIndex-distance],0.30f,1.0f,0.45f,0.48f,false);
+        if (IsDlgButtonChecked(mainWindow,OnionNext)==BST_CHECKED &&
+            frameIndex+distance<static_cast<int>(model.frames.size()))
+            renderFrame(model.frames[frameIndex+distance],0.30f,0.42f,0.9f,1.0f,false);
+    }
+    renderFrame(frame,1.0f,1.0f,1.0f,1.0f,!playing);
     SolidBrush joint(Color(255, 80, 216, 240)), selected(Color(255, 248, 190, 80));
     for (std::size_t i = 0; i < world.size(); ++i) {
         const float x = r.X + world[i].x * scale, y = r.Y + world[i].y * scale;
@@ -1286,9 +1472,10 @@ void draw(HDC dc) {
     }
     g.Restore(state);
     g.Restore(rigState);
+    drawGraph(g);
 }
 void layout(int w, int h) {
-    int top = 94, bottom = h - 306, side = 252, mid = (w - side - 36) / 2;
+    int top = 94, bottom = h - 356, side = 252, mid = (w - side - 36) / 2;
     int right = w - side;
     for (int i = 0; i < 4; ++i) {
         move(NewFile + i, 12 + i * 125, 10, 116, 30);
@@ -1319,7 +1506,11 @@ void layout(int w, int h) {
     move(Attach, right + 112, y + 49, side - 124, 28);
     move(BindingLabel, right, y + 81, side - 12, 40);
     move(TimelineLabel, 12, bottom + 12, 100, 22);
-    move(FrameLabel, w - 180, bottom + 12, 168, 22);
+    move(FrameLabel, w - 145, bottom + 12, 133, 22);
+    move(CopyKey,322,bottom+7,90,26); move(CopyTrack,418,bottom+7,95,26);
+    move(PasteKeys,519,bottom+7,75,26);
+    move(OnionPrev,604,bottom+7,98,26); move(OnionNext,705,bottom+7,96,26);
+    move(OnionLabel,806,bottom+12,33,22); move(OnionStep,841,bottom+7,44,25);
     move(Timeline, 12, bottom + 36, w - 24, 30);
     int ty = bottom + 76;
     move(FramesLabel, 12, ty, 60, 22);
@@ -1334,19 +1525,22 @@ void layout(int w, int h) {
     move(Play, 760, ty - 4, 80, 26);
     move(Stop, 848, ty - 4, 70, 26);
     const int iy = bottom + 112;
-    move(InspectorLabel, 12, iy, w - 24, 22);
+    move(InspectorLabel, 12, iy, w - 296, 22);
+    graphView={w-278,iy,w-12,h-38};
     const int fields[] = {PosX, PosY, Angle, ScaleX, ScaleY, Opacity};
     const int labels[] = {PosXLabel, PosYLabel, AngleLabel, ScaleXLabel, ScaleYLabel, OpacityLabel};
     for (int i = 0; i < 6; ++i) {
         move(labels[i], 12 + i * 115, iy + 22, 108, 18);
         move(fields[i], 12 + i * 115, iy + 42, 106, 25);
     }
-    move(SetKey, 714, iy + 40, 95, 28);
-    move(DeleteKey, 815, iy + 40, 95, 28);
-    move(HideKey, 920, iy + 40, 100, 28);
+    move(SetKey, 12, iy + 73, 95, 27);
+    move(DeleteKey, 113, iy + 73, 95, 27);
+    move(HideKey, 214, iy + 73, 105, 27);
+    move(DuplicateSprite,340,iy+73,122,27);
+    move(LayerBack,469,iy+73,108,27); move(LayerForward,584,iy+73,108,27);
     move(PrevKey, 120, bottom + 7, 95, 26);
     move(NextKey, 221, bottom + 7, 95, 26);
-    const int cy = iy + 78;
+    const int cy = iy + 108;
     move(CurveLabel, 12, cy, 105, 18);
     move(CurveType, 12, cy + 20, 115, 240);
     move(DirectionLabel, 135, cy, 100, 18);
@@ -1357,10 +1551,11 @@ void layout(int w, int h) {
         move(bez[i], 245 + i * 58, cy + 20, 54, 25);
     }
     move(ApplyCurve, 482, cy + 20, 110, 25);
-    move(PivotLabel, 610, cy, 180, 18);
-    move(PivotX, 610, cy + 20, 75, 25);
-    move(PivotY, 692, cy + 20, 75, 25);
-    move(ApplyPivot, 775, cy + 20, 105, 25);
+    const int py=cy+50;
+    move(PivotLabel, 12, py+3, 180, 20);
+    move(PivotX, 195, py, 75, 25);
+    move(PivotY, 277, py, 75, 25);
+    move(ApplyPivot, 360, py, 105, 25);
     move(Status, 12, h - 30, w - 24, 24);
     InvalidateRect(mainWindow, nullptr, TRUE);
 }
@@ -1382,7 +1577,7 @@ void createUI() {
     label(RigTitle, L"RIG / CLICK TO PLACE BONE");
     label(AtlasLabel, L"Texture paths");
     list(AtlasList);
-    label(SpriteLabel, L"Sprites");
+    label(SpriteLabel, L"Sprites (back to front)");
     list(SpriteList);
     label(BoneLabel, L"Bone hierarchy");
     list(BoneList);
@@ -1410,6 +1605,11 @@ void createUI() {
     button(SetKey, L"Set key");
     button(DeleteKey, L"Delete key");
     button(HideKey, L"Hide sprite");
+    button(CopyKey,L"Copy key"); button(CopyTrack,L"Copy track"); button(PasteKeys,L"Paste");
+    button(DuplicateSprite,L"Duplicate sprite"); button(LayerBack,L"Send backward"); button(LayerForward,L"Bring forward");
+    add(OnionPrev,L"BUTTON",L"Prev ghost",WS_TABSTOP|BS_AUTOCHECKBOX);
+    add(OnionNext,L"BUTTON",L"Next ghost",WS_TABSTOP|BS_AUTOCHECKBOX);
+    label(OnionLabel,L"Step"); edit(OnionStep,L"1",true);
     label(InspectorLabel, L"");
     label(PosXLabel, L"X");
     label(PosYLabel, L"Y");
@@ -1464,7 +1664,13 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         case WM_COMMAND: {
             const auto id = LOWORD(wp), code = HIWORD(wp);
-            if (code == LBN_SELCHANGE) {
+            if ((id==CurveType || id==CurveDir) && code==CBN_SELCHANGE) {
+                repaint(); return 0;
+            }
+            if ((id==BezierX1 || id==BezierY1 || id==BezierX2 || id==BezierY2 || id==OnionStep) && code==EN_CHANGE) {
+                repaint(); return 0;
+            }
+            if (code == LBN_SELCHANGE && (id==AtlasList || id==SpriteList || id==BoneList)) {
                 pausePlayback();
                 if (id == AtlasList) {
                     atlasIndex = selection(AtlasList);
@@ -1498,6 +1704,13 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 pausePlayback();
             }
             switch (id) {
+            case CopyKey: copySelection(false); break;
+            case CopyTrack: copySelection(true); break;
+            case PasteKeys: pasteSelection(); break;
+            case DuplicateSprite: duplicateSelected(); break;
+            case LayerBack: reorderSelected(false); break;
+            case LayerForward: reorderSelected(true); break;
+            case OnionPrev: case OnionNext: repaint(); break;
             case Undo:
                 restoreHistory(false);
                 break;
@@ -1607,6 +1820,9 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_LBUTTONDOWN: {
             pausePlayback();
             POINT p{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+            if (PtInRect(&graphView,p)) {
+                beginCurveDrag(p); return 0;
+            }
             if (!boneMode && !placeMode && canCrop() && PtInRect(&atlasView, p) &&
                 contains(atlasRect(), p)) {
                 dragStart = dragEnd = p;
@@ -1660,7 +1876,8 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return 0;
         case WM_MOUSEMOVE:
-            if (panning) {
+            if (graphHandle) moveCurveDrag({GET_X_LPARAM(lp),GET_Y_LPARAM(lp)});
+            else if (panning) {
                 POINT p{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
                 auto& z = panAtlas ? atlasZoom : rigZoom;
                 z.x += p.x - panLast.x;
@@ -1675,7 +1892,8 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return 0;
         case WM_LBUTTONUP:
-            if (dragTarget) {
+            if (graphHandle) { finishCurveDrag(true); ReleaseCapture(); }
+            else if (dragTarget) {
                 finishDrag(true);
                 ReleaseCapture();
             } else if (dragging) {
@@ -1688,6 +1906,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return 0;
         case WM_CAPTURECHANGED:
+            finishCurveDrag(false);
             finishDrag(false);
             panning = false;
             dragging = false;
@@ -1704,7 +1923,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             if (mem && bmp) {
                 HGDIOBJ old = SelectObject(mem, bmp);
                 draw(mem);
-                for (const auto& r : {atlasView, rigView}) {
+                for (const auto& r : {atlasView, rigView, graphView}) {
                     BitBlt(dc, r.left, r.top, r.right - r.left, r.bottom - r.top, mem, r.left,
                            r.top, SRCCOPY);
                 }
@@ -1759,9 +1978,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         CoUninitialize();
         return 1;
     }
-    HWND w = CreateWindowExW(0, wc.lpszClassName, L"MonsterAnimatorG",
+    HWND w = CreateWindowExW(0, wc.lpszClassName, L"MonsterAnimatorG 0.6 - Animation Studio",
                              WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT,
-                             1280, 900, nullptr, nullptr, instance, nullptr);
+                             1360, 940, nullptr, nullptr, instance, nullptr);
     if (!w) {
         GdiplusShutdown(token);
         CoUninitialize();
@@ -1772,14 +1991,44 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     MSG msg{};
     BOOL result;
     while ((result = GetMessageW(&msg, nullptr, 0, 0)) > 0) {
-        if (msg.message == WM_KEYDOWN && (GetKeyState(VK_CONTROL) & 0x8000) &&
-            (msg.wParam == 'Z' || msg.wParam == 'Y')) {
-            wchar_t cls[32]{};
-            GetClassNameW(GetFocus(), cls, 32);
-            if (lstrcmpiW(cls, L"Edit") != 0) {
-                SendMessageW(w, WM_COMMAND, MAKEWPARAM(msg.wParam == 'Z' ? Undo : Redo, BN_CLICKED),
-                             0);
-                continue;
+        if (msg.message==WM_KEYDOWN || msg.message==WM_SYSKEYDOWN) {
+            wchar_t cls[32]{}; GetClassNameW(GetFocus(),cls,32);
+            bool editing=lstrcmpiW(cls,L"Edit")==0 || lstrcmpiW(cls,L"ComboBox")==0 || lstrcmpiW(cls,L"ComboLBox")==0;
+            bool ctrl=(GetKeyState(VK_CONTROL)&0x8000)!=0, shift=(GetKeyState(VK_SHIFT)&0x8000)!=0;
+            int command=0;
+            if (msg.wParam==VK_ESCAPE && (graphHandle || dragTarget || dragging || panning)) {
+                finishCurveDrag(false); finishDrag(false); dragging=panning=false;
+                ReleaseCapture(); repaint(); continue;
+            }
+            if (!editing && !(GetKeyState(VK_MENU)&0x8000)) {
+                if (ctrl) {
+                    switch(msg.wParam) {
+                    case 'Z': command=shift?Redo:Undo; break;
+                    case 'Y': command=Redo; break;
+                    case 'C': command=shift?CopyTrack:CopyKey; break;
+                    case 'V': command=PasteKeys; break;
+                    case 'D': command=DuplicateSprite; break;
+                    case 'S': command=ExportBin; break;
+                    case 'O': command=ImportBin; break;
+                    case 'N': command=NewFile; break;
+                    case VK_UP: command=LayerForward; break;
+                    case VK_DOWN: command=LayerBack; break;
+                    }
+                } else {
+                    switch(msg.wParam) {
+                    case VK_SPACE: command=Play; break;
+                    case 'K': command=SetKey; break;
+                    case VK_DELETE: command=DeleteKey; break;
+                    case 'F': command=ResetZoom; break;
+                    case VK_LEFT: case VK_RIGHT:
+                        pausePlayback(); frameIndex+=msg.wParam==VK_LEFT?-1:1; showFrame(); continue;
+                    }
+                }
+                if (command) {
+                    if (IsWindowEnabled(GetDlgItem(w,command)))
+                        SendMessageW(w,WM_COMMAND,MAKEWPARAM(command,BN_CLICKED),0);
+                    continue;
+                }
             }
         }
         if (!IsDialogMessageW(w, &msg)) {

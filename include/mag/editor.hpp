@@ -22,4 +22,12 @@ void bakeTrack(Animation& a, Target target, const KeyTrack& keys);
 void bindSprite(Animation& a, std::uint32_t sprite, std::uint32_t bone, std::size_t referenceFrame,
                 KeyTrack& keys);
 
+// Clipboard keys are relative to the first copied frame.
+KeyTrack copyKeys(const KeyTrack& track, std::size_t first, std::size_t last);
+void pasteKeys(Animation& a, Target target, KeyTrack& track, const KeyTrack& copied,
+               std::size_t destination);
+std::uint32_t duplicateSprite(Animation& a, std::vector<KeyTrack>& tracks, std::uint32_t source);
+std::uint32_t moveSpriteLayer(Animation& a, std::vector<KeyTrack>& tracks, std::uint32_t sprite,
+                              bool forward);
+
 } // namespace mag

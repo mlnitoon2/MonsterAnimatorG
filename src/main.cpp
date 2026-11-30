@@ -907,7 +907,9 @@ void refreshInspector() {
                    : 0,
                true);
     EnableWindow(GetDlgItem(mainWindow, QuickBind), target && !target->bone && !playing);
-    EnableWindow(GetDlgItem(mainWindow,UnbindSprite),target&&!target->bone&&!playing&&model.sprites[target->index].bone!=mag::noBone);
+    EnableWindow(GetDlgItem(mainWindow, UnbindSprite),
+                 target && !target->bone && !playing &&
+                     model.sprites[target->index].bone != mag::noBone);
     EnableWindow(GetDlgItem(mainWindow, ConnectRoots),
                  target && target->bone && model.bones[target->index].parent == mag::noBone &&
                      !playing &&
@@ -927,7 +929,7 @@ void refreshInspector() {
             attached ? L"Attached sprites (including children): " + std::to_wstring(attached)
                      : L"No sprites attached. Select a sprite to bind it.");
     } else {
-        set(QuickBindLabel,L"Bone attachment (keeps current pose)");
+        set(QuickBindLabel, L"Bone attachment (keeps current pose)");
     }
     mag::Curve curve;
     if (target) {
@@ -2784,7 +2786,9 @@ void attachSprite() {
         throw std::runtime_error("Select a sprite first.");
     }
     const auto next = boneIndex < 0 ? mag::noBone : static_cast<std::uint32_t>(boneIndex);
-    if(model.sprites[spriteIndex].bone==next)return;
+    if (model.sprites[spriteIndex].bone == next) {
+        return;
+    }
     if (std::any_of(follows.begin(), follows.end(),
                     [&](const auto& f) { return f.sprite == model.sprites[spriteIndex].name; })) {
         throw std::runtime_error("Clear translation follow before changing the bone attachment.");
@@ -4775,7 +4779,9 @@ void layout(int w, int h) {
         if (!renameBone) {
             pair(FlipHorizontal, FlipVertical);
             lab(QuickBindLabel);
-            p(QuickBind,ix,y,iw-81,320);p(UnbindSprite,ix+iw-75,y,75,27);y+=34;
+            p(QuickBind, ix, y, iw - 81, 320);
+            p(UnbindSprite, ix + iw - 75, y, 75, 27);
+            y += 34;
             pair(HideKey, DuplicateSprite);
             lab(PivotLabel);
             pair(PivotX, PivotY);
@@ -5095,8 +5101,10 @@ void setupTooltips() {
         {Apply, L"Apply total frames and FPS. Enter also applies these fields."},
         {ConnectRoots, L"Select the main body root. Connect every other root while retaining the "
                        L"current pose. Undoable."},
-        {QuickBind, L"Select <no bone> to detach, or a bone to attach. Keeps the current world pose."},
-        {UnbindSprite,L"Detach the selected sprite from its bone without moving its current pose."},
+        {QuickBind,
+         L"Select <no bone> to detach, or a bone to attach. Keeps the current world pose."},
+        {UnbindSprite,
+         L"Detach the selected sprite from its bone without moving its current pose."},
         {PlaceTool, L"Return to normal posing (V or Escape); drag to record a transform key."},
         {BoneParentSelect,
          L"Choose the parent for subsequent new bones. New joints do not change this selection."},
@@ -5385,7 +5393,7 @@ void createUI() {
     SendDlgItemMessageW(mainWindow, FollowAxis, CB_SETCURSEL, 0, 0);
     label(QuickBindLabel, L"Attach to bone");
     add(QuickBind, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP);
-    button(UnbindSprite,L"Unbind");
+    button(UnbindSprite, L"Unbind");
     label(FollowLabel, L"Translation-only follow");
     button(FollowBind, L"Follow bone");
     button(FollowClear, L"Clear follow");
@@ -5852,7 +5860,11 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 applyStructure(false);
                 break;
             case UnbindSprite:
-                if(auto t=selectedTarget();t&&!t->bone){boneIndex=-1;attachSprite();enterPoseMode();}
+                if (auto t = selectedTarget(); t && !t->bone) {
+                    boneIndex = -1;
+                    attachSprite();
+                    enterPoseMode();
+                }
                 break;
             case ConnectRoots:
                 connectSelectedRoots();
@@ -6894,16 +6906,26 @@ int smokeTest(HWND w, const fs::path& fixture) {
     finishDrag(false);
     ReleaseCapture();
     // The first dropdown entry detaches a sprite without moving it in world space.
-    auto bound=compose(worldBones(model.frames[30])[2],transform(model.frames[30].sprites[0].pose));
+    auto bound =
+        compose(worldBones(model.frames[30])[2], transform(model.frames[30].sprites[0].pose));
     wchar_t noBoneLabel[64]{};
-    SendDlgItemMessageW(w,QuickBind,CB_GETLBTEXT,0,reinterpret_cast<LPARAM>(noBoneLabel));
-    if(std::wstring(noBoneLabel)!=L"<no bone>")return 148;
-    SendDlgItemMessageW(w,QuickBind,CB_SETCURSEL,0,0);
-    SendMessageW(w,WM_COMMAND,MAKEWPARAM(QuickBind,CBN_SELCHANGE),reinterpret_cast<LPARAM>(GetDlgItem(w,QuickBind)));
-    auto unbound=transform(model.frames[30].sprites[0].pose);
-    if(model.sprites[0].bone!=mag::noBone||std::hypot(bound.x-unbound.x,bound.y-unbound.y)>0.01f||std::abs(bound.a-unbound.a)>0.01f)return 149;
+    SendDlgItemMessageW(w, QuickBind, CB_GETLBTEXT, 0, reinterpret_cast<LPARAM>(noBoneLabel));
+    if (std::wstring(noBoneLabel) != L"<no bone>") {
+        return 148;
+    }
+    SendDlgItemMessageW(w, QuickBind, CB_SETCURSEL, 0, 0);
+    SendMessageW(w, WM_COMMAND, MAKEWPARAM(QuickBind, CBN_SELCHANGE),
+                 reinterpret_cast<LPARAM>(GetDlgItem(w, QuickBind)));
+    auto unbound = transform(model.frames[30].sprites[0].pose);
+    if (model.sprites[0].bone != mag::noBone ||
+        std::hypot(bound.x - unbound.x, bound.y - unbound.y) > 0.01f ||
+        std::abs(bound.a - unbound.a) > 0.01f) {
+        return 149;
+    }
     restoreHistory(false);
-    if(model.sprites[0].bone!=2)return 150;
+    if (model.sprites[0].bone != 2) {
+        return 150;
+    }
     POINT empty{rigView.left + 4, rigView.top + 4};
     SendMessageW(w, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(empty.x, empty.y));
     if (selectedTarget() || spriteIndex != -1 || boneIndex != -1 ||

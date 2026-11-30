@@ -270,7 +270,7 @@ func load_bytes(data: PackedByteArray, asset_root: String = "res://", clip_name:
 						vertices.append(vertex)
 				else:
 					for v in range((divisions + 1) * 2):
-						vertices.append(Vector3(0, 0, float(v / 2) / divisions))
+						vertices.append(Vector3(0, 0, float(floori(float(v) / 2.0)) / divisions))
 				mesh_data[sprite_name] = {"first":first,"second":second,"parent":parent,"divisions":divisions,"vertical":vertical == 1,"a":a,"b":b,"vertices":vertices}
 			entry["meshes"] = mesh_data
 	if not r.valid or r.remaining() != 0:

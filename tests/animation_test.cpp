@@ -381,6 +381,12 @@ int main(int argc, char** argv) {
             0.001f) {
         return 58;
     }
+    mesh.vertices[0].weight=0.25f;
+    mag::moveMeshVertex(a,a.frames[0],a.frames[0].sprites[0],mesh,0,vertices[0].x+0.25f,vertices[0].y+0.2f);
+    auto edited=mag::meshVertices(a,a.frames[0],a.frames[0].sprites[0],mesh);
+    if(std::abs(edited[0].x-vertices[0].x-0.25f)>0.001f||std::abs(edited[0].y-vertices[0].y-0.2f)>0.001f)return 63;
+    auto invalidMesh=mesh;invalidMesh.vertices[0].weight=1.1f;
+    if(mag::validMesh(a,invalidMesh))return 64;
     mag::Clip mirrored{"mirror", a};
     mag::mirrorClip(mirrored);
     if (mirrored.animation.frames[0].bones[0].scaleX != -a.frames[0].bones[0].scaleX ||
@@ -398,12 +404,23 @@ int main(int argc, char** argv) {
         runtime.clips[1].animation.fps = 48;
         runtime.clips[1].animation.loop = true;
         runtime.clips[1].meshes.push_back(mag::bindMesh(a, 1, 1, 0, 1, false, 8));
+        runtime.clips[1].meshes[0].vertices[0]={0.15f,-0.1f,0.35f};
         auto projectBytes = mag::encodeProject(runtime);
         auto loaded = mag::decodeProject(projectBytes);
         if (loaded.clips[1].meshes.size() != 1 || loaded.clips[1].meshes[0].divisions != 8 ||
             loaded.clips[1].meshes[0].vertical) {
             return 61;
         }
+        if(loaded.clips[1].meshes[0].vertices[0].weight!=0.35f||loaded.clips[1].meshes[0].vertices[0].offsetX!=0.15f||
+           mag::encodeProject(loaded)!=projectBytes)return 65;
+        auto old8=projectBytes;old8.resize(old8.size()-4-18*12);old8[3]='8';old8[4]=8;
+        auto migrated8=mag::decodeProject(old8);
+        if(migrated8.clips[1].meshes[0].vertices[0].weight!=0||migrated8.clips[1].meshes[0].vertices.back().weight!=1)return 66;
+        std::ofstream legacyMesh(fixture.string()+".mag8.bin",std::ios::binary);
+        legacyMesh.write(reinterpret_cast<const char*>(old8.data()),static_cast<std::streamsize>(old8.size()));legacyMesh.close();
+        if(!legacyMesh)return 67;
+        auto corrupt=runtime;corrupt.clips[1].meshes[0].vertices[0].weight=-1;
+        try{mag::encodeProject(corrupt);return 68;}catch(const std::invalid_argument&){}
         auto gifPath = fixture.string() + ".gif";
         {
             mag::GifWriter gif(gifPath, 2, 1, 24, true);
@@ -432,7 +449,7 @@ int main(int argc, char** argv) {
         if (!oldFile) {
             return 43;
         }
-        std::ofstream projectFile(fixture.string() + ".mag8.bin", std::ios::binary);
+        std::ofstream projectFile(fixture.string() + ".mag9.bin", std::ios::binary);
         projectFile.write(reinterpret_cast<const char*>(projectBytes.data()),
                           static_cast<std::streamsize>(projectBytes.size()));
         projectFile.close();

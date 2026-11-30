@@ -24,7 +24,7 @@ add_library(mag_format STATIC src/animation.cpp src/editor.cpp src/project.cpp s
 target_include_directories(mag_format PUBLIC include)
 target_link_libraries(mag_format PRIVATE ${MAG_ZLIB})
 if(WIN32)
-    add_executable(MonsterAnimatorG WIN32 src/main.cpp)
+    add_executable(MonsterAnimatorG WIN32 src/main.cpp src/version.rc)
     target_compile_definitions(MonsterAnimatorG PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
     target_link_libraries(MonsterAnimatorG PRIVATE mag_format user32 gdi32 comdlg32 comctl32 gdiplus ole32 shell32 winmm uxtheme dwmapi)
     install(TARGETS MonsterAnimatorG RUNTIME DESTINATION . COMPONENT editor)

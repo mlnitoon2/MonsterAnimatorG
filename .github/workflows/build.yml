@@ -30,7 +30,7 @@ jobs:
           python-version: '3.12'
 
       - name: Install pinned clang-format
-        run: python -m pip install --disable-pip-version-check clang-format==18.1.8
+        run: python -m pip install --disable-pip-version-check clang-format==18.1.8 Pillow==11.3.0
 
       - name: clang-format
         shell: pwsh
@@ -58,6 +58,20 @@ jobs:
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure
 
+      - name: Windows editor smoke test
+        shell: pwsh
+        run: |
+          $exe = Resolve-Path build/Release/MonsterAnimatorG.exe
+          $fixture = Resolve-Path build/interop.bin.mag9.bin
+          $process = Start-Process -FilePath $exe -ArgumentList @('--smoke-test', ('"' + $fixture + '"')) -PassThru -Wait
+          if ($process.ExitCode -ne 0) { throw "Editor smoke test failed: $($process.ExitCode)" }
+
+      - name: Decode GIF and PNG exports
+        shell: pwsh
+        run: |
+          python -c "from PIL import Image; im=Image.open('build/interop.bin.gif'); assert im.n_frames==2 and im.size==(2,1); im.seek(1); assert im.convert('RGBA').getpixel((0,0))[3]==255 and im.convert('RGBA').getpixel((1,0))[3]==0; out=Image.open('build/smoke_assets/preview.gif'); assert out.n_frames==2; png=Image.open('build/smoke_assets/preview_00001.png'); assert png.convert('RGBA').getpixel((0,0))[3]>0"
+          if ($LASTEXITCODE -ne 0) { throw "Image export validation failed" }
+
       - name: Godot binary interoperability
         shell: pwsh
         run: |
@@ -69,8 +83,9 @@ jobs:
           $fixture = Resolve-Path build/interop.bin
           & $godot --headless --path tests/godot --editor --import
           if ($LASTEXITCODE -ne 0) { throw "Godot import failed" }
-          & $godot --headless --path tests/godot --quit-after 300 --script test.gd -- $fixture
-          if ($LASTEXITCODE -ne 0) { throw "Godot interoperability test failed" }
+          $output = & $godot --headless --path tests/godot --quit-after 300 --script test.gd -- $fixture 2>&1
+          $output | Write-Host
+          if ($LASTEXITCODE -ne 0 -or ($output -join "`n") -notmatch "MAG_INTEROP_OK" -or ($output -join "`n") -match "SCRIPT ERROR|Parse Error") { throw "Godot interoperability test failed" }
 
       - name: Package portable application
         shell: pwsh

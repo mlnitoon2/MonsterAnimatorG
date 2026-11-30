@@ -28,6 +28,7 @@ using std::min;
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -2128,7 +2129,7 @@ void moveMeshEdit(POINT p) {
 }
 bool beginMeshEdit(POINT p) {
     auto mode=SendDlgItemMessageW(mainWindow,MeshEdit,CB_GETCURSEL,0,0);
-    if(mode<=0)return false;
+    if(mode<=0||SendDlgItemMessageW(mainWindow,PreviewMode,CB_GETCURSEL,0,0)!=0)return false;
     auto index=selectedMesh();if(index<0){status(L"Select a visible mesh sprite in the sprite list.");return true;}
     auto f=previewFrame(frameIndex);auto entry=visibleSprite(f,static_cast<std::uint32_t>(spriteIndex));
     if(!entry){status(L"Mesh sprite is hidden on this frame.");return true;}
@@ -2139,7 +2140,7 @@ bool beginMeshEdit(POINT p) {
         if(d<nearest){nearest=d;vertex=i;}
     }
     if(vertex<0)return true;
-    meshBrush=fieldFloat(MeshWeight,0,1);meshDrag=index;meshVertex=vertex;meshOriginal=meshes[index];
+    if(mode==2)meshBrush=fieldFloat(MeshWeight,0,1);meshDrag=index;meshVertex=vertex;meshOriginal=meshes[index];
     mag::initializeMeshVertices(meshes[index]);meshChanged=false;
     SetCapture(mainWindow);if(mode==2)moveMeshEdit(p);else repaint();return true;
 }
@@ -2857,23 +2858,20 @@ void renderClean(Graphics& g, const mag::Frame& frame) {
     }
     g.ResetTransform();
 }
-void exportImages(bool gif) {
+fs::path sequenceFile(const fs::path& output,std::size_t frame) {
+    auto index=std::to_wstring(frame+1);index=std::wstring(index.size()<5?5-index.size():0,L'0')+index;
+    return output.parent_path()/(output.stem().wstring()+L"_"+index+L".png");
+}
+void exportImagesTo(const fs::path& output,bool gif) {
     if (std::uint64_t(model.width) * model.height * model.frames.size() > 300000000ull) {
         throw std::runtime_error(
             "Image export exceeds 300 million total pixels; reduce canvas or frame count.");
-    }
-    wchar_t path[32768]{};
-    if (!pick(path,
-              gif ? L"Animated GIF (*.gif)\0*.gif\0\0" : L"PNG sequence prefix (*.png)\0*.png\0\0",
-              gif ? L"gif" : L"png", true)) {
-        return;
     }
     for (const auto& sheet : sheets) {
         if (!sheet.bitmap) {
             throw std::runtime_error("Load all referenced textures before image export.");
         }
     }
-    fs::path output(path);
     CLSID png{0x557cf406, 0x1a04, 0x11d3, {0x9a, 0x73, 0x00, 0x00, 0xf8, 0x1e, 0xf3, 0x2e}};
     std::unique_ptr<mag::GifWriter> writer;
     if (gif) {
@@ -2903,9 +2901,7 @@ void exportImages(bool gif) {
             bitmap.UnlockBits(&bits);
             writer->add(pixels);
         } else {
-            auto index = std::to_wstring(i + 1);
-            index = std::wstring(index.size() < 5 ? 5 - index.size() : 0, L'0') + index;
-            auto file = output.parent_path() / (output.stem().wstring() + L"_" + index + L".png");
+            auto file=sequenceFile(output,i);
             if (bitmap.Save(file.c_str(), &png) != Ok) {
                 throw std::runtime_error("PNG export failed.");
             }
@@ -2915,6 +2911,20 @@ void exportImages(bool gif) {
         writer->finish();
     }
     status(gif ? L"Animated GIF exported." : L"Transparent PNG sequence exported.");
+}
+void exportImages(bool gif) {
+    wchar_t path[32768]{};
+    if(!pick(path,gif?L"Animated GIF (*.gif)\0*.gif\0\0":L"PNG sequence prefix (*.png)\0*.png\0\0",gif?L"gif":L"png",true))return;
+    fs::path output(path);
+    if(!gif)for(std::size_t i=0;i<model.frames.size();++i)if(fs::exists(sequenceFile(output,i))){
+        if(MessageBoxW(mainWindow,L"Some numbered frames already exist. Overwrite them?",L"PNG sequence",MB_YESNO|MB_ICONWARNING)!=IDYES)return;
+        break;
+    }
+    if(gif) {
+        auto temp=output;temp+=L".magtmp_"+std::to_wstring(GetCurrentProcessId());
+        try{exportImagesTo(temp,true);if(!MoveFileExW(temp.c_str(),output.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))throw std::runtime_error("Could not replace GIF output.");}
+        catch(...){std::error_code ec;fs::remove(temp,ec);throw;}
+    }else exportImagesTo(output,false);
 }
 void drawMeshOverlay(Graphics& g,const mag::Frame& frame,RectF r,float scale) {
     int index=selectedMesh();if(index<0||playing||SendDlgItemMessageW(mainWindow,MeshEdit,CB_GETCURSEL,0,0)<=0)return;
@@ -3171,7 +3181,7 @@ void layout(int w, int h) {
     move(AtlasTitle, atlasView.left, top - 18, atlasView.right - atlasView.left, 20);
     move(RigTitle, rigView.left, top - 18, rigView.right - rigView.left, 20);
     set(AtlasTitle, dopeMode && dockMode != 2 ? L"DOPE SHEET" : L"SPRITE SHEET / DRAG TO CROP");
-    int y = top - 18, avail = bottom - top - 180, lh = std::max(24, avail / 3);
+    int y = top - 18, avail = bottom - top - 195, lh = std::max(22, avail / 3);
     for (auto pair : {std::pair{AtlasLabel, AtlasList}, std::pair{SpriteLabel, SpriteList},
                       std::pair{BoneLabel, BoneList}}) {
         move(pair.first, right, y, side - 12, 20);
@@ -3598,7 +3608,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             applyTheme();
             return 0;
         case WM_GETMINMAXINFO:
-            reinterpret_cast<MINMAXINFO*>(lp)->ptMinTrackSize = {1280, 950};
+            reinterpret_cast<MINMAXINFO*>(lp)->ptMinTrackSize = {1280, 920};
             return 0;
         case WM_SIZE:
             if (wp != SIZE_MINIMIZED) {
@@ -4254,6 +4264,34 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     }
     return DefWindowProcW(w, msg, wp, lp);
 }
+int smokeTest(HWND w,const fs::path& fixture) {
+    // Exercise the same controls, project decoder, image renderer and export paths as the application.
+    auto folder=fixture.parent_path()/L"smoke_assets";
+    auto sheet=folder/L"gfx"/L"monsters"/L"1_sheet.png";
+    fs::create_directories(sheet.parent_path());
+    CLSID png{0x557cf406,0x1a04,0x11d3,{0x9a,0x73,0x00,0x00,0xf8,0x1e,0xf3,0x2e}};
+    Bitmap image(2,1,PixelFormat32bppARGB);image.SetPixel(0,0,Color(255,255,0,0));image.SetPixel(1,0,Color(255,0,255,0));
+    if(image.Save(sheet.c_str(),&png)!=Ok)return 71;
+    set(RootPath,folder.wstring());project=mag::importProject(fixture);activateClip(project.active);
+    if(!GetMenu(w)||!GetDlgItem(w,MeshEdit)||!GetDlgItem(w,ShortcutSettings)||sheets.empty()||!sheets[0].bitmap)return 72;
+    RECT client{};GetClientRect(w,&client);layout(client.right,client.bottom);
+    Bitmap rendered(model.width,model.height,PixelFormat32bppARGB);
+    {Graphics g(&rendered);g.Clear(Color(0,0,0,0));renderClean(g,previewFrame(0));}
+    Color pixel;if(rendered.GetPixel(0,0,&pixel)!=Ok||pixel.GetA()==0)return 73;
+    exportImagesTo(folder/L"preview.png",false);exportImagesTo(folder/L"preview.gif",true);
+    Bitmap exported((folder/L"preview_00001.png").c_str());if(exported.GetLastStatus()!=Ok||exported.GetWidth()!=model.width)return 74;
+    switchClip(1);if(meshes.size()!=1)return 75;
+    // Paint and undo an authored mesh vertex through the actual project history.
+    remember();meshes[0].vertices[0].weight=0.75f;restoreHistory(false);
+    if(meshes.empty()||std::abs(meshes[0].vertices[0].weight-0.75f)<1e-5f)return 76;
+    spriteIndex=1;renameBone=false;SendDlgItemMessageW(w,MeshEdit,CB_SETCURSEL,1,0);
+    for(int mode=0;mode<3;++mode) {
+        dockMode=mode;dopeMode=mode==2;layout(client.right,client.bottom);
+        auto screen=GetDC(w);auto dc=CreateCompatibleDC(screen);auto canvas=CreateCompatibleBitmap(screen,client.right,client.bottom);
+        auto old=SelectObject(dc,canvas);draw(dc);SelectObject(dc,old);DeleteObject(canvas);DeleteDC(dc);ReleaseDC(w,screen);
+    }
+    return 0;
+}
 } // namespace
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
@@ -4300,6 +4338,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         CoUninitialize();
         return 1;
     }
+    int argc=0;auto args=CommandLineToArgvW(GetCommandLineW(),&argc);
+    if(args&&argc==3&&std::wstring_view(args[1])==L"--smoke-test"){
+        int code=77;try{code=smokeTest(w,fs::path(args[2]));}catch(...){}
+        LocalFree(args);DestroyWindow(w);closeAudio();sheets.clear();DeleteObject(darkBackground);DeleteObject(darkInput);GdiplusShutdown(token);CoUninitialize();return code;
+    }
+    if(args)LocalFree(args);
     SetTimer(w, autosaveTimer, 60000, nullptr);
     ShowWindow(w, show);
     UpdateWindow(w);

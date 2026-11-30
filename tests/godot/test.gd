@@ -45,7 +45,7 @@ func _run() -> void:
 		quit(7)
 		return
 	player.stop()
-	var multi = Player.play(args[0] + ".mag8.bin", panel, Vector2(100, 80), asset_root, "singing")
+	var multi = Player.play(args[0] + ".mag9.bin", panel, Vector2(100, 80), asset_root, "singing")
 	if multi == null:
 		quit(9)
 		return
@@ -55,6 +55,10 @@ func _run() -> void:
 		return
 	if multi.meshes.size() != 1 or not multi.meshes.has(1):
 		quit(18)
+		return
+	var vertex: Vector3 = multi.meshes[1]["vertices"][0]
+	if not is_equal_approx(vertex.x, 0.15) or not is_equal_approx(vertex.z, 0.35):
+		quit(19)
 		return
 	multi.seek(1)
 	await process_frame
@@ -89,6 +93,11 @@ func _run() -> void:
 	if old == null or old.current_clip != "idle":
 		quit(16)
 		return
+	var mag8 = Player.play(args[0] + ".mag8.bin", panel, Vector2(100, 80), asset_root, "singing")
+	if mag8 == null or mag8.meshes[1]["vertices"][0].z != 0.0 or mag8.meshes[1]["vertices"][-1].z != 1.0:
+		quit(20)
+		return
 	panel.queue_free()
 	await process_frame
+	print("MAG_INTEROP_OK")
 	quit(0)

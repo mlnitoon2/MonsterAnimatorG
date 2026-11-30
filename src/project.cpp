@@ -866,19 +866,33 @@ void reparentBone(Clip& clip, std::uint32_t bone, std::uint32_t parent) {
     }
     remapBones(clip, order);
 }
-void connectRoots(Clip& clip,std::uint32_t root,std::size_t referenceFrame){
-    auto& a=clip.animation;
-    check(root<a.bones.size()&&a.bones[root].parent==noBone&&referenceFrame<a.frames.size(),"Select an existing root bone.");
+void connectRoots(Clip& clip, std::uint32_t root, std::size_t referenceFrame) {
+    auto& a = clip.animation;
+    check(root < a.bones.size() && a.bones[root].parent == noBone &&
+              referenceFrame < a.frames.size(),
+          "Select an existing root bone.");
     ensureTracks(a);
-    const auto mainName=a.bones[root].name;
+    const auto mainName = a.bones[root].name;
     std::vector<std::string> roots;
-    for(std::uint32_t i=0;i<a.bones.size();++i)if(i!=root&&a.bones[i].parent==noBone)roots.push_back(a.bones[i].name);
-    auto index=[&](const std::string& name){for(std::uint32_t i=0;i<a.bones.size();++i)if(a.bones[i].name==name)return i;throw std::invalid_argument("Missing root bone");};
-    for(const auto& name:roots){
-        auto id=index(name),parent=index(mainName);
-        auto keys=rebaseBoneKeys(a,id,parent,referenceFrame,a.boneKeys[id]);
-        bakeTrack(a,{true,id},keys);a.boneKeys[id]=std::move(keys);
-        reparentBone(clip,id,parent);
+    for (std::uint32_t i = 0; i < a.bones.size(); ++i) {
+        if (i != root && a.bones[i].parent == noBone) {
+            roots.push_back(a.bones[i].name);
+        }
+    }
+    auto index = [&](const std::string& name) {
+        for (std::uint32_t i = 0; i < a.bones.size(); ++i) {
+            if (a.bones[i].name == name) {
+                return i;
+            }
+        }
+        throw std::invalid_argument("Missing root bone");
+    };
+    for (const auto& name : roots) {
+        auto id = index(name), parent = index(mainName);
+        auto keys = rebaseBoneKeys(a, id, parent, referenceFrame, a.boneKeys[id]);
+        bakeTrack(a, {true, id}, keys);
+        a.boneKeys[id] = std::move(keys);
+        reparentBone(clip, id, parent);
     }
 }
 KeyTrack moveKeys(const KeyTrack& track, std::size_t first, std::size_t last, int offset,

@@ -63,7 +63,7 @@ void syncSharedRig(Project& p, std::uint32_t source);
 void deleteSprite(Clip& clip, std::uint32_t sprite);
 void deleteBoneSubtree(Clip& clip, std::uint32_t bone);
 void reparentBone(Clip& clip, std::uint32_t bone, std::uint32_t parent);
-void connectRoots(Clip& clip,std::uint32_t root,std::size_t referenceFrame);
+void connectRoots(Clip& clip, std::uint32_t root, std::size_t referenceFrame);
 KeyTrack moveKeys(const KeyTrack& track, std::size_t first, std::size_t last, int offset,
                   std::size_t frameCount);
 MeshBinding bindMesh(const Animation& a, std::size_t frame, std::uint32_t sprite,

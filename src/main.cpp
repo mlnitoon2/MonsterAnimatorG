@@ -2,12 +2,15 @@
 #include <commdlg.h>
 #include <commctrl.h>
 #include <shlobj.h>
+#include <algorithm>
+using std::min;
+using std::max;
 #include <gdiplus.h>
 #include <windowsx.h>
 
 #include "mag/animation.hpp"
-#include <algorithm>
 #include <cmath>
+#include <utility>
 #include <cstring>
 #include <filesystem>
 #include <memory>
@@ -22,7 +25,7 @@ enum Id {
     NewFile=100, ImportBin, ExportBin, ImportSheet, BrowseRoot, RootPath,
     AtlasList, SpriteList, BoneList, CropTool, BoneTool, NameField, Rename,
     Attach, Timeline, FrameCount, FPS, Loop, Apply, Status, FrameLabel, CanvasW, CanvasH,
-    AtlasTitle, RigTitle, RootLabel, AtlasLabel, SpriteLabel, BoneLabel, NameLabel,
+    PlaceTool, AtlasTitle, RigTitle, RootLabel, AtlasLabel, SpriteLabel, BoneLabel, NameLabel,
     TimelineLabel, FramesLabel, FPSLabel, CanvasLabel
 };
 struct Sheet {
@@ -53,7 +56,7 @@ mag::Animation model;
 std::vector<Sheet> sheets;
 fs::path assetRoot;
 int atlasIndex=-1, spriteIndex=-1, boneIndex=-1, frameIndex=0;
-bool boneMode=false, dragging=false, dirty=false;
+bool boneMode=false, placeMode=false, dragging=false, dirty=false;
 POINT dragStart{},dragEnd{};
 RECT atlasView{},rigView{};
 HWND mainWindow=nullptr;
@@ -133,7 +136,7 @@ bool discard() {
 void reset() {
     model={}; model.width=512; model.height=512; mag::initialize(model);
     sheets.clear(); atlasIndex=spriteIndex=boneIndex=-1; frameIndex=0;
-    dirty=false; boneMode=false;
+    dirty=false; boneMode=false; placeMode=false;
     set(NameField,L""); refreshLists(); refreshSettings(); status(L"Import a sprite sheet to start.");
 }
 bool pick(wchar_t (&path)[32768],const wchar_t* filter,const wchar_t* ext,bool save) {
@@ -212,7 +215,7 @@ void importSheet() {
     auto s=readSheet(full);
     model.atlases.push_back({relative,s.bitmap->GetWidth(),s.bitmap->GetHeight()});
     sheets.push_back(std::move(s)); atlasIndex=static_cast<int>(sheets.size()-1);
-    dirty=true; boneMode=false; refreshLists(); repaint();
+    dirty=true; boneMode=false; placeMode=false; refreshLists(); repaint();
     status(L"Drag a rectangle in the sprite sheet to create a sprite.");
 }
 void importBin() {
@@ -267,6 +270,7 @@ PointF atlasPoint(POINT p) {
 bool contains(const RectF& r,POINT p) { return p.x>=r.X && p.y>=r.Y && p.x<r.GetRight() && p.y<r.GetBottom(); }
 bool canCrop() { return atlasIndex>=0 && static_cast<std::size_t>(atlasIndex)<sheets.size() && sheets[atlasIndex].bitmap!=nullptr; }
 void createSprite() {
+    if (std::abs(dragStart.x-dragEnd.x)<2 || std::abs(dragStart.y-dragEnd.y)<2) return;
     const auto a=atlasPoint(dragStart),b=atlasPoint(dragEnd);
     auto x=static_cast<std::uint32_t>(std::floor(std::min(a.X,b.X)));
     auto y=static_cast<std::uint32_t>(std::floor(std::min(a.Y,b.Y)));
@@ -341,6 +345,23 @@ void attachSprite() {
         }
     sprite.bone=next; dirty=true; repaint(); status(L"Sprite attachment updated.");
 }
+void placeSprite(POINT point) {
+    if (spriteIndex<0) throw std::runtime_error("Select a sprite to place.");
+    const auto r=fitted(rigView,float(model.width),float(model.height));
+    if (!contains(r,point)) return;
+    const auto& sprite=model.sprites[spriteIndex];
+    PointF p{(point.x-r.X)*model.width/r.Width,(point.y-r.Y)*model.height/r.Height};
+    if (sprite.bone!=mag::noBone) p=worldBones(model.frames[frameIndex])[sprite.bone].inverse(p.X,p.Y);
+    const auto& frame=model.frames[frameIndex];
+    const auto it=std::find_if(frame.sprites.begin(),frame.sprites.end(),[](const auto& entry) {
+        return entry.sprite==static_cast<std::uint32_t>(spriteIndex);
+    });
+    if (it==frame.sprites.end()) throw std::runtime_error("Sprite is not visible on the selected frame.");
+    const float dx=p.X-it->pose.x,dy=p.Y-it->pose.y;
+    for (auto& f:model.frames) for (auto& entry:f.sprites)
+        if (entry.sprite==static_cast<std::uint32_t>(spriteIndex)) { entry.pose.x+=dx; entry.pose.y+=dy; }
+    dirty=true; repaint(); status(L"Sprite positioned across the rig, without creating animation keys.");
+}
 bool renameBone=false;
 void renameSelected() {
     const auto value=utf8(textOf(NameField));
@@ -398,7 +419,7 @@ void draw(HDC dc) {
         if (s.bone!=mag::noBone) { t=compose(world[s.bone],t); opacity*=alpha[s.bone]; }
         Matrix m(t.a*scale,t.b*scale,t.c*scale,t.d*scale,r.X+t.x*scale,r.Y+t.y*scale);
         g.SetTransform(&m);
-        ColorMatrix cm={{1,0,0,0,0},{0,1,0,0,0},{0,0,1,0,0},{0,0,0,opacity,0},{0,0,0,0,1}};
+        ColorMatrix cm={{{1,0,0,0,0},{0,1,0,0,0},{0,0,1,0,0},{0,0,0,opacity,0},{0,0,0,0,1}}};
         ImageAttributes attr; attr.SetColorMatrix(&cm);
         g.DrawImage(sheet.bitmap.get(),RectF(-s.pivotX,-s.pivotY,float(s.crop.width),float(s.crop.height)),
                     float(s.crop.x),float(s.crop.y),float(s.crop.width),float(s.crop.height),UnitPixel,&attr);
@@ -417,7 +438,7 @@ void layout(int w,int h) {
     int top=94,bottom=h-152,side=252,mid=(w-side-36)/2;
     int right=w-side;
     for (int i=0;i<4;++i) move(NewFile+i,12+i*125,10,116,30);
-    move(CropTool,520,10,110,30); move(BoneTool,638,10,110,30);
+    move(CropTool,520,10,110,30); move(BoneTool,638,10,110,30); move(PlaceTool,756,10,110,30);
     move(RootLabel,12,53,80,24); move(RootPath,90,50,w-220,25); move(BrowseRoot,w-120,50,108,25);
     move(AtlasTitle,12,top-18,mid,20); move(RigTitle,mid+24,top-18,mid,20);
     atlasView={12,top,12+mid,bottom}; rigView={24+mid,top,24+2*mid,bottom};
@@ -438,7 +459,7 @@ void layout(int w,int h) {
 }
 void createUI() {
     button(NewFile,L"New"); button(ImportBin,L"Import BIN"); button(ExportBin,L"Export BIN"); button(ImportSheet,L"Import PNG");
-    button(CropTool,L"Crop sprite"); button(BoneTool,L"Create bone");
+    button(CropTool,L"Crop sprite"); button(BoneTool,L"Create bone"); button(PlaceTool,L"Place sprite");
     label(RootLabel,L"Asset root"); edit(RootPath,assetRoot.c_str()); button(BrowseRoot,L"Browse...");
     label(AtlasTitle,L"SPRITE SHEET / DRAG TO CROP"); label(RigTitle,L"RIG / CLICK TO PLACE BONE");
     label(AtlasLabel,L"Texture paths"); list(AtlasList); label(SpriteLabel,L"Sprites"); list(SpriteList);
@@ -484,8 +505,9 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp) {
             case ExportBin: exportBin(); break;
             case ImportSheet: importSheet(); break;
             case BrowseRoot: if(chooseRoot()) reloadSheets(); break;
-            case CropTool: boneMode=false; status(L"Drag over the sprite sheet to crop a sprite."); break;
-            case BoneTool: boneMode=true; status(L"Click in the rig viewport to create a bone under the selected parent."); break;
+            case CropTool: boneMode=false; placeMode=false; status(L"Drag over the sprite sheet to crop a sprite."); break;
+            case BoneTool: boneMode=true; placeMode=false; status(L"Click in the rig viewport to create a bone under the selected parent."); break;
+            case PlaceTool: placeMode=true; boneMode=false; status(L"Select a sprite and click in the rig viewport to position it."); break;
             case Rename: renameSelected(); break;
             case Attach: attachSprite(); break;
             case Apply: applySettings(); break;
@@ -500,9 +522,10 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp) {
             } return 0;
         case WM_LBUTTONDOWN: {
             POINT p{GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};
-            if (!boneMode && canCrop() && contains(atlasRect(),p)) {
+            if (!boneMode && !placeMode && canCrop() && contains(atlasRect(),p)) {
                 dragStart=dragEnd=p; dragging=true; SetCapture(w);
             } else if (boneMode && PtInRect(&rigView,p)) { createBone(p); renameBone=true; }
+            else if (placeMode && PtInRect(&rigView,p)) placeSprite(p);
             return 0;
         }
         case WM_MOUSEMOVE: if (dragging) { dragEnd={GET_X_LPARAM(lp),GET_Y_LPARAM(lp)}; repaint(); } return 0;

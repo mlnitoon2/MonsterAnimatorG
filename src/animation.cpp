@@ -161,27 +161,36 @@ Bytes payload(const Animation& a) {
     }
     Writer meta;
     if (!a.boneKeys.empty() || !a.spriteKeys.empty()) {
-        check(a.boneKeys.size()==a.bones.size() && a.spriteKeys.size()==a.sprites.size());
+        check(a.boneKeys.size() == a.bones.size() && a.spriteKeys.size() == a.sprites.size());
         meta.u32(static_cast<std::uint32_t>(a.boneKeys.size()));
         meta.u32(static_cast<std::uint32_t>(a.spriteKeys.size()));
-        auto writeTracks=[&](const std::vector<KeyTrack>& tracks,bool bone) {
-            for (const auto& track:tracks) {
-                check(!track.empty() && track.size()<=a.frames.size());
+        auto writeTracks = [&](const std::vector<KeyTrack>& tracks, bool bone) {
+            for (const auto& track : tracks) {
+                check(!track.empty() && track.size() <= a.frames.size());
                 meta.u32(static_cast<std::uint32_t>(track.size()));
-                for (const auto& [frame,p]:track) {
-                    check(frame<a.frames.size() && (!bone || p.has_value()));
-                    meta.u32(static_cast<std::uint32_t>(frame)); meta.u32(p?1:0);
-                    if (p) meta.pose(*p);
-                    auto c=track.curve(frame);
-                    check(static_cast<unsigned>(c.ease)<=12 && static_cast<unsigned>(c.direction)<=3);
-                    check(c.x1>=0 && c.x1<=1 && c.x2>=0 && c.x2<=1 &&
-                          std::isfinite(c.y1) && std::isfinite(c.y2) && std::abs(c.y1)<=10 && std::abs(c.y2)<=10);
-                    meta.u32(static_cast<std::uint32_t>(c.ease)); meta.u32(static_cast<std::uint32_t>(c.direction));
-                    meta.f32(c.x1); meta.f32(c.y1); meta.f32(c.x2); meta.f32(c.y2);
+                for (const auto& [frame, p] : track) {
+                    check(frame < a.frames.size() && (!bone || p.has_value()));
+                    meta.u32(static_cast<std::uint32_t>(frame));
+                    meta.u32(p ? 1 : 0);
+                    if (p) {
+                        meta.pose(*p);
+                    }
+                    auto c = track.curve(frame);
+                    check(static_cast<unsigned>(c.ease) <= 12 &&
+                          static_cast<unsigned>(c.direction) <= 3);
+                    check(c.x1 >= 0 && c.x1 <= 1 && c.x2 >= 0 && c.x2 <= 1 && std::isfinite(c.y1) &&
+                          std::isfinite(c.y2) && std::abs(c.y1) <= 10 && std::abs(c.y2) <= 10);
+                    meta.u32(static_cast<std::uint32_t>(c.ease));
+                    meta.u32(static_cast<std::uint32_t>(c.direction));
+                    meta.f32(c.x1);
+                    meta.f32(c.y1);
+                    meta.f32(c.x2);
+                    meta.f32(c.y2);
                 }
             }
         };
-        writeTracks(a.boneKeys,true); writeTracks(a.spriteKeys,false);
+        writeTracks(a.boneKeys, true);
+        writeTracks(a.spriteKeys, false);
     }
     w.blob(meta.data);
     return std::move(w.data);
@@ -212,8 +221,9 @@ std::vector<std::uint8_t> encode(const Animation& a) {
 }
 Animation decode(std::span<const std::uint8_t> bytes) {
     Reader header{bytes};
-    const auto signature=header.u32(),version=header.u32();
-    check((signature==magic && version==formatVersion) || (signature==0x3347414d && version==3));
+    const auto signature = header.u32(), version = header.u32();
+    check((signature == magic && version == formatVersion) ||
+          (signature == 0x3347414d && version == 3));
     const auto rawSize = header.u32(), packedSize = header.u32();
     check(rawSize >= 48 && rawSize <= maxPayload && packedSize == header.left() &&
           packedSize <= compressBound(rawSize));
@@ -267,28 +277,36 @@ Animation decode(std::span<const std::uint8_t> bytes) {
         }
         a.frames.push_back(std::move(f));
     }
-    if (version==4) {
-        auto bytes=r.blob(maxPayload);
+    if (version == 4) {
+        auto bytes = r.blob(maxPayload);
         if (!bytes.empty()) {
             Reader m{bytes};
-            check(m.u32()==nb && m.u32()==ns);
-            auto readTracks=[&](std::vector<KeyTrack>& tracks,std::uint32_t n,bool bone) {
-                for (std::uint32_t i=0;i<n;++i) {
+            check(m.u32() == nb && m.u32() == ns);
+            auto readTracks = [&](std::vector<KeyTrack>& tracks, std::uint32_t n, bool bone) {
+                for (std::uint32_t i = 0; i < n; ++i) {
                     KeyTrack t;
-                    const auto count=m.u32(); check(count>0 && count<=nf && count<=m.left()/32);
-                    for (std::uint32_t j=0;j<count;++j) {
-                        const auto frame=m.u32(),visible=m.u32();
-                        check(frame<nf && visible<=1 && (!bone || visible) && (t.empty() || frame>t.rbegin()->first));
-                        t[frame]=visible?std::optional<Pose>(m.pose()):std::nullopt;
-                        Curve c; c.ease=static_cast<Ease>(m.u32()); c.direction=static_cast<Direction>(m.u32());
-                        c.x1=m.f32(); c.y1=m.f32(); c.x2=m.f32(); c.y2=m.f32();
-                        t.curves[frame]=c;
+                    const auto count = m.u32();
+                    check(count > 0 && count <= nf && count <= m.left() / 32);
+                    for (std::uint32_t j = 0; j < count; ++j) {
+                        const auto frame = m.u32(), visible = m.u32();
+                        check(frame < nf && visible <= 1 && (!bone || visible) &&
+                              (t.empty() || frame > t.rbegin()->first));
+                        t[frame] = visible ? std::optional<Pose>(m.pose()) : std::nullopt;
+                        Curve c;
+                        c.ease = static_cast<Ease>(m.u32());
+                        c.direction = static_cast<Direction>(m.u32());
+                        c.x1 = m.f32();
+                        c.y1 = m.f32();
+                        c.x2 = m.f32();
+                        c.y2 = m.f32();
+                        t.curves[frame] = c;
                     }
                     tracks.push_back(std::move(t));
                 }
             };
-            readTracks(a.boneKeys,nb,true); readTracks(a.spriteKeys,ns,false);
-            check(m.left()==0);
+            readTracks(a.boneKeys, nb, true);
+            readTracks(a.spriteKeys, ns, false);
+            check(m.left() == 0);
         }
     }
     check(r.left() == 0);

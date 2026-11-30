@@ -16,19 +16,33 @@ inline constexpr std::uint32_t maxPayload = 128u * 1024u * 1024u;
 struct Pose {
     float x = 0, y = 0, rotation = 0, scaleX = 1, scaleY = 1, opacity = 1;
 };
-enum class Ease : std::uint32_t { Linear, Hold, Sine, Quad, Cubic, Quart, Quint, Expo, Circ, Back, Elastic, Bounce, Bezier };
+enum class Ease : std::uint32_t {
+    Linear,
+    Hold,
+    Sine,
+    Quad,
+    Cubic,
+    Quart,
+    Quint,
+    Expo,
+    Circ,
+    Back,
+    Elastic,
+    Bounce,
+    Bezier
+};
 enum class Direction : std::uint32_t { In, Out, InOut, OutIn };
 struct Curve {
     Ease ease = Ease::Linear;
     Direction direction = Direction::InOut;
-    float x1=0.25f,y1=0.1f,x2=0.25f,y2=1.0f;
+    float x1 = 0.25f, y1 = 0.1f, x2 = 0.25f, y2 = 1.0f;
 };
-struct KeyTrack : std::map<std::size_t,std::optional<Pose>> {
-    using std::map<std::size_t,std::optional<Pose>>::map;
-    std::map<std::size_t,Curve> curves; // Outgoing segment at each key.
+struct KeyTrack : std::map<std::size_t, std::optional<Pose>> {
+    using std::map<std::size_t, std::optional<Pose>>::map;
+    std::map<std::size_t, Curve> curves; // Outgoing segment at each key.
     Curve curve(std::size_t index) const {
-        auto it=curves.find(index);
-        return it==curves.end()?Curve{}:it->second;
+        auto it = curves.find(index);
+        return it == curves.end() ? Curve{} : it->second;
     }
 };
 struct Crop {
@@ -67,8 +81,8 @@ struct Animation {
     std::vector<KeyTrack> boneKeys, spriteKeys; // Optional editor metadata.
 };
 
-// MAG4 container (MAG3 accepted on read): magic, u32 version, u32 raw size, u32 compressed size, zlib stream.
-// Payload: u64 builddate, u64 creationdate, u32 loop, fps, width, height,
+// MAG4 container (MAG3 accepted on read): magic, u32 version, u32 raw size, u32 compressed size,
+// zlib stream. Payload: u64 builddate, u64 creationdate, u32 loop, fps, width, height,
 // atlas/bone/sprite/frame counts (u32), followed by the arrays in that order.
 // Strings/blobs: u32 byte length followed by bytes; strings are UTF-8.
 // Atlas: relative path, width, height. No image bytes. Bone: name, parent index (noBone for root).

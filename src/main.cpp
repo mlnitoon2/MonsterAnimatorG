@@ -80,9 +80,24 @@ enum Id {
     ScaleXLabel,
     ScaleYLabel,
     OpacityLabel,
-    BindingLabel, Undo, Redo, CurveType, CurveDir, CurveLabel, DirectionLabel,
-    BezierX1, BezierY1, BezierX2, BezierY2, BezierLabel, ApplyCurve,
-    PivotX, PivotY, PivotLabel, ApplyPivot, ResetZoom
+    BindingLabel,
+    Undo,
+    Redo,
+    CurveType,
+    CurveDir,
+    CurveLabel,
+    DirectionLabel,
+    BezierX1,
+    BezierY1,
+    BezierX2,
+    BezierY2,
+    BezierLabel,
+    ApplyCurve,
+    PivotX,
+    PivotY,
+    PivotLabel,
+    ApplyPivot,
+    ResetZoom
 };
 struct Sheet {
     std::unique_ptr<Bitmap> bitmap;
@@ -131,13 +146,15 @@ std::chrono::steady_clock::time_point playbackStart;
 int playbackFrame = 0;
 constexpr UINT_PTR playbackTimer = 1;
 constexpr float pi = 3.14159265358979323846f;
-struct ViewZoom { float zoom=1, x=0, y=0; };
+struct ViewZoom {
+    float zoom = 1, x = 0, y = 0;
+};
 ViewZoom atlasZoom, rigZoom;
 std::vector<std::vector<std::uint8_t>> undoStack, redoStack;
 std::optional<mag::Target> dragTarget;
 mag::Pose dragOriginal, dragPreview;
 PointF dragLocal;
-bool panning=false, panAtlas=false;
+bool panning = false, panAtlas = false;
 POINT panLast{};
 
 std::wstring wide(const std::string& str) {
@@ -252,10 +269,13 @@ mag::KeyTrack& track(mag::Target target) {
     return (target.bone ? boneKeys : spriteKeys).at(target.index);
 }
 void captureKeys() {
-    if (model.boneKeys.size()==model.bones.size() && model.spriteKeys.size()==model.sprites.size() &&
+    if (model.boneKeys.size() == model.bones.size() &&
+        model.spriteKeys.size() == model.sprites.size() &&
         (!model.boneKeys.empty() || !model.spriteKeys.empty())) {
-        boneKeys=std::move(model.boneKeys); spriteKeys=std::move(model.spriteKeys);
-        model.boneKeys.clear(); model.spriteKeys.clear();
+        boneKeys = std::move(model.boneKeys);
+        spriteKeys = std::move(model.spriteKeys);
+        model.boneKeys.clear();
+        model.spriteKeys.clear();
         return;
     }
     boneKeys.clear();
@@ -268,32 +288,45 @@ void captureKeys() {
     }
 }
 std::vector<std::uint8_t> snapshot() {
-    model.boneKeys=boneKeys; model.spriteKeys=spriteKeys;
+    model.boneKeys = boneKeys;
+    model.spriteKeys = spriteKeys;
     try {
-        auto bytes=mag::encode(model);
-        model.boneKeys.clear(); model.spriteKeys.clear();
+        auto bytes = mag::encode(model);
+        model.boneKeys.clear();
+        model.spriteKeys.clear();
         return bytes;
     } catch (...) {
-        model.boneKeys.clear(); model.spriteKeys.clear(); throw;
+        model.boneKeys.clear();
+        model.spriteKeys.clear();
+        throw;
     }
 }
-void pushHistory(std::vector<std::vector<std::uint8_t>>& stack,std::vector<std::uint8_t> data) {
-    constexpr std::size_t budget=64*1024*1024;
-    if (data.size()>budget) throw std::runtime_error("Project too large for undo history.");
-    std::size_t total=data.size();
-    for (const auto& item:stack) total+=item.size();
-    while (!stack.empty() && (stack.size()>=24 || total>budget)) {
-        total-=stack.front().size(); stack.erase(stack.begin());
+void pushHistory(std::vector<std::vector<std::uint8_t>>& stack, std::vector<std::uint8_t> data) {
+    constexpr std::size_t budget = 64 * 1024 * 1024;
+    if (data.size() > budget) {
+        throw std::runtime_error("Project too large for undo history.");
+    }
+    std::size_t total = data.size();
+    for (const auto& item : stack) {
+        total += item.size();
+    }
+    while (!stack.empty() && (stack.size() >= 24 || total > budget)) {
+        total -= stack.front().size();
+        stack.erase(stack.begin());
     }
     stack.push_back(std::move(data));
 }
 void remember() {
-    pushHistory(undoStack,snapshot()); redoStack.clear();
+    pushHistory(undoStack, snapshot());
+    redoStack.clear();
 }
-void clearHistory() { undoStack.clear(); redoStack.clear(); }
+void clearHistory() {
+    undoStack.clear();
+    redoStack.clear();
+}
 void refreshHistory() {
-    EnableWindow(GetDlgItem(mainWindow,Undo),!undoStack.empty());
-    EnableWindow(GetDlgItem(mainWindow,Redo),!redoStack.empty());
+    EnableWindow(GetDlgItem(mainWindow, Undo), !undoStack.empty());
+    EnableWindow(GetDlgItem(mainWindow, Redo), !redoStack.empty());
 }
 std::wstring decimal(float v) {
     auto text = std::to_wstring(v);
@@ -334,20 +367,28 @@ void refreshInspector() {
     set(InspectorLabel, title);
     mag::Curve curve;
     if (target) {
-        auto& keys=track(*target);
-        auto it=keys.upper_bound(frameIndex);
-        if (it!=keys.begin()) curve=keys.curve(std::prev(it)->first);
+        auto& keys = track(*target);
+        auto it = keys.upper_bound(frameIndex);
+        if (it != keys.begin()) {
+            curve = keys.curve(std::prev(it)->first);
+        }
     }
-    SendDlgItemMessageW(mainWindow,CurveType,CB_SETCURSEL,static_cast<WPARAM>(curve.ease),0);
-    SendDlgItemMessageW(mainWindow,CurveDir,CB_SETCURSEL,static_cast<WPARAM>(curve.direction),0);
-    set(BezierX1,decimal(curve.x1)); set(BezierY1,decimal(curve.y1));
-    set(BezierX2,decimal(curve.x2)); set(BezierY2,decimal(curve.y2));
-    for (int id:{CurveType,CurveDir,BezierX1,BezierY1,BezierX2,BezierY2,ApplyCurve})
-        EnableWindow(GetDlgItem(mainWindow,id),target.has_value() && !playing);
-    const bool sprite=target && !target->bone;
-    for (int id:{PivotX,PivotY,ApplyPivot}) EnableWindow(GetDlgItem(mainWindow,id),sprite && !playing);
-    set(PivotX,sprite?decimal(model.sprites[target->index].pivotX):L"0");
-    set(PivotY,sprite?decimal(model.sprites[target->index].pivotY):L"0");
+    SendDlgItemMessageW(mainWindow, CurveType, CB_SETCURSEL, static_cast<WPARAM>(curve.ease), 0);
+    SendDlgItemMessageW(mainWindow, CurveDir, CB_SETCURSEL, static_cast<WPARAM>(curve.direction),
+                        0);
+    set(BezierX1, decimal(curve.x1));
+    set(BezierY1, decimal(curve.y1));
+    set(BezierX2, decimal(curve.x2));
+    set(BezierY2, decimal(curve.y2));
+    for (int id : {CurveType, CurveDir, BezierX1, BezierY1, BezierX2, BezierY2, ApplyCurve}) {
+        EnableWindow(GetDlgItem(mainWindow, id), target.has_value() && !playing);
+    }
+    const bool sprite = target && !target->bone;
+    for (int id : {PivotX, PivotY, ApplyPivot}) {
+        EnableWindow(GetDlgItem(mainWindow, id), sprite && !playing);
+    }
+    set(PivotX, sprite ? decimal(model.sprites[target->index].pivotX) : L"0");
+    set(PivotY, sprite ? decimal(model.sprites[target->index].pivotY) : L"0");
     refreshHistory();
     std::wstring binding = L"Select a sprite and bone, then Bind / unbind.";
     if (spriteIndex >= 0) {
@@ -448,7 +489,9 @@ bool discard() {
 }
 void reset() {
     pausePlayback();
-    clearHistory(); atlasZoom={}; rigZoom={};
+    clearHistory();
+    atlasZoom = {};
+    rigZoom = {};
     model = {};
     model.width = 512;
     model.height = 512;
@@ -605,7 +648,9 @@ void importBin() {
     }
     auto next = mag::importBin(path);
     model = std::move(next);
-    clearHistory(); atlasZoom={}; rigZoom={};
+    clearHistory();
+    atlasZoom = {};
+    rigZoom = {};
     captureKeys();
     renameBone = false;
     dirty = false;
@@ -644,7 +689,7 @@ void applySettings() {
             auto& keys = track(target);
             const auto last = mag::poseAt(model, target, count - 1);
             keys.erase(keys.lower_bound(count), keys.end());
-            keys.curves.erase(keys.curves.lower_bound(count),keys.curves.end());
+            keys.curves.erase(keys.curves.lower_bound(count), keys.curves.end());
             keys[count - 1] = last;
         };
         for (std::uint32_t i = 0; i < model.bones.size(); ++i) {
@@ -675,8 +720,9 @@ void exportBin() {
     if (!pick(path, L"MonsterAnimatorG (*.bin)\0*.bin\0\0", L"bin", true)) {
         return;
     }
-    auto saved=model;
-    saved.boneKeys=boneKeys; saved.spriteKeys=spriteKeys;
+    auto saved = model;
+    saved.boneKeys = boneKeys;
+    saved.spriteKeys = spriteKeys;
     mag::exportBin(path, saved);
     dirty = false;
     status(L"Exported MAG4 BIN with original keys, curves and baked frames.");
@@ -686,16 +732,19 @@ RectF fitted(const RECT& r, float w, float h) {
     return {float(r.left) + (float(r.right - r.left) - w * s) / 2,
             float(r.top) + (float(r.bottom - r.top) - h * s) / 2, w * s, h * s};
 }
-RectF zoomed(RectF r,const ViewZoom& z) {
-    r.X+=(r.Width-r.Width*z.zoom)/2+z.x;
-    r.Y+=(r.Height-r.Height*z.zoom)/2+z.y;
-    r.Width*=z.zoom; r.Height*=z.zoom;
+RectF zoomed(RectF r, const ViewZoom& z) {
+    r.X += (r.Width - r.Width * z.zoom) / 2 + z.x;
+    r.Y += (r.Height - r.Height * z.zoom) / 2 + z.y;
+    r.Width *= z.zoom;
+    r.Height *= z.zoom;
     return r;
 }
-RectF rigRect() { return zoomed(fitted(rigView,float(model.width),float(model.height)),rigZoom); }
+RectF rigRect() {
+    return zoomed(fitted(rigView, float(model.width), float(model.height)), rigZoom);
+}
 RectF atlasRect() {
     const auto& a = model.atlases[atlasIndex];
-    return zoomed(fitted(atlasView, float(a.width), float(a.height)),atlasZoom);
+    return zoomed(fitted(atlasView, float(a.width), float(a.height)), atlasZoom);
 }
 PointF atlasPoint(POINT p) {
     const auto r = atlasRect();
@@ -813,8 +862,10 @@ void writeKey(mag::Target target, std::optional<mag::Pose> pose) {
     remember();
     auto& keys = track(target);
     if (!keys.contains(frameIndex)) {
-        auto prev=keys.upper_bound(frameIndex);
-        if (prev!=keys.begin()) keys.curves[frameIndex]=keys.curve(std::prev(prev)->first);
+        auto prev = keys.upper_bound(frameIndex);
+        if (prev != keys.begin()) {
+            keys.curves[frameIndex] = keys.curve(std::prev(prev)->first);
+        }
     }
     keys[frameIndex] = pose;
     mag::bakeTrack(model, target, keys);
@@ -837,28 +888,48 @@ float fieldFloat(int id, float lower, float upper) {
 }
 mag::Curve readCurve() {
     mag::Curve c;
-    const auto e=SendDlgItemMessageW(mainWindow,CurveType,CB_GETCURSEL,0,0);
-    const auto d=SendDlgItemMessageW(mainWindow,CurveDir,CB_GETCURSEL,0,0);
-    if (e<0 || e>12 || d<0 || d>3) throw std::invalid_argument("Select a curve.");
-    c.ease=static_cast<mag::Ease>(e); c.direction=static_cast<mag::Direction>(d);
-    c.x1=fieldFloat(BezierX1,0,1); c.y1=fieldFloat(BezierY1,-10,10);
-    c.x2=fieldFloat(BezierX2,0,1); c.y2=fieldFloat(BezierY2,-10,10);
+    const auto e = SendDlgItemMessageW(mainWindow, CurveType, CB_GETCURSEL, 0, 0);
+    const auto d = SendDlgItemMessageW(mainWindow, CurveDir, CB_GETCURSEL, 0, 0);
+    if (e < 0 || e > 12 || d < 0 || d > 3) {
+        throw std::invalid_argument("Select a curve.");
+    }
+    c.ease = static_cast<mag::Ease>(e);
+    c.direction = static_cast<mag::Direction>(d);
+    c.x1 = fieldFloat(BezierX1, 0, 1);
+    c.y1 = fieldFloat(BezierY1, -10, 10);
+    c.x2 = fieldFloat(BezierX2, 0, 1);
+    c.y2 = fieldFloat(BezierY2, -10, 10);
     return c;
 }
 void setCurve() {
-    const auto target=selectedTarget(); if (!target) return;
-    auto c=readCurve();
-    auto& keys=track(*target);
-    if (!keys.contains(frameIndex)) { status(L"Select an existing key to change its outgoing curve."); return; }
-    remember(); keys.curves[frameIndex]=c;
-    mag::bakeTrack(model,*target,keys); dirty=true; refreshTimeline();
+    const auto target = selectedTarget();
+    if (!target) {
+        return;
+    }
+    auto c = readCurve();
+    auto& keys = track(*target);
+    if (!keys.contains(frameIndex)) {
+        status(L"Select an existing key to change its outgoing curve.");
+        return;
+    }
+    remember();
+    keys.curves[frameIndex] = c;
+    mag::bakeTrack(model, *target, keys);
+    dirty = true;
+    refreshTimeline();
     status(L"Outgoing easing updated.");
 }
 void setPivot() {
-    const auto target=selectedTarget(); if (!target || target->bone) return;
-    const float x=fieldFloat(PivotX,-100000,100000),y=fieldFloat(PivotY,-100000,100000);
-    remember(); mag::changePivot(model,target->index,x,y,track(*target));
-    dirty=true; refreshTimeline(); status(L"Sprite pivot updated; authored key positions compensated.");
+    const auto target = selectedTarget();
+    if (!target || target->bone) {
+        return;
+    }
+    const float x = fieldFloat(PivotX, -100000, 100000), y = fieldFloat(PivotY, -100000, 100000);
+    remember();
+    mag::changePivot(model, target->index, x, y, track(*target));
+    dirty = true;
+    refreshTimeline();
+    status(L"Sprite pivot updated; authored key positions compensated.");
 }
 void setKey() {
     const auto target = selectedTarget();
@@ -871,10 +942,11 @@ void setKey() {
                 fieldFloat(ScaleX, -1000, 1000),
                 fieldFloat(ScaleY, -1000, 1000),
                 fieldFloat(Opacity, 0, 1)};
-    const auto curve=readCurve();
+    const auto curve = readCurve();
     writeKey(*target, p);
-    track(*target).curves[frameIndex]=curve;
-    mag::bakeTrack(model,*target,track(*target)); refreshTimeline();
+    track(*target).curves[frameIndex] = curve;
+    mag::bakeTrack(model, *target, track(*target));
+    refreshTimeline();
     status(L"Key saved. Between keys the transform is interpolated automatically.");
 }
 void deleteKey() {
@@ -888,7 +960,8 @@ void deleteKey() {
         return;
     }
     remember();
-    keys.erase(frameIndex); keys.curves.erase(frameIndex);
+    keys.erase(frameIndex);
+    keys.curves.erase(frameIndex);
     mag::bakeTrack(model, *target, keys);
     dirty = true;
     refreshTimeline();
@@ -969,83 +1042,140 @@ void renameSelected() {
     refreshTimeline();
 }
 void restoreHistory(bool redo) {
-    auto& from=redo?redoStack:undoStack; auto& to=redo?undoStack:redoStack;
-    if (from.empty()) return;
-    auto restored=mag::decode(from.back());
-    pushHistory(to,snapshot()); from.pop_back();
-    model=std::move(restored); captureKeys();
-    atlasIndex=std::min(atlasIndex,static_cast<int>(model.atlases.size())-1);
-    spriteIndex=std::min(spriteIndex,static_cast<int>(model.sprites.size())-1);
-    boneIndex=std::min(boneIndex,static_cast<int>(model.bones.size())-1);
-    dirty=true; refreshLists(); refreshSettings(); reloadSheets();
-    set(NameField,renameBone && boneIndex>=0?wide(model.bones[boneIndex].name):
-        spriteIndex>=0?wide(model.sprites[spriteIndex].name):L"");
-    status(redo?L"Redone.":L"Undone.");
+    auto& from = redo ? redoStack : undoStack;
+    auto& to = redo ? undoStack : redoStack;
+    if (from.empty()) {
+        return;
+    }
+    auto restored = mag::decode(from.back());
+    pushHistory(to, snapshot());
+    from.pop_back();
+    model = std::move(restored);
+    captureKeys();
+    atlasIndex = std::min(atlasIndex, static_cast<int>(model.atlases.size()) - 1);
+    spriteIndex = std::min(spriteIndex, static_cast<int>(model.sprites.size()) - 1);
+    boneIndex = std::min(boneIndex, static_cast<int>(model.bones.size()) - 1);
+    dirty = true;
+    refreshLists();
+    refreshSettings();
+    reloadSheets();
+    set(NameField, renameBone && boneIndex >= 0 ? wide(model.bones[boneIndex].name)
+                   : spriteIndex >= 0           ? wide(model.sprites[spriteIndex].name)
+                                                : L"");
+    status(redo ? L"Redone." : L"Undone.");
 }
 PointF canvasPoint(POINT p) {
-    auto r=rigRect();
-    return {(p.x-r.X)*model.width/r.Width,(p.y-r.Y)*model.height/r.Height};
+    auto r = rigRect();
+    return {(p.x - r.X) * model.width / r.Width, (p.y - r.Y) * model.height / r.Height};
 }
-PointF localPoint(mag::Target target,POINT p) {
-    auto v=canvasPoint(p);
-    auto parent=target.bone?model.bones[target.index].parent:model.sprites[target.index].bone;
-    if (parent!=mag::noBone) return worldBones(model.frames[frameIndex])[parent].inverse(v.X,v.Y);
+PointF localPoint(mag::Target target, POINT p) {
+    auto v = canvasPoint(p);
+    auto parent = target.bone ? model.bones[target.index].parent : model.sprites[target.index].bone;
+    if (parent != mag::noBone) {
+        return worldBones(model.frames[frameIndex])[parent].inverse(v.X, v.Y);
+    }
     return v;
 }
-void setPreviewPose(mag::Target target,const mag::Pose& p) {
-    auto& f=model.frames[frameIndex];
-    if (target.bone) f.bones[target.index]=p;
-    else for (auto& entry:f.sprites) if (entry.sprite==target.index) { entry.pose=p; break; }
-}
-bool beginDrag(POINT point) {
-    auto r=rigRect(); auto v=canvasPoint(point);
-    const auto& frame=model.frames[frameIndex]; auto world=worldBones(frame);
-    std::optional<mag::Target> target;
-    // Joint handles take precedence over sprites; Alt selects sprite through joints.
-    if (!(GetKeyState(VK_MENU)&0x8000)) {
-        float best=10;
-        for (std::uint32_t i=0;i<world.size();++i) {
-            const float distance=std::hypot(point.x-(r.X+world[i].x*r.Width/model.width),
-                                           point.y-(r.Y+world[i].y*r.Height/model.height));
-            if (distance<best) { best=distance; target=mag::Target{true,i}; }
-        }
-    }
-    if (!target) {
-        for (auto it=frame.sprites.rbegin();it!=frame.sprites.rend();++it) {
-            const auto& s=model.sprites[it->sprite]; auto t=transform(it->pose);
-            if (s.bone!=mag::noBone) t=compose(world[s.bone],t);
-            PointF p;
-            try { p=t.inverse(v.X,v.Y); } catch (...) { continue; }
-            if (p.X>=-s.pivotX && p.Y>=-s.pivotY && p.X<s.crop.width-s.pivotX && p.Y<s.crop.height-s.pivotY) {
-                target=mag::Target{false,it->sprite}; break;
+void setPreviewPose(mag::Target target, const mag::Pose& p) {
+    auto& f = model.frames[frameIndex];
+    if (target.bone) {
+        f.bones[target.index] = p;
+    } else {
+        for (auto& entry : f.sprites) {
+            if (entry.sprite == target.index) {
+                entry.pose = p;
+                break;
             }
         }
     }
-    if (!target) return false;
-    auto pose=mag::poseAt(model,*target,frameIndex);
-    if (!pose) return false;
-    dragLocal=localPoint(*target,point); dragOriginal=dragPreview=*pose;
-    dragTarget=target;
-    renameBone=target->bone;
-    if (renameBone) { boneIndex=target->index; set(NameField,wide(model.bones[boneIndex].name)); }
-    else { spriteIndex=target->index; atlasIndex=model.sprites[spriteIndex].atlas; set(NameField,wide(model.sprites[spriteIndex].name)); }
-    refreshLists(); refreshTimeline(); SetCapture(mainWindow);
+}
+bool beginDrag(POINT point) {
+    auto r = rigRect();
+    auto v = canvasPoint(point);
+    const auto& frame = model.frames[frameIndex];
+    auto world = worldBones(frame);
+    std::optional<mag::Target> target;
+    // Joint handles take precedence over sprites; Alt selects sprite through joints.
+    if (!(GetKeyState(VK_MENU) & 0x8000)) {
+        float best = 10;
+        for (std::uint32_t i = 0; i < world.size(); ++i) {
+            const float distance =
+                std::hypot(point.x - (r.X + world[i].x * r.Width / model.width),
+                           point.y - (r.Y + world[i].y * r.Height / model.height));
+            if (distance < best) {
+                best = distance;
+                target = mag::Target{true, i};
+            }
+        }
+    }
+    if (!target) {
+        for (auto it = frame.sprites.rbegin(); it != frame.sprites.rend(); ++it) {
+            const auto& s = model.sprites[it->sprite];
+            auto t = transform(it->pose);
+            if (s.bone != mag::noBone) {
+                t = compose(world[s.bone], t);
+            }
+            PointF p;
+            try {
+                p = t.inverse(v.X, v.Y);
+            } catch (...) {
+                continue;
+            }
+            if (p.X >= -s.pivotX && p.Y >= -s.pivotY && p.X < s.crop.width - s.pivotX &&
+                p.Y < s.crop.height - s.pivotY) {
+                target = mag::Target{false, it->sprite};
+                break;
+            }
+        }
+    }
+    if (!target) {
+        return false;
+    }
+    auto pose = mag::poseAt(model, *target, frameIndex);
+    if (!pose) {
+        return false;
+    }
+    dragLocal = localPoint(*target, point);
+    dragOriginal = dragPreview = *pose;
+    dragTarget = target;
+    renameBone = target->bone;
+    if (renameBone) {
+        boneIndex = target->index;
+        set(NameField, wide(model.bones[boneIndex].name));
+    } else {
+        spriteIndex = target->index;
+        atlasIndex = model.sprites[spriteIndex].atlas;
+        set(NameField, wide(model.sprites[spriteIndex].name));
+    }
+    refreshLists();
+    refreshTimeline();
+    SetCapture(mainWindow);
     return true;
 }
 void moveDrag(POINT point) {
-    if (!dragTarget) return;
-    auto local=localPoint(*dragTarget,point);
-    dragPreview=dragOriginal;
-    dragPreview.x+=local.X-dragLocal.X; dragPreview.y+=local.Y-dragLocal.Y;
-    setPreviewPose(*dragTarget,dragPreview); repaint();
+    if (!dragTarget) {
+        return;
+    }
+    auto local = localPoint(*dragTarget, point);
+    dragPreview = dragOriginal;
+    dragPreview.x += local.X - dragLocal.X;
+    dragPreview.y += local.Y - dragLocal.Y;
+    setPreviewPose(*dragTarget, dragPreview);
+    repaint();
 }
 void finishDrag(bool commit) {
-    if (!dragTarget) return;
-    auto target=*dragTarget; dragTarget.reset();
-    setPreviewPose(target,dragOriginal);
-    if (commit && (dragOriginal.x!=dragPreview.x || dragOriginal.y!=dragPreview.y)) {
-        writeKey(target,dragPreview); status(L"Position key recorded by dragging.");
-    } else repaint();
+    if (!dragTarget) {
+        return;
+    }
+    auto target = *dragTarget;
+    dragTarget.reset();
+    setPreviewPose(target, dragOriginal);
+    if (commit && (dragOriginal.x != dragPreview.x || dragOriginal.y != dragPreview.y)) {
+        writeKey(target, dragPreview);
+        status(L"Position key recorded by dragging.");
+    } else {
+        repaint();
+    }
 }
 void checker(Graphics& g, const RectF& r) {
     SolidBrush bg(Color(255, 48, 52, 60)), alt(Color(255, 61, 65, 73));
@@ -1072,8 +1202,10 @@ void draw(HDC dc) {
         g.DrawRectangle(&border, box);
     }
     if (canCrop()) {
-        auto atlasState=g.Save();
-        g.SetClip(RectF(float(atlasView.left),float(atlasView.top),float(atlasView.right-atlasView.left),float(atlasView.bottom-atlasView.top)));
+        auto atlasState = g.Save();
+        g.SetClip(RectF(float(atlasView.left), float(atlasView.top),
+                        float(atlasView.right - atlasView.left),
+                        float(atlasView.bottom - atlasView.top)));
         auto r = atlasRect();
         const auto& a = model.atlases[atlasIndex];
         checker(g, r);
@@ -1100,8 +1232,9 @@ void draw(HDC dc) {
         g.Restore(atlasState);
     }
     const auto r = rigRect();
-    auto rigState=g.Save();
-    g.SetClip(RectF(float(rigView.left),float(rigView.top),float(rigView.right-rigView.left),float(rigView.bottom-rigView.top)));
+    auto rigState = g.Save();
+    g.SetClip(RectF(float(rigView.left), float(rigView.top), float(rigView.right - rigView.left),
+                    float(rigView.bottom - rigView.top)));
     checker(g, r);
     const float scale = r.Width / model.width;
     const auto& frame = model.frames[frameIndex];
@@ -1112,7 +1245,7 @@ void draw(HDC dc) {
         alpha.push_back(frame.bones[i].opacity * (p == mag::noBone ? 1.0f : alpha[p]));
     }
     auto state = g.Save();
-    g.SetClip(r,CombineModeIntersect);
+    g.SetClip(r, CombineModeIntersect);
     for (const auto& entry : frame.sprites) {
         const auto& s = model.sprites[entry.sprite];
         const auto& sheet = sheets[s.atlas];
@@ -1163,7 +1296,9 @@ void layout(int w, int h) {
     move(CropTool, 520, 10, 110, 30);
     move(BoneTool, 638, 10, 110, 30);
     move(PlaceTool, 756, 10, 110, 30);
-    move(Undo,874,10,62,30); move(Redo,942,10,62,30); move(ResetZoom,1010,10,82,30);
+    move(Undo, 874, 10, 62, 30);
+    move(Redo, 942, 10, 62, 30);
+    move(ResetZoom, 1010, 10, 82, 30);
     move(RootLabel, 12, 53, 80, 24);
     move(RootPath, 90, 50, w - 220, 25);
     move(BrowseRoot, w - 120, 50, 108, 25);
@@ -1211,16 +1346,21 @@ void layout(int w, int h) {
     move(HideKey, 920, iy + 40, 100, 28);
     move(PrevKey, 120, bottom + 7, 95, 26);
     move(NextKey, 221, bottom + 7, 95, 26);
-    const int cy=iy+78;
-    move(CurveLabel,12,cy,105,18); move(CurveType,12,cy+20,115,240);
-    move(DirectionLabel,135,cy,100,18); move(CurveDir,135,cy+20,100,160);
-    move(BezierLabel,245,cy,250,18);
-    int bez[]={BezierX1,BezierY1,BezierX2,BezierY2};
-    for(int i=0;i<4;++i) move(bez[i],245+i*58,cy+20,54,25);
-    move(ApplyCurve,482,cy+20,110,25);
-    move(PivotLabel,610,cy,180,18);
-    move(PivotX,610,cy+20,75,25); move(PivotY,692,cy+20,75,25);
-    move(ApplyPivot,775,cy+20,105,25);
+    const int cy = iy + 78;
+    move(CurveLabel, 12, cy, 105, 18);
+    move(CurveType, 12, cy + 20, 115, 240);
+    move(DirectionLabel, 135, cy, 100, 18);
+    move(CurveDir, 135, cy + 20, 100, 160);
+    move(BezierLabel, 245, cy, 250, 18);
+    int bez[] = {BezierX1, BezierY1, BezierX2, BezierY2};
+    for (int i = 0; i < 4; ++i) {
+        move(bez[i], 245 + i * 58, cy + 20, 54, 25);
+    }
+    move(ApplyCurve, 482, cy + 20, 110, 25);
+    move(PivotLabel, 610, cy, 180, 18);
+    move(PivotX, 610, cy + 20, 75, 25);
+    move(PivotY, 692, cy + 20, 75, 25);
+    move(ApplyPivot, 775, cy + 20, 105, 25);
     move(Status, 12, h - 30, w - 24, 24);
     InvalidateRect(mainWindow, nullptr, TRUE);
 }
@@ -1232,7 +1372,9 @@ void createUI() {
     button(CropTool, L"Crop sprite");
     button(BoneTool, L"Create bone");
     button(PlaceTool, L"Move / key");
-    button(Undo,L"Undo"); button(Redo,L"Redo"); button(ResetZoom,L"Fit views");
+    button(Undo, L"Undo");
+    button(Redo, L"Redo");
+    button(ResetZoom, L"Fit views");
     label(RootLabel, L"Asset root");
     edit(RootPath, assetRoot.c_str());
     button(BrowseRoot, L"Browse...");
@@ -1281,19 +1423,27 @@ void createUI() {
     edit(ScaleX, L"1");
     edit(ScaleY, L"1");
     edit(Opacity, L"1");
-    label(CurveLabel,L"Outgoing easing");
-    add(CurveType,L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_TABSTOP|WS_VSCROLL);
-    for(auto name:{L"Linear",L"Hold",L"Sine",L"Quad",L"Cubic",L"Quart",L"Quint",L"Expo",L"Circ",L"Back",L"Elastic",L"Bounce",L"Bezier"})
-        SendDlgItemMessageW(mainWindow,CurveType,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(name));
-    label(DirectionLabel,L"Direction");
-    add(CurveDir,L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_TABSTOP);
-    for(auto name:{L"In",L"Out",L"InOut",L"OutIn"})
-        SendDlgItemMessageW(mainWindow,CurveDir,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(name));
-    label(BezierLabel,L"Bezier controls: X1 / Y1 / X2 / Y2");
-    edit(BezierX1,L"0.25"); edit(BezierY1,L"0.1"); edit(BezierX2,L"0.25"); edit(BezierY2,L"1");
-    button(ApplyCurve,L"Apply curve");
-    label(PivotLabel,L"Sprite pivot X / Y (pixels)");
-    edit(PivotX,L"0"); edit(PivotY,L"0"); button(ApplyPivot,L"Apply pivot");
+    label(CurveLabel, L"Outgoing easing");
+    add(CurveType, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL);
+    for (auto name : {L"Linear", L"Hold", L"Sine", L"Quad", L"Cubic", L"Quart", L"Quint", L"Expo",
+                      L"Circ", L"Back", L"Elastic", L"Bounce", L"Bezier"}) {
+        SendDlgItemMessageW(mainWindow, CurveType, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(name));
+    }
+    label(DirectionLabel, L"Direction");
+    add(CurveDir, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP);
+    for (auto name : {L"In", L"Out", L"InOut", L"OutIn"}) {
+        SendDlgItemMessageW(mainWindow, CurveDir, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(name));
+    }
+    label(BezierLabel, L"Bezier controls: X1 / Y1 / X2 / Y2");
+    edit(BezierX1, L"0.25");
+    edit(BezierY1, L"0.1");
+    edit(BezierX2, L"0.25");
+    edit(BezierY2, L"1");
+    button(ApplyCurve, L"Apply curve");
+    label(PivotLabel, L"Sprite pivot X / Y (pixels)");
+    edit(PivotX, L"0");
+    edit(PivotY, L"0");
+    button(ApplyPivot, L"Apply pivot");
     label(Status, L"");
     reset();
 }
@@ -1348,11 +1498,23 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 pausePlayback();
             }
             switch (id) {
-            case Undo: restoreHistory(false); break;
-            case Redo: restoreHistory(true); break;
-            case ApplyCurve: setCurve(); break;
-            case ApplyPivot: setPivot(); break;
-            case ResetZoom: atlasZoom={}; rigZoom={}; repaint(); break;
+            case Undo:
+                restoreHistory(false);
+                break;
+            case Redo:
+                restoreHistory(true);
+                break;
+            case ApplyCurve:
+                setCurve();
+                break;
+            case ApplyPivot:
+                setPivot();
+                break;
+            case ResetZoom:
+                atlasZoom = {};
+                rigZoom = {};
+                repaint();
+                break;
             case Play:
                 startPlayback();
                 break;
@@ -1445,55 +1607,78 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_LBUTTONDOWN: {
             pausePlayback();
             POINT p{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
-            if (!boneMode && !placeMode && canCrop() && PtInRect(&atlasView,p) && contains(atlasRect(), p)) {
+            if (!boneMode && !placeMode && canCrop() && PtInRect(&atlasView, p) &&
+                contains(atlasRect(), p)) {
                 dragStart = dragEnd = p;
                 dragging = true;
                 SetCapture(w);
             } else if (boneMode && PtInRect(&rigView, p)) {
                 createBone(p);
                 renameBone = true;
-            } else if (PtInRect(&rigView,p)) {
-                if (!beginDrag(p) && placeMode) placeSprite(p);
+            } else if (PtInRect(&rigView, p)) {
+                if (!beginDrag(p) && placeMode) {
+                    placeSprite(p);
+                }
             }
             return 0;
         }
         case WM_MOUSEWHEEL: {
-            POINT p{GET_X_LPARAM(lp),GET_Y_LPARAM(lp)}; ScreenToClient(w,&p);
-            const bool atlas=PtInRect(&atlasView,p)!=FALSE;
-            if (!atlas && !PtInRect(&rigView,p)) return 0;
-            if (atlas && !canCrop()) return 0;
-            auto& z=atlas?atlasZoom:rigZoom;
-            auto before=atlas?atlasRect():rigRect();
-            float old=z.zoom;
-            z.zoom=std::clamp(old*std::pow(1.2f,float(GET_WHEEL_DELTA_WPARAM(wp))/WHEEL_DELTA),0.25f,8.0f);
-            auto after=atlas?atlasRect():rigRect();
-            z.x+=p.x-(after.X+(p.x-before.X)*after.Width/before.Width);
-            z.y+=p.y-(after.Y+(p.y-before.Y)*after.Height/before.Height);
-            repaint(); return 0;
+            POINT p{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+            ScreenToClient(w, &p);
+            const bool atlas = PtInRect(&atlasView, p) != FALSE;
+            if (!atlas && !PtInRect(&rigView, p)) {
+                return 0;
+            }
+            if (atlas && !canCrop()) {
+                return 0;
+            }
+            auto& z = atlas ? atlasZoom : rigZoom;
+            auto before = atlas ? atlasRect() : rigRect();
+            float old = z.zoom;
+            z.zoom = std::clamp(
+                old * std::pow(1.2f, float(GET_WHEEL_DELTA_WPARAM(wp)) / WHEEL_DELTA), 0.25f, 8.0f);
+            auto after = atlas ? atlasRect() : rigRect();
+            z.x += p.x - (after.X + (p.x - before.X) * after.Width / before.Width);
+            z.y += p.y - (after.Y + (p.y - before.Y) * after.Height / before.Height);
+            repaint();
+            return 0;
         }
         case WM_MBUTTONDOWN: {
-            POINT p{GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};
-            if (PtInRect(&atlasView,p) || PtInRect(&rigView,p)) {
-                panning=true; panAtlas=PtInRect(&atlasView,p)!=FALSE; panLast=p; SetCapture(w);
+            POINT p{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+            if (PtInRect(&atlasView, p) || PtInRect(&rigView, p)) {
+                panning = true;
+                panAtlas = PtInRect(&atlasView, p) != FALSE;
+                panLast = p;
+                SetCapture(w);
             }
             return 0;
         }
         case WM_MBUTTONUP:
-            if (panning) { panning=false; ReleaseCapture(); }
+            if (panning) {
+                panning = false;
+                ReleaseCapture();
+            }
             return 0;
         case WM_MOUSEMOVE:
             if (panning) {
-                POINT p{GET_X_LPARAM(lp),GET_Y_LPARAM(lp)}; auto& z=panAtlas?atlasZoom:rigZoom;
-                z.x+=p.x-panLast.x; z.y+=p.y-panLast.y; panLast=p; repaint();
-            } else if (dragTarget) moveDrag({GET_X_LPARAM(lp),GET_Y_LPARAM(lp)});
-            else if (dragging) {
+                POINT p{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+                auto& z = panAtlas ? atlasZoom : rigZoom;
+                z.x += p.x - panLast.x;
+                z.y += p.y - panLast.y;
+                panLast = p;
+                repaint();
+            } else if (dragTarget) {
+                moveDrag({GET_X_LPARAM(lp), GET_Y_LPARAM(lp)});
+            } else if (dragging) {
                 dragEnd = {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
                 repaint();
             }
             return 0;
         case WM_LBUTTONUP:
-            if (dragTarget) { finishDrag(true); ReleaseCapture(); }
-            else if (dragging) {
+            if (dragTarget) {
+                finishDrag(true);
+                ReleaseCapture();
+            } else if (dragging) {
                 dragging = false;
                 dragEnd = {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
                 ReleaseCapture();
@@ -1503,7 +1688,8 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return 0;
         case WM_CAPTURECHANGED:
-            finishDrag(false); panning=false;
+            finishDrag(false);
+            panning = false;
             dragging = false;
             repaint();
             return 0;
@@ -1586,11 +1772,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     MSG msg{};
     BOOL result;
     while ((result = GetMessageW(&msg, nullptr, 0, 0)) > 0) {
-        if (msg.message==WM_KEYDOWN && (GetKeyState(VK_CONTROL)&0x8000) &&
-            (msg.wParam=='Z' || msg.wParam=='Y')) {
-            wchar_t cls[32]{}; GetClassNameW(GetFocus(),cls,32);
-            if (lstrcmpiW(cls,L"Edit")!=0) {
-                SendMessageW(w,WM_COMMAND,MAKEWPARAM(msg.wParam=='Z'?Undo:Redo,BN_CLICKED),0);
+        if (msg.message == WM_KEYDOWN && (GetKeyState(VK_CONTROL) & 0x8000) &&
+            (msg.wParam == 'Z' || msg.wParam == 'Y')) {
+            wchar_t cls[32]{};
+            GetClassNameW(GetFocus(), cls, 32);
+            if (lstrcmpiW(cls, L"Edit") != 0) {
+                SendMessageW(w, WM_COMMAND, MAKEWPARAM(msg.wParam == 'Z' ? Undo : Redo, BN_CLICKED),
+                             0);
                 continue;
             }
         }

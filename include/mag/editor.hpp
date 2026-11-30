@@ -31,7 +31,8 @@ std::uint32_t moveSpriteLayer(Animation& a, std::vector<KeyTrack>& tracks, std::
                               bool forward);
 
 // Preserve the sprite's atlas-space pivot when changing its crop.
-void replaceCrop(Animation& a,std::uint32_t sprite,Crop crop);
+void replaceCrop(Animation& a, std::uint32_t sprite, Crop crop);
 // Clamp authored rotations and insert corrective samples only when easing overshoots.
-KeyTrack limitRotation(const Animation& a,std::uint32_t bone,const KeyTrack& keys,float minimum,float maximum);
+KeyTrack limitRotation(const Animation& a, std::uint32_t bone, const KeyTrack& keys, float minimum,
+                       float maximum);
 } // namespace mag

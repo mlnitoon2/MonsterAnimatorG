@@ -786,12 +786,15 @@ bool validMesh(const Animation& a,const MeshBinding& m) {
     if(s==noBone||b1==noBone||b2==noBone||b1==b2||m.divisions<2||m.divisions>32)return false;
     auto parent=a.sprites[s].bone;
     if((parent==noBone&&!m.parent.empty())||(parent!=noBone&&(parent>=a.bones.size()||a.bones[parent].name!=m.parent)))return false;
-    for(auto v:m.first)if(!std::isfinite(v)||std::abs(v)>1e8f)return false;
+    for(auto v:m.first)if(!std::isfinite(v)||std::abs(v)>1e6f)return false;
     for(auto v:m.second)if(!std::isfinite(v)||std::abs(v)>1e8f)return false;
     return true;
 }
 MeshBinding bindMesh(const Animation& a,std::size_t frame,std::uint32_t sprite,std::uint32_t first,std::uint32_t second,bool vertical,std::uint32_t divisions) {
-    const auto& s=a.sprites.at(sprite);const auto& f=a.frames.at(frame);
+    return bindMesh(a,a.frames.at(frame),sprite,first,second,vertical,divisions);
+}
+MeshBinding bindMesh(const Animation& a,const Frame& f,std::uint32_t sprite,std::uint32_t first,std::uint32_t second,bool vertical,std::uint32_t divisions) {
+    const auto& s=a.sprites.at(sprite);
     MeshBinding m;m.sprite=s.name;m.firstBone=a.bones.at(first).name;m.secondBone=a.bones.at(second).name;
     m.parent=s.bone==noBone?"":a.bones.at(s.bone).name;m.vertical=vertical;m.divisions=divisions;
     auto parent=world(a,f,s.bone);

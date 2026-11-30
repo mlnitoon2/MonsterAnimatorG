@@ -986,6 +986,11 @@ void activateClip(std::uint32_t index) {
     closeAudio();
     project.active = index;
     auto& clip = project.clips.at(index);
+    bool reuseSheets=model.atlases.size()==clip.animation.atlases.size()&&sheets.size()==model.atlases.size();
+    if(reuseSheets)for(std::size_t i=0;i<model.atlases.size();++i){
+        const auto& a=model.atlases[i];const auto& b=clip.animation.atlases[i];
+        if(a.path!=b.path||a.width!=b.width||a.height!=b.height||!sheets[i].bitmap){reuseSheets=false;break;}
+    }
     model = clip.animation;
     bpm = clip.bpm;
     ikTracks = clip.ik;
@@ -1013,7 +1018,7 @@ void activateClip(std::uint32_t index) {
     refreshClips();
     refreshLists();
     refreshSettings();
-    reloadSheets();
+    if(!reuseSheets)reloadSheets();
     loadClipAudio();
     set(NameField, L"");
 }
@@ -1199,7 +1204,13 @@ void exportBin() {
     }
     auto saved = savedProject();
     mag::syncSharedRig(saved, saved.active);
-    mag::exportProject(path, saved);
+    fs::path destination(path);auto temp=destination;
+    temp+=L".magtmp_"+std::to_wstring(GetCurrentProcessId());
+    try {
+        mag::exportProject(temp,saved);
+        if(!MoveFileExW(temp.c_str(),destination.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))
+            throw std::runtime_error("Could not replace destination BIN. Existing file was retained.");
+    }catch(...){std::error_code ec;fs::remove(temp,ec);throw;}
     addRecent(path);
     dirty = false;
     status(L"Exported MAG8: clips, shared rigs, keys, IK, meshes; no audio.");
@@ -1817,6 +1828,7 @@ void attachSprite() {
     remember();
     mag::bindSprite(model, static_cast<std::uint32_t>(spriteIndex), next, frameIndex,
                     spriteKeys.at(spriteIndex));
+    std::erase_if(meshes,[&](const auto& m){return !mag::validMesh(model,m);});
     dirty = true;
     refreshLists();
     refreshTimeline();
@@ -1909,8 +1921,8 @@ void bindSelectedMesh() {
     if(spriteIndex<0)throw std::runtime_error("Select a sprite.");
     BOOL a=FALSE,b=FALSE;auto first=GetDlgItemInt(mainWindow,MeshFirst,&a,FALSE),second=GetDlgItemInt(mainWindow,MeshSecond,&b,FALSE);
     if(!a||!b||first<1||second<1||first>model.bones.size()||second>model.bones.size())throw std::runtime_error("Enter two 1-based bone indices.");
-    auto reference=model;reference.frames[frameIndex]=mag::constrainedFrame(model,frameIndex,ikTracks);
-    auto binding=mag::bindMesh(reference,frameIndex,static_cast<std::uint32_t>(spriteIndex),first-1,second-1,
+    auto reference=mag::constrainedFrame(model,frameIndex,ikTracks);
+    auto binding=mag::bindMesh(model,reference,static_cast<std::uint32_t>(spriteIndex),first-1,second-1,
         SendDlgItemMessageW(mainWindow,MeshAxis,CB_GETCURSEL,0,0)!=1,12);
     remember();std::erase_if(meshes,[&](const auto& m){return m.sprite==binding.sprite;});meshes.push_back(std::move(binding));dirty=true;refreshTimeline();
     status(L"Weighted strip mesh bound at current pose. Animate either bone to bend it.");
@@ -1977,10 +1989,12 @@ void renameSelected() {
     }
     remember();
     if (renameBone && boneIndex >= 0) {
+        for(std::size_t i=0;i<model.bones.size();++i)if(i!=static_cast<std::size_t>(boneIndex)&&model.bones[i].name==value)throw std::runtime_error("Bone names must be unique.");
         auto old=model.bones[boneIndex].name;
         for(auto& m:meshes){if(m.firstBone==old)m.firstBone=value;if(m.secondBone==old)m.secondBone=value;if(m.parent==old)m.parent=value;}
         model.bones[boneIndex].name = value;
     } else if (spriteIndex >= 0) {
+        for(std::size_t i=0;i<model.sprites.size();++i)if(i!=static_cast<std::size_t>(spriteIndex)&&model.sprites[i].name==value)throw std::runtime_error("Sprite names must be unique.");
         auto old=model.sprites[spriteIndex].name;for(auto& m:meshes)if(m.sprite==old)m.sprite=value;
         model.sprites[spriteIndex].name = value;
     } else {
@@ -2502,6 +2516,7 @@ void renderClean(Graphics& g,const mag::Frame& frame) {
 void exportImages(bool gif) {
     if(std::uint64_t(model.width)*model.height*model.frames.size()>300000000ull)throw std::runtime_error("Image export exceeds 300 million total pixels; reduce canvas or frame count.");
     wchar_t path[32768]{};if(!pick(path,gif?L"Animated GIF (*.gif)\0*.gif\0\0":L"PNG sequence prefix (*.png)\0*.png\0\0",gif?L"gif":L"png",true))return;
+    for(const auto& sheet:sheets)if(!sheet.bitmap)throw std::runtime_error("Load all referenced textures before image export.");
     fs::path output(path);CLSID png{0x557cf406,0x1a04,0x11d3,{0x9a,0x73,0x00,0x00,0xf8,0x1e,0xf3,0x2e}};
     std::unique_ptr<mag::GifWriter> writer;if(gif)writer=std::make_unique<mag::GifWriter>(output,model.width,model.height,model.fps,model.loop);
     for(std::size_t i=0;i<model.frames.size();++i) {

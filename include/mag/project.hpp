@@ -51,6 +51,7 @@ void reparentBone(Clip& clip, std::uint32_t bone, std::uint32_t parent);
 KeyTrack moveKeys(const KeyTrack& track, std::size_t first, std::size_t last, int offset,
                   std::size_t frameCount);
 MeshBinding bindMesh(const Animation& a,std::size_t frame,std::uint32_t sprite,std::uint32_t first,std::uint32_t second,bool vertical,std::uint32_t divisions);
+MeshBinding bindMesh(const Animation& a,const Frame& frame,std::uint32_t sprite,std::uint32_t first,std::uint32_t second,bool vertical,std::uint32_t divisions);
 bool validMesh(const Animation& a,const MeshBinding& mesh);
 std::vector<MeshPoint> meshVertices(const Animation& a,const Frame& f,const SpritePose& pose,const MeshBinding& mesh);
 void pruneMeshes(Clip& clip);

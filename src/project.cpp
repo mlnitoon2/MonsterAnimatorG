@@ -1,5 +1,6 @@
 #include "mag/project.hpp"
 #include "mag/editor.hpp"
+#include <zlib.h>
 #include <algorithm>
 #include <bit>
 #include <chrono>
@@ -11,8 +12,8 @@
 namespace mag {
 namespace {
 using Bytes = std::vector<std::uint8_t>;
-constexpr std::uint32_t magic = 0x3647414d, maxProject = 256 * 1024 * 1024, maxClips = 128;
-void check(bool ok, const char* message = "Invalid or oversized MAG6 project") {
+constexpr std::uint32_t magic = 0x3747414d, maxProject = 256 * 1024 * 1024, maxClips = 128;
+void check(bool ok, const char* message = "Invalid or oversized MAG7 project") {
     if (!ok) {
         throw std::invalid_argument(message);
     }
@@ -109,6 +110,50 @@ std::uint32_t le(std::span<const std::uint8_t> b, std::size_t offset, int n) {
     }
     return v;
 }
+// MAG7 stores each distinct serialized rig once. Clip bodies contain the MAG4
+// 48-byte header and frames/metadata, but omit the atlas, bone and sprite definitions.
+Bytes compressBlock(std::span<const std::uint8_t> raw,bool fast) {
+    check(raw.size()<=maxPayload);
+    Writer w;w.u32(static_cast<std::uint32_t>(raw.size()));
+    if(raw.empty())return w.data;
+    uLongf n=compressBound(static_cast<uLong>(raw.size()));
+    w.data.resize(4+n);
+    check(compress2(w.data.data()+4,&n,raw.data(),static_cast<uLong>(raw.size()),fast?Z_BEST_SPEED:Z_BEST_COMPRESSION)==Z_OK,"Compression failed");
+    w.data.resize(4+n);return w.data;
+}
+Bytes decompressBlock(std::span<const std::uint8_t> packed) {
+    check(packed.size()>=4);auto n=le(packed,0,4);check(n<=maxPayload);
+    if(n==0){check(packed.size()==4);return {};}
+    Bytes raw(n);uLongf dest=n;uLong source=static_cast<uLong>(packed.size()-4);
+    check(uncompress2(raw.data(),&dest,packed.data()+4,&source)==Z_OK&&dest==n&&source==packed.size()-4,"Invalid compressed block");
+    return raw;
+}
+struct Parts {Bytes rig,body;};
+Parts splitAnimation(const Animation& a,bool fast) {
+    auto encoded=encode(a,fast);
+    Writer block;block.u32(le(encoded,8,4));block.data.insert(block.data.end(),encoded.begin()+16,encoded.end());
+    auto raw=decompressBlock(block.data);check(raw.size()>=48);
+    std::size_t end=48;
+    auto skip=[&](std::size_t count,std::size_t tail) {
+        for(std::size_t i=0;i<count;++i) {
+            auto n=le(raw,end,4);end+=4;check(n<=raw.size()-end&&tail<=raw.size()-end-n);
+            end+=n+tail;
+        }
+    };
+    skip(a.atlases.size(),8);skip(a.bones.size(),4);skip(a.sprites.size(),32);
+    Parts result;
+    result.rig.assign(raw.begin()+48,raw.begin()+end);
+    result.body.assign(raw.begin(),raw.begin()+48);result.body.insert(result.body.end(),raw.begin()+end,raw.end());
+    return result;
+}
+Animation joinAnimation(std::span<const std::uint8_t> rig,std::span<const std::uint8_t> body) {
+    check(body.size()>=48&&rig.size()<=maxPayload-body.size());
+    Bytes raw(body.begin(),body.begin()+48);raw.insert(raw.end(),rig.begin(),rig.end());raw.insert(raw.end(),body.begin()+48,body.end());
+    auto packed=compressBlock(raw,true);
+    Writer out;out.u32(0x3447414d);out.u32(4);out.u32(static_cast<std::uint32_t>(raw.size()));out.u32(static_cast<std::uint32_t>(packed.size()-4));
+    out.data.insert(out.data.end(),packed.begin()+4,packed.end());
+    return decode(out.data);
+}
 } // namespace
 
 std::string uniqueClipName(const Project& p, std::string name) {
@@ -137,21 +182,32 @@ std::vector<std::uint8_t> encodeProject(const Project& p, bool fast) {
     check(!p.clips.empty() && p.clips.size() <= maxClips && p.active < p.clips.size());
     Writer w;
     w.u32(magic);
-    w.u32(6);
+    w.u32(7);
     w.u32(p.active);
     w.u32(static_cast<std::uint32_t>(p.clips.size()));
+    std::vector<Bytes> rigs, bodies;
+    std::vector<std::uint32_t> rigIndices;
+    std::uint64_t rawTotal=0;
+    for(const auto& c:p.clips) {
+        auto parts=splitAnimation(c.animation,fast);
+        rawTotal+=parts.rig.size()+parts.body.size();check(rawTotal<=maxProject);
+        auto it=std::find(rigs.begin(),rigs.end(),parts.rig);
+        auto id=static_cast<std::uint32_t>(it-rigs.begin());
+        if(it==rigs.end())rigs.push_back(std::move(parts.rig));
+        rigIndices.push_back(id);bodies.push_back(compressBlock(parts.body,fast));
+    }
+    w.u32(static_cast<std::uint32_t>(rigs.size()));
+    for(const auto& rig:rigs)w.blob(compressBlock(rig,fast));
     std::vector<std::string> names;
-    std::uint64_t rawTotal = 0;
+    std::size_t clipIndex=0;
     for (const auto& c : p.clips) {
         check(validName(c.name) && std::find(names.begin(), names.end(), c.name) == names.end());
         names.push_back(c.name);
         check(std::isfinite(c.bpm) && c.bpm >= 20 && c.bpm <= 400);
         w.str(c.name);
         w.u32(std::bit_cast<std::uint32_t>(c.bpm));
-        auto b = encode(c.animation,fast);
-        rawTotal += le(b, 8, 4);
-        check(rawTotal <= maxProject);
-        w.blob(b);
+        w.u32(rigIndices[clipIndex]);
+        w.blob(bodies[clipIndex++]);
         w.u32(c.sharedRig?1:0);
         check(c.ik.size()<=c.animation.bones.size());
         w.u32(static_cast<std::uint32_t>(c.ik.size()));
@@ -182,15 +238,25 @@ Project decodeProject(std::span<const std::uint8_t> b, std::string legacyName) {
     check(b.size() >= 4 && b.size() <= maxProject);
     Reader r{b};
     const auto signature=r.u32();
-    if (signature != magic && signature!=0x3547414d) {
+    if (signature != magic && signature!=0x3547414d && signature!=0x3647414d) {
         return {{{validName(legacyName) ? legacyName : "idle", decode(b)}}, 0};
     }
     const auto version=r.u32();
-    check((signature==magic&&version==6)||(signature==0x3547414d&&version==5));
+    check((signature==magic&&version==7)||(signature==0x3647414d&&version==6)||(signature==0x3547414d&&version==5));
     Project p;
     p.active = r.u32();
     auto count = r.u32();
     check(count > 0 && count <= maxClips && p.active < count);
+    std::vector<Bytes> rigs;
+    if(version==7) {
+        auto n=r.u32();check(n>0&&n<=count);
+        std::uint64_t rigTotal=0;
+        for(unsigned i=0;i<n;++i) {
+            auto block=r.blob(maxPayload+1024*1024);
+            check(block.size()>=4);rigTotal+=le(block,0,4);check(rigTotal<=maxProject);
+            rigs.push_back(decompressBlock(block));
+        }
+    }
     std::uint64_t rawTotal = 0;
     for (unsigned i = 0; i < count; ++i) {
         auto name = r.str();
@@ -198,12 +264,18 @@ Project decodeProject(std::span<const std::uint8_t> b, std::string legacyName) {
         if(version==5) (void)r.str(); // Legacy audio path intentionally discarded.
         check(validName(name) && uniqueClipName(p, name) == name && std::isfinite(bpm) &&
               bpm >= 20 && bpm <= 400);
-        auto bytes = r.blob(maxPayload + 1024 * 1024);
-        check(bytes.size() >= 16);
-        rawTotal += le(bytes, 8, 4);
-        check(rawTotal <= maxProject);
-        Clip clip{std::move(name),decode(bytes),bpm};
-        if(version==6) {
+        Animation animation;
+        if(version==7) {
+            auto rig=r.u32();check(rig<rigs.size());
+            auto block=r.blob(maxPayload+1024*1024);check(block.size()>=4);
+            rawTotal+=rigs[rig].size()+le(block,0,4);check(rawTotal<=maxProject);
+            auto body=decompressBlock(block);animation=joinAnimation(rigs[rig],body);
+        } else {
+            auto bytes=r.blob(maxPayload+1024*1024);check(bytes.size()>=16);
+            rawTotal+=le(bytes,8,4);check(rawTotal<=maxProject);animation=decode(bytes);
+        }
+        Clip clip{std::move(name),std::move(animation),bpm};
+        if(version>=6) {
             auto shared=r.u32(); check(shared<=1); clip.sharedRig=shared!=0;
             auto count=r.u32(); check(count<=clip.animation.bones.size());
             for(unsigned j=0;j<count;++j) {
@@ -227,7 +299,7 @@ Project decodeProject(std::span<const std::uint8_t> b, std::string legacyName) {
         p.clips.push_back(std::move(clip));
     }
     check(r.pos == b.size());
-    if(version==6) (void)encodeProject(p,true); // Validate editor metadata as well.
+    if(version>=6) (void)encodeProject(p,true); // Validate editor metadata as well.
     return p;
 }
 Project importProject(const std::filesystem::path& path) {

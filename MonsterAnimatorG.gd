@@ -1,6 +1,6 @@
 class_name MonsterAnimatorG
 extends Node2D
-## Standalone MAG3/MAG4/MAG5/MAG6 player. Example:
+## Standalone MAG3/MAG4/MAG5/MAG6/MAG7 player. Example:
 ## var animation = MonsterAnimatorG.play("res://monster.bin", $Panel, Vector2(320, 240))
 
 const MAGIC := 0x3447414d
@@ -149,7 +149,7 @@ func load_bytes(data: PackedByteArray, asset_root: String = "res://", clip_name:
 	if data.size() < 4:
 		return _fail("truncated animation")
 	var magic := data.decode_u32(0)
-	if magic != 0x3547414d and magic != 0x3647414d:
+	if magic != 0x3547414d and magic != 0x3647414d and magic != 0x3747414d:
 		if not clip_name.is_empty() and clip_name != "idle":
 			return _fail("legacy BIN has only the idle clip")
 		if not _load_single(data, asset_root):
@@ -166,12 +166,22 @@ func load_bytes(data: PackedByteArray, asset_root: String = "res://", clip_name:
 	var r := Reader.new(data)
 	r.u32()
 	var version := r.u32()
-	if not ((magic == 0x3547414d and version == 5) or (magic == 0x3647414d and version == 6)):
+	if not ((magic == 0x3547414d and version == 5) or (magic == 0x3647414d and version == 6) or (magic == 0x3747414d and version == 7)):
 		return _fail("unsupported project version")
 	var active := r.u32()
 	var count := r.u32()
 	if not r.valid or count < 1 or count > 128 or active >= count:
 		return _fail("invalid clip directory")
+	var rig_blocks: Array[PackedByteArray] = []
+	if version == 7:
+		var rig_count := r.u32()
+		if not r.valid or rig_count < 1 or rig_count > count:
+			return _fail("invalid rig directory")
+		for i in range(rig_count):
+			var block := r.blob(MAX_PAYLOAD + 1024 * 1024)
+			if not r.valid or block.size() < 4 or block.decode_u32(0) > MAX_PAYLOAD:
+				return _fail("invalid rig block")
+			rig_blocks.append(block)
 	var entries: Array[Dictionary] = []
 	var names := PackedStringArray()
 	var total := 0
@@ -180,17 +190,29 @@ func load_bytes(data: PackedByteArray, asset_root: String = "res://", clip_name:
 		var tempo := r.f32()
 		if version == 5:
 			r.name_string() # Discard the obsolete audio reference.
+		var rig_id := r.u32() if version == 7 else -1
 		var payload := r.blob(MAX_PAYLOAD + 1024 * 1024)
-		if not r.valid or name.is_empty() or names.has(name) or tempo < 20 or tempo > 400 or payload.size() < 16:
+		if not r.valid or name.is_empty() or names.has(name) or tempo < 20 or tempo > 400:
 			return _fail("invalid clip entry")
-		if payload.decode_u32(0) != 0x3447414d or payload.decode_u32(4) != 4:
-			return _fail("invalid clip payload")
-		total += payload.decode_u32(8)
+		var entry := {"name":name,"bpm":tempo,"data":payload}
+		if version == 7:
+			if rig_id < 0 or rig_id >= rig_blocks.size() or payload.size() < 4 or payload.decode_u32(0) < 48:
+				return _fail("invalid clip block")
+			var rig := rig_blocks[rig_id]
+			var raw_length := payload.decode_u32(0) + rig.decode_u32(0)
+			if raw_length > MAX_PAYLOAD:
+				return _fail("clip data too large")
+			total += raw_length
+			entry["rig"] = rig
+		else:
+			if payload.size() < 16 or payload.decode_u32(0) != 0x3447414d or payload.decode_u32(4) != 4:
+				return _fail("invalid clip payload")
+			total += payload.decode_u32(8)
 		if total > 256 * 1024 * 1024:
 			return _fail("project data too large")
 		names.append(name)
-		entries.append({"name":name,"bpm":tempo,"data":payload})
-		if version == 6:
+		entries.append(entry)
+		if version >= 6:
 			var shared := r.u32()
 			var tracks := r.u32()
 			if not r.valid or shared > 1 or tracks > 1024:
@@ -224,7 +246,7 @@ func load_bytes(data: PackedByteArray, asset_root: String = "res://", clip_name:
 	if index < 0:
 		return _fail("unknown clip: " + clip_name)
 	var entry := entries[index]
-	if not _load_single(entry["data"], asset_root):
+	if not _load_entry(entry, asset_root):
 		return false
 	_clip_data = entries
 	clip_names = names
@@ -247,7 +269,7 @@ func play_clip(name: String, restart_if_same: bool = true, blend_seconds: float 
 	var previous: Dictionary = {}
 	if blend_seconds > 0.0 and is_finite(blend_seconds) and not frames.is_empty():
 		previous = {"frame":frames[current_frame], "bones":bones, "sprites":sprites, "atlases":atlases, "canvas":canvas_size}
-	if not _load_single(entry["data"], _asset_root):
+	if not _load_entry(entry, _asset_root):
 		return false
 	current_clip = name
 	bpm = entry["bpm"]
@@ -260,6 +282,24 @@ func play_clip(name: String, restart_if_same: bool = true, blend_seconds: float 
 ## Crossfade from the last displayed outgoing pose into the incoming animation.
 func blend_to(name: String, seconds: float = 0.2) -> bool:
 	return play_clip(name, true, seconds)
+
+func _load_entry(entry: Dictionary, asset_root: String) -> bool:
+	if not entry.has("rig"):
+		return _load_single(entry["data"], asset_root)
+	var body_block: PackedByteArray = entry["data"]
+	var rig_block: PackedByteArray = entry["rig"]
+	var body_size := body_block.decode_u32(0)
+	var rig_size := rig_block.decode_u32(0)
+	var body := body_block.slice(4).decompress(body_size, FileAccess.COMPRESSION_DEFLATE)
+	var rig := PackedByteArray()
+	if rig_size > 0:
+		rig = rig_block.slice(4).decompress(rig_size, FileAccess.COMPRESSION_DEFLATE)
+	if body.size() != body_size or body_size < 48 or rig.size() != rig_size:
+		return _fail("invalid compressed clip or rig")
+	var raw := body.slice(0, 48)
+	raw.append_array(rig)
+	raw.append_array(body.slice(48))
+	return _load_raw(raw, 4, asset_root)
 
 func _load_single(data: PackedByteArray, asset_root: String) -> bool:
 	var header := Reader.new(data)
@@ -274,6 +314,9 @@ func _load_single(data: PackedByteArray, asset_root: String) -> bool:
 	var raw := data.slice(16).decompress(raw_size, FileAccess.COMPRESSION_DEFLATE)
 	if raw.size() != raw_size:
 		return _fail("zlib decompression failed")
+	return _load_raw(raw, version, asset_root)
+
+func _load_raw(raw: PackedByteArray, version: int, asset_root: String) -> bool:
 	var r := Reader.new(raw)
 	var new_builddate := r.u64()
 	var new_creationdate := r.u64()

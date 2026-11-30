@@ -45,7 +45,7 @@ func _run() -> void:
 		quit(7)
 		return
 	player.stop()
-	var multi = Player.play(args[0] + ".mag6.bin", panel, Vector2(100, 80), asset_root, "singing")
+	var multi = Player.play(args[0] + ".mag7.bin", panel, Vector2(100, 80), asset_root, "singing")
 	if multi == null:
 		quit(9)
 		return

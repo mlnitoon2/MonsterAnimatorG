@@ -15,8 +15,10 @@ struct Project {
     std::vector<Clip> clips;
     std::uint32_t active = 0;
 };
-// MAG6: named clips, BPM, compressed MAG4 payload, shared-rig flag and IK tracks.
-// MAG5 is accepted; its old audio field is discarded.
+// MAG7: header (magic, version, active, clips), count of distinct rigs, compressed
+// rig blocks, then named clips with BPM, rig index, compressed animation body,
+// shared-rig flag and IK tracks. Each block is length-prefixed and starts with
+// its raw u32 size. MAG5/MAG6 accepted; obsolete audio references are discarded.
 std::vector<std::uint8_t> encodeProject(const Project& project, bool fast=false);
 Project decodeProject(std::span<const std::uint8_t> bytes, std::string legacyName = "idle");
 Project importProject(const std::filesystem::path& path);

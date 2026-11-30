@@ -295,10 +295,13 @@ int main(int argc, char** argv) {
         runtime.clips[1].animation.fps = 48;
         runtime.clips[1].animation.loop = true;
         auto projectBytes = mag::encodeProject(runtime);
+        // Two clips with identical rig definitions must use exactly one rig block.
+        if(projectBytes.size()<20||projectBytes[16]!=1||projectBytes[17]!=0||projectBytes[18]!=0||projectBytes[19]!=0)return 50;
+        if(mag::decodeProject(projectBytes).clips[1].animation.fps!=48)return 51;
         std::ofstream oldFile(fixture.string()+".legacy.bin",std::ios::binary);
         oldFile.write(reinterpret_cast<const char*>(legacy.data()),static_cast<std::streamsize>(legacy.size()));oldFile.close();
         if(!oldFile)return 43;
-        std::ofstream projectFile(fixture.string() + ".mag6.bin", std::ios::binary);
+        std::ofstream projectFile(fixture.string() + ".mag7.bin", std::ios::binary);
         projectFile.write(reinterpret_cast<const char*>(projectBytes.data()),
                           static_cast<std::streamsize>(projectBytes.size()));
         projectFile.close();

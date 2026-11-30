@@ -1012,7 +1012,7 @@ void exportBin() {
     auto saved=savedProject(); mag::syncSharedRig(saved,saved.active);
     mag::exportProject(path,saved);
     dirty = false;
-    status(L"Exported MAG6: all clips, original keys, IK and no audio references.");
+    status(L"Exported MAG7: shared rigs, all clips, original keys, IK, no audio.");
 }
 RectF fitted(const RECT& r, float w, float h) {
     const float s = std::min(float(r.right - r.left) / w, float(r.bottom - r.top) / h);

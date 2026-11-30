@@ -45,7 +45,7 @@ func _run() -> void:
 		quit(7)
 		return
 	player.stop()
-	var multi = Player.play(args[0] + ".mag7.bin", panel, Vector2(100, 80), asset_root, "singing")
+	var multi = Player.play(args[0] + ".mag8.bin", panel, Vector2(100, 80), asset_root, "singing")
 	if multi == null:
 		quit(9)
 		return
@@ -53,11 +53,16 @@ func _run() -> void:
 	if multi.clip_names != PackedStringArray(["idle", "singing"]) or multi.current_clip != "singing" or multi.fps != 48 or multi.bpm != 96.0 or not multi.loop:
 		quit(10)
 		return
+	if multi.meshes.size() != 1 or not multi.meshes.has(1):
+		quit(18)
+		return
+	multi.seek(1)
+	await process_frame
 	if not multi.play_clip("idle"):
 		quit(11)
 		return
 	multi.pause()
-	if multi.current_clip != "idle" or multi.fps != 24 or multi.loop or multi.current_frame != 0:
+	if not multi.meshes.is_empty() or multi.current_clip != "idle" or multi.fps != 24 or multi.loop or multi.current_frame != 0:
 		quit(12)
 		return
 	multi.set_speed(2.0)

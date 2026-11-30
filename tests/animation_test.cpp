@@ -1,9 +1,11 @@
 #include "mag/animation.hpp"
 #include "mag/editor.hpp"
 #include "mag/project.hpp"
+#include "mag/gif.hpp"
 #include <algorithm>
 #include <cmath>
 #include <fstream>
+#include <iterator>
 #include <stdexcept>
 
 int main(int argc, char** argv) {
@@ -360,12 +362,34 @@ int main(int argc, char** argv) {
         bounded.curve(0).ease != mag::Ease::Back) {
         return 55;
     }
+    auto mesh=mag::bindMesh(a,0,0,0,1,true,8);
+    auto vertices=mag::meshVertices(a,a.frames[0],a.frames[0].sprites[0],mesh);
+    if(vertices.size()!=18||!mag::validMesh(a,mesh))return 56;
+    auto sprite=a.sprites[0];auto pose=a.frames[0].sprites[0].pose;
+    if(std::abs(vertices.front().x-(pose.x-sprite.pivotX))>0.001f||
+       std::abs(vertices.back().y-(pose.y+sprite.crop.height-sprite.pivotY))>0.001f)return 57;
+    auto bent=a.frames[0];bent.bones[1].rotation+=0.5f;
+    auto deformed=mag::meshVertices(a,bent,bent.sprites[0],mesh);
+    if(std::abs(deformed.front().x-vertices.front().x)>0.001f||
+       std::hypot(deformed.back().x-vertices.back().x,deformed.back().y-vertices.back().y)<0.001f)return 58;
+    mag::Clip mirrored{"mirror",a};mag::mirrorClip(mirrored);
+    if(mirrored.animation.frames[0].bones[0].scaleX!=-a.frames[0].bones[0].scaleX||
+       mirrored.animation.frames[0].bones[0].x!=a.width-a.frames[0].bones[0].x)return 59;
+    auto transferred=mag::retargetClip(mag::Clip{"source",a},mag::Clip{"target",a});
+    if(transferred.animation.frames.size()!=a.frames.size()||transferred.animation.bones.size()!=a.bones.size())return 60;
     if (argc > 1) {
         auto fixture = std::filesystem::path(argv[1]);
         mag::Project runtime{{{"idle", a, 120, {}}, {"singing", a, 96, {}}}, 0};
         runtime.clips[1].animation.fps = 48;
         runtime.clips[1].animation.loop = true;
+        runtime.clips[1].meshes.push_back(mag::bindMesh(a,1,1,0,1,false,8));
         auto projectBytes = mag::encodeProject(runtime);
+        auto loaded=mag::decodeProject(projectBytes);
+        if(loaded.clips[1].meshes.size()!=1||loaded.clips[1].meshes[0].divisions!=8||loaded.clips[1].meshes[0].vertical)return 61;
+        auto gifPath=fixture.string()+".gif";
+        {mag::GifWriter gif(gifPath,2,1,24,true);std::vector<std::uint8_t> px{0,0,255,255,0,0,0,0};gif.add(px);gif.add(px);gif.finish();}
+        std::ifstream gifFile(gifPath,std::ios::binary);std::string gifData((std::istreambuf_iterator<char>(gifFile)),{});
+        if(!gifData.starts_with("GIF89a")||gifData.back()!=';')return 62;
         // Two clips with identical rig definitions must use exactly one rig block.
         if (projectBytes.size() < 20 || projectBytes[16] != 1 || projectBytes[17] != 0 ||
             projectBytes[18] != 0 || projectBytes[19] != 0) {
@@ -381,7 +405,7 @@ int main(int argc, char** argv) {
         if (!oldFile) {
             return 43;
         }
-        std::ofstream projectFile(fixture.string() + ".mag7.bin", std::ios::binary);
+        std::ofstream projectFile(fixture.string() + ".mag8.bin", std::ios::binary);
         projectFile.write(reinterpret_cast<const char*>(projectBytes.data()),
                           static_cast<std::streamsize>(projectBytes.size()));
         projectFile.close();

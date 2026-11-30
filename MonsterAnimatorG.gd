@@ -1,6 +1,6 @@
 class_name MonsterAnimatorG
 extends Node2D
-## Standalone MAG3/MAG4/MAG5/MAG6/MAG7 player. Example:
+## Standalone MAG3/MAG4/MAG5/MAG6/MAG7/MAG8 player. Example:
 ## var animation = MonsterAnimatorG.play("res://monster.bin", $Panel, Vector2(320, 240))
 
 const MAGIC := 0x3447414d
@@ -81,6 +81,7 @@ var fps := 30
 var canvas_size := Vector2.ONE
 var bones: Array = []
 var sprites: Array = []
+var meshes: Dictionary = {}
 var frames: Array = []
 var atlases: Array[Texture2D] = []
 var atlas_paths: Array[String] = []
@@ -150,7 +151,7 @@ func load_bytes(data: PackedByteArray, asset_root: String = "res://", clip_name:
 	if data.size() < 4:
 		return _fail("truncated animation")
 	var magic := data.decode_u32(0)
-	if magic != 0x3547414d and magic != 0x3647414d and magic != 0x3747414d:
+	if magic != 0x3547414d and magic != 0x3647414d and magic != 0x3747414d and magic != 0x3847414d:
 		if not clip_name.is_empty() and clip_name != "idle":
 			return _fail("legacy BIN has only the idle clip")
 		if not _load_single(data, asset_root):
@@ -167,14 +168,14 @@ func load_bytes(data: PackedByteArray, asset_root: String = "res://", clip_name:
 	var r := Reader.new(data)
 	r.u32()
 	var version := r.u32()
-	if not ((magic == 0x3547414d and version == 5) or (magic == 0x3647414d and version == 6) or (magic == 0x3747414d and version == 7)):
+	if not ((magic == 0x3547414d and version == 5) or (magic == 0x3647414d and version == 6) or (magic == 0x3747414d and version == 7) or (magic == 0x3847414d and version == 8)):
 		return _fail("unsupported project version")
 	var active := r.u32()
 	var count := r.u32()
 	if not r.valid or count < 1 or count > 128 or active >= count:
 		return _fail("invalid clip directory")
 	var rig_blocks: Array[PackedByteArray] = []
-	if version == 7:
+	if version >= 7:
 		var rig_count := r.u32()
 		if not r.valid or rig_count < 1 or rig_count > count:
 			return _fail("invalid rig directory")
@@ -191,12 +192,12 @@ func load_bytes(data: PackedByteArray, asset_root: String = "res://", clip_name:
 		var tempo := r.f32()
 		if version == 5:
 			r.name_string() # Discard the obsolete audio reference.
-		var rig_id := r.u32() if version == 7 else -1
+		var rig_id := r.u32() if version >= 7 else -1
 		var payload := r.blob(MAX_PAYLOAD + 1024 * 1024)
 		if not r.valid or name.is_empty() or names.has(name) or tempo < 20 or tempo > 400:
 			return _fail("invalid clip entry")
 		var entry := {"name":name,"bpm":tempo,"data":payload}
-		if version == 7:
+		if version >= 7:
 			if rig_id < 0 or rig_id >= rig_blocks.size() or payload.size() < 4 or payload.decode_u32(0) < 48:
 				return _fail("invalid clip block")
 			var rig := rig_blocks[rig_id]
@@ -241,6 +242,24 @@ func load_bytes(data: PackedByteArray, asset_root: String = "res://", clip_name:
 					var y2 := r.f32()
 					if not r.valid or easing > 12 or direction > 3 or x1 < 0 or x1 > 1 or x2 < 0 or x2 > 1 or absf(y1) > 10 or absf(y2) > 10:
 						return _fail("invalid IK curve")
+		if version >= 8:
+			var mesh_count := r.u32()
+			if mesh_count > 10000:
+				return _fail("too many meshes")
+			var mesh_data := {}
+			for j in range(mesh_count):
+				var sprite_name := r.name_string()
+				var first := r.name_string()
+				var second := r.name_string()
+				var parent := r.name_string()
+				var divisions := r.u32()
+				var vertical := r.u32()
+				var a := Transform2D(Vector2(r.f32(), r.f32()), Vector2(r.f32(), r.f32()), Vector2(r.f32(), r.f32()))
+				var b := Transform2D(Vector2(r.f32(), r.f32()), Vector2(r.f32(), r.f32()), Vector2(r.f32(), r.f32()))
+				if not r.valid or sprite_name.is_empty() or mesh_data.has(sprite_name) or first == second or divisions < 2 or divisions > 32 or vertical > 1:
+					return _fail("invalid mesh")
+				mesh_data[sprite_name] = {"first":first,"second":second,"parent":parent,"divisions":divisions,"vertical":vertical == 1,"a":a,"b":b}
+			entry["meshes"] = mesh_data
 	if not r.valid or r.remaining() != 0:
 		return _fail("trailing clip data")
 	var index := active if clip_name.is_empty() else names.find(clip_name)
@@ -269,7 +288,7 @@ func play_clip(name: String, restart_if_same: bool = true, blend_seconds: float 
 	var entry := _clip_data[index]
 	var previous: Dictionary = {}
 	if blend_seconds > 0.0 and is_finite(blend_seconds) and not frames.is_empty():
-		previous = {"frame":frames[current_frame], "bones":bones, "sprites":sprites, "atlases":atlases, "canvas":canvas_size}
+		previous = {"frame":frames[current_frame], "bones":bones, "sprites":sprites, "atlases":atlases, "canvas":canvas_size, "meshes":meshes}
 	if not _load_entry(entry, _asset_root):
 		return false
 	current_clip = name
@@ -285,6 +304,36 @@ func blend_to(name: String, seconds: float = 0.2) -> bool:
 	return play_clip(name, true, seconds)
 
 func _load_entry(entry: Dictionary, asset_root: String) -> bool:
+	if not _load_entry_frames(entry, asset_root):
+		return false
+	var resolved := {}
+	var definitions: Dictionary = entry.get("meshes", {})
+	for sprite_name in definitions:
+		var m: Dictionary = definitions[sprite_name].duplicate()
+		var sprite_id := _named_index(sprites, sprite_name)
+		var first := _named_index(bones, m["first"])
+		var second := _named_index(bones, m["second"])
+		if sprite_id < 0 or first < 0 or second < 0 or first == second:
+			return _fail("mesh binding has missing or ambiguous names")
+		var parent: int = sprites[sprite_id]["bone"]
+		if (parent == NO_BONE and m["parent"] != "") or (parent != NO_BONE and bones[parent]["name"] != m["parent"]):
+			return _fail("mesh parent mismatch")
+		m["first_id"] = first
+		m["second_id"] = second
+		resolved[sprite_id] = m
+	meshes = resolved
+	return true
+
+func _named_index(items: Array, target_name: String) -> int:
+	var found := -1
+	for i in range(items.size()):
+		if items[i]["name"] == target_name:
+			if found >= 0:
+				return -1
+			found = i
+	return found
+
+func _load_entry_frames(entry: Dictionary, asset_root: String) -> bool:
 	if not entry.has("rig"):
 		return _load_single(entry["data"], asset_root)
 	var body_block: PackedByteArray = entry["data"]
@@ -406,6 +455,7 @@ func _load_raw(raw: PackedByteArray, version: int, asset_root: String) -> bool:
 	atlas_paths = new_paths
 	bones = new_bones
 	sprites = new_sprites
+	meshes = {}
 	frames = new_frames
 	_world_bones.resize(nb)
 	_world_alpha.resize(nb)
@@ -486,11 +536,11 @@ func _draw() -> void:
 		var old_size: Vector2 = _fade_source["canvas"]
 		var factor := minf(canvas_size.x / old_size.x, canvas_size.y / old_size.y)
 		var adjustment := Transform2D(0.0, Vector2.ONE * factor, 0.0, (canvas_size - old_size * factor) * 0.5)
-		_draw_sample(_fade_source["frame"], _fade_source["bones"], _fade_source["sprites"], _fade_source["atlases"], 1.0 - amount, adjustment)
-	_draw_sample(frames[current_frame], bones, sprites, atlases, amount, Transform2D.IDENTITY)
+		_draw_sample(_fade_source["frame"], _fade_source["bones"], _fade_source["sprites"], _fade_source["atlases"], 1.0 - amount, adjustment, _fade_source["meshes"])
+	_draw_sample(frames[current_frame], bones, sprites, atlases, amount, Transform2D.IDENTITY, meshes)
 	draw_set_transform_matrix(Transform2D.IDENTITY)
 
-func _draw_sample(frame: Dictionary, rig_bones: Array, rig_sprites: Array, rig_atlases: Array, weight: float, adjustment: Transform2D) -> void:
+func _draw_sample(frame: Dictionary, rig_bones: Array, rig_sprites: Array, rig_atlases: Array, weight: float, adjustment: Transform2D, rig_meshes: Dictionary) -> void:
 	_world_bones.resize(rig_bones.size())
 	_world_alpha.resize(rig_bones.size())
 	for i in range(rig_bones.size()):
@@ -516,6 +566,28 @@ func _draw_sample(frame: Dictionary, rig_bones: Array, rig_sprites: Array, rig_a
 			continue
 		var crop: Rect2 = sprite["crop"]
 		var pivot: Vector2 = sprite["pivot"]
+		if rig_meshes.has(entry[0]):
+			var m: Dictionary = rig_meshes[entry[0]]
+			var texture: Texture2D = rig_atlases[sprite["atlas"]]
+			var ta: Transform2D = _world_bones[m["first_id"]] * m["a"] * pose[0]
+			var tb: Transform2D = _world_bones[m["second_id"]] * m["b"] * pose[0]
+			var points := PackedVector2Array()
+			var uvs := PackedVector2Array()
+			var n: int = m["divisions"]
+			for i in range(n + 1):
+				var w := float(i) / n
+				for j in range(2):
+					var uv := Vector2(float(j), w) if m["vertical"] else Vector2(w, float(j))
+					var local_point := uv * crop.size - pivot
+					points.append((ta * local_point).lerp(tb * local_point, w))
+					uvs.append((crop.position + uv * crop.size) / texture.get_size())
+			draw_set_transform_matrix(adjustment)
+			for i in range(n):
+				for ids in [[i*2,i*2+1,i*2+2],[i*2+1,i*2+3,i*2+2]]:
+					var triangle := PackedVector2Array([points[ids[0]],points[ids[1]],points[ids[2]]])
+					var coords := PackedVector2Array([uvs[ids[0]],uvs[ids[1]],uvs[ids[2]]])
+					draw_polygon(triangle, PackedColorArray([Color(1,1,1,alpha)]), coords, texture)
+			continue
 		draw_set_transform_matrix(adjustment * t)
 		draw_texture_rect_region(rig_atlases[sprite["atlas"]], Rect2(-pivot, crop.size),
 			crop, Color(1.0, 1.0, 1.0, alpha), false, true)

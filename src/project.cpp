@@ -12,8 +12,8 @@
 namespace mag {
 namespace {
 using Bytes = std::vector<std::uint8_t>;
-constexpr std::uint32_t magic = 0x3747414d, maxProject = 256 * 1024 * 1024, maxClips = 128;
-void check(bool ok, const char* message = "Invalid or oversized MAG7 project") {
+constexpr std::uint32_t magic = 0x3847414d, maxProject = 256 * 1024 * 1024, maxClips = 128;
+void check(bool ok, const char* message = "Invalid or oversized MAG8 project") {
     if (!ok) {
         throw std::invalid_argument(message);
     }
@@ -213,7 +213,7 @@ std::vector<std::uint8_t> encodeProject(const Project& p, bool fast) {
     check(!p.clips.empty() && p.clips.size() <= maxClips && p.active < p.clips.size());
     Writer w;
     w.u32(magic);
-    w.u32(7);
+    w.u32(8);
     w.u32(p.active);
     w.u32(static_cast<std::uint32_t>(p.clips.size()));
     std::vector<Bytes> rigs, bodies;
@@ -278,6 +278,17 @@ std::vector<std::uint8_t> encodeProject(const Project& p, bool fast) {
                 }
             }
         }
+        check(c.meshes.size()<=c.animation.sprites.size());
+        w.u32(static_cast<std::uint32_t>(c.meshes.size()));
+        std::vector<std::string> meshNames;
+        for(const auto& m:c.meshes) {
+            check(validMesh(c.animation,m)&&std::find(meshNames.begin(),meshNames.end(),m.sprite)==meshNames.end(),"Invalid mesh binding");
+            meshNames.push_back(m.sprite);
+            w.str(m.sprite);w.str(m.firstBone);w.str(m.secondBone);w.str(m.parent);
+            w.u32(m.divisions);w.u32(m.vertical?1:0);
+            for(auto v:m.first)w.u32(std::bit_cast<std::uint32_t>(v));
+            for(auto v:m.second)w.u32(std::bit_cast<std::uint32_t>(v));
+        }
     }
     return std::move(w.data);
 }
@@ -285,18 +296,18 @@ Project decodeProject(std::span<const std::uint8_t> b, std::string legacyName) {
     check(b.size() >= 4 && b.size() <= maxProject);
     Reader r{b};
     const auto signature = r.u32();
-    if (signature != magic && signature != 0x3547414d && signature != 0x3647414d) {
+    if (signature != magic && signature != 0x3547414d && signature != 0x3647414d && signature != 0x3747414d) {
         return {{{validName(legacyName) ? legacyName : "idle", decode(b)}}, 0};
     }
     const auto version = r.u32();
-    check((signature == magic && version == 7) || (signature == 0x3647414d && version == 6) ||
+    check((signature == magic && version == 8) || (signature == 0x3747414d && version == 7) || (signature == 0x3647414d && version == 6) ||
           (signature == 0x3547414d && version == 5));
     Project p;
     p.active = r.u32();
     auto count = r.u32();
     check(count > 0 && count <= maxClips && p.active < count);
     std::vector<Bytes> rigs;
-    if (version == 7) {
+    if (version >= 7) {
         auto n = r.u32();
         check(n > 0 && n <= count);
         std::uint64_t rigTotal = 0;
@@ -318,7 +329,7 @@ Project decodeProject(std::span<const std::uint8_t> b, std::string legacyName) {
         check(validName(name) && uniqueClipName(p, name) == name && std::isfinite(bpm) &&
               bpm >= 20 && bpm <= 400);
         Animation animation;
-        if (version == 7) {
+        if (version >= 7) {
             auto rig = r.u32();
             check(rig < rigs.size());
             auto block = r.blob(maxPayload + 1024 * 1024);
@@ -371,6 +382,16 @@ Project decodeProject(std::span<const std::uint8_t> b, std::string legacyName) {
                     keys.curves[frame] = curve;
                 }
                 clip.ik.emplace(tip, std::move(keys));
+            }
+        }
+        if(version>=8) {
+            auto count=r.u32();check(count<=clip.animation.sprites.size());
+            for(unsigned j=0;j<count;++j) {
+                MeshBinding m;m.sprite=r.str();m.firstBone=r.str();m.secondBone=r.str();m.parent=r.str();
+                m.divisions=r.u32();auto vertical=r.u32();check(vertical<=1);m.vertical=vertical!=0;
+                for(auto& v:m.first)v=std::bit_cast<float>(r.u32());
+                for(auto& v:m.second)v=std::bit_cast<float>(r.u32());
+                check(validMesh(clip.animation,m),"Invalid mesh binding");clip.meshes.push_back(std::move(m));
             }
         }
         p.clips.push_back(std::move(clip));
@@ -591,6 +612,7 @@ void syncSharedRig(Project& p, std::uint32_t source) {
         }
         clip.animation = std::move(updated);
         clip.ik = std::move(remapped);
+        pruneMeshes(clip);
     }
 }
 namespace {
@@ -650,6 +672,7 @@ void remapBones(Clip& clip, const std::vector<std::uint32_t>& order) {
     clip.ik = std::move(ik);
     a.bones = std::move(bones);
     a.boneKeys = std::move(tracks);
+    pruneMeshes(clip);
 }
 } // namespace
 void deleteSprite(Clip& clip, std::uint32_t sprite) {
@@ -658,6 +681,7 @@ void deleteSprite(Clip& clip, std::uint32_t sprite) {
     ensureTracks(a);
     a.sprites.erase(a.sprites.begin() + sprite);
     a.spriteKeys.erase(a.spriteKeys.begin() + sprite);
+    pruneMeshes(clip);
     for (auto& f : a.frames) {
         std::erase_if(f.sprites, [&](const SpritePose& p) { return p.sprite == sprite; });
         for (auto& p : f.sprites) {
@@ -741,6 +765,103 @@ KeyTrack moveKeys(const KeyTrack& track, std::size_t first, std::size_t last, in
         out.curves[frame] = copied.curve(relative);
     }
     return out;
+}
+namespace {
+template<class T> std::uint32_t nameIndex(const std::vector<T>& items,const std::string& name) {
+    auto id=noBone;
+    for(std::uint32_t i=0;i<items.size();++i)if(items[i].name==name) {
+        if(id!=noBone)return noBone;id=i;
+    }
+    return id;
+}
+Mat inverseMat(const Mat& m) {
+    auto det=m.a*m.d-m.b*m.c;check(std::abs(det)>1e-10,"Singular mesh bind pose");
+    return {m.d/det,-m.b/det,-m.c/det,m.a/det,(m.c*m.y-m.d*m.x)/det,(m.b*m.x-m.a*m.y)/det};
+}
+std::array<float,6> packMat(const Mat& m) {return {float(m.a),float(m.b),float(m.c),float(m.d),float(m.x),float(m.y)};}
+Mat unpackMat(const std::array<float,6>& m) {return {m[0],m[1],m[2],m[3],m[4],m[5]};}
+}
+bool validMesh(const Animation& a,const MeshBinding& m) {
+    auto s=nameIndex(a.sprites,m.sprite),b1=nameIndex(a.bones,m.firstBone),b2=nameIndex(a.bones,m.secondBone);
+    if(s==noBone||b1==noBone||b2==noBone||b1==b2||m.divisions<2||m.divisions>32)return false;
+    auto parent=a.sprites[s].bone;
+    if((parent==noBone&&!m.parent.empty())||(parent!=noBone&&(parent>=a.bones.size()||a.bones[parent].name!=m.parent)))return false;
+    for(auto v:m.first)if(!std::isfinite(v)||std::abs(v)>1e8f)return false;
+    for(auto v:m.second)if(!std::isfinite(v)||std::abs(v)>1e8f)return false;
+    return true;
+}
+MeshBinding bindMesh(const Animation& a,std::size_t frame,std::uint32_t sprite,std::uint32_t first,std::uint32_t second,bool vertical,std::uint32_t divisions) {
+    const auto& s=a.sprites.at(sprite);const auto& f=a.frames.at(frame);
+    MeshBinding m;m.sprite=s.name;m.firstBone=a.bones.at(first).name;m.secondBone=a.bones.at(second).name;
+    m.parent=s.bone==noBone?"":a.bones.at(s.bone).name;m.vertical=vertical;m.divisions=divisions;
+    auto parent=world(a,f,s.bone);
+    m.first=packMat(mul(inverseMat(world(a,f,first)),parent));
+    m.second=packMat(mul(inverseMat(world(a,f,second)),parent));
+    check(validMesh(a,m),"Mesh requires uniquely named sprite and two distinct bones.");return m;
+}
+std::vector<MeshPoint> meshVertices(const Animation& a,const Frame& f,const SpritePose& pose,const MeshBinding& m) {
+    check(validMesh(a,m),"Invalid mesh");
+    const auto& s=a.sprites.at(pose.sprite);
+    auto p=local(pose.pose);
+    auto t1=mul(mul(world(a,f,nameIndex(a.bones,m.firstBone)),unpackMat(m.first)),p);
+    auto t2=mul(mul(world(a,f,nameIndex(a.bones,m.secondBone)),unpackMat(m.second)),p);
+    std::vector<MeshPoint> out;out.reserve((m.divisions+1)*2);
+    for(unsigned i=0;i<=m.divisions;++i)for(unsigned j=0;j<2;++j) {
+        float w=float(i)/m.divisions,u=m.vertical?float(j):w,v=m.vertical?w:float(j);
+        double x=u*s.crop.width-s.pivotX,y=v*s.crop.height-s.pivotY;
+        out.push_back({float(std::lerp(t1.a*x+t1.c*y+t1.x,t2.a*x+t2.c*y+t2.x,double(w))),
+            float(std::lerp(t1.b*x+t1.d*y+t1.y,t2.b*x+t2.d*y+t2.y,double(w))),u,v});
+    }
+    return out;
+}
+void pruneMeshes(Clip& clip) {std::erase_if(clip.meshes,[&](const auto& m){return !validMesh(clip.animation,m);});}
+void mirrorClip(Clip& clip) {
+    auto& a=clip.animation;ensureTracks(a);
+    if(!clip.ik.empty()) {
+        bakeIK(a,clip.ik);clip.ik.clear();
+        for(std::uint32_t i=0;i<a.bones.size();++i)a.boneKeys[i]=captureTrack(a,{true,i});
+    }
+    auto reflect=[&](KeyTrack& keys){for(auto& [frame,p]:keys)if(p){p->x=a.width-p->x;p->rotation=-p->rotation;p->scaleX=-p->scaleX;}};
+    for(std::uint32_t i=0;i<a.bones.size();++i)if(a.bones[i].parent==noBone){reflect(a.boneKeys[i]);bakeTrack(a,{true,i},a.boneKeys[i]);}
+    for(std::uint32_t i=0;i<a.sprites.size();++i)if(a.sprites[i].bone==noBone){reflect(a.spriteKeys[i]);bakeTrack(a,{false,i},a.spriteKeys[i]);}
+    // Mesh matrices are relative to the original bind-space; root reflection works for
+    // bound sprites, but unparented meshes need a fresh bind.
+    std::erase_if(clip.meshes,[](const auto& m){return m.parent.empty();});
+}
+Clip retargetClip(const Clip& source,const Clip& target) {
+    Clip result=target;auto& dst=result.animation;auto src=source.animation;ensureTracks(src);ensureTracks(dst);
+    check(!src.bones.empty()&&!dst.bones.empty(),"Retargeting requires skeletons.");
+    auto old=dst;dst.frames.assign(src.frames.size(),old.frames.front());dst.fps=src.fps;dst.loop=src.loop;result.bpm=source.bpm;result.ik.clear();
+    auto fit=[&](KeyTrack keys){for(auto it=keys.lower_bound(dst.frames.size());it!=keys.end();)it=keys.erase(it);keys.curves.erase(keys.curves.lower_bound(dst.frames.size()),keys.curves.end());return keys;};
+    unsigned matched=0;
+    for(std::uint32_t i=0;i<dst.bones.size();++i) {
+        auto j=nameIndex(src.bones,dst.bones[i].name);
+        if(j!=noBone) {
+            auto dp=dst.bones[i].parent,sp=src.bones[j].parent;
+            if((dp==noBone)!=(sp==noBone)||(dp!=noBone&&dst.bones[dp].name!=src.bones[sp].name))j=noBone;
+        }
+        if(j==noBone)dst.boneKeys[i]={{0,old.frames.front().bones[i]}};
+        else {
+            ++matched;auto keys=src.boneKeys[j];auto a=src.frames.front().bones[j],b=old.frames.front().bones[i];
+            double l=std::hypot(a.x,a.y),ratio=l>1e-5?std::hypot(b.x,b.y)/l:1;
+            if(dst.bones[i].parent==noBone)ratio=double(dst.width)/src.width;
+            for(auto& [frame,p]:keys)if(p) {
+                p->x=b.x+float((p->x-a.x)*ratio);p->y=b.y+float((p->y-a.y)*ratio);
+                p->rotation=b.rotation+(p->rotation-a.rotation);
+                p->scaleX=b.scaleX*(std::abs(a.scaleX)>1e-5f?p->scaleX/a.scaleX:1);
+                p->scaleY=b.scaleY*(std::abs(a.scaleY)>1e-5f?p->scaleY/a.scaleY:1);
+            }
+            dst.boneKeys[i]=std::move(keys);
+        }
+        bakeTrack(dst,{true,i},dst.boneKeys[i]);
+    }
+    check(matched>0,"No compatible named bones.");
+    for(std::uint32_t i=0;i<dst.sprites.size();++i) {
+        dst.spriteKeys[i]={{0,poseAt(old,{false,i},0)}};
+        bakeTrack(dst,{false,i},dst.spriteKeys[i]);
+    }
+    // Preserve target's artwork/skin and mesh bindings; only skeletal animation is transferred.
+    return result;
 }
 Waveform readWaveform(const std::filesystem::path& path) {
     auto b = readFile(path, 128 * 1024 * 1024);

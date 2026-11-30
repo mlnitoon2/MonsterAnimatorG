@@ -13,6 +13,8 @@ using std::min;
 #include "mag/animation.hpp"
 #include "mag/editor.hpp"
 #include "mag/project.hpp"
+#include "mag/gif.hpp"
+#include <shellapi.h>
 #include <fstream>
 #include <mmsystem.h>
 #include <chrono>
@@ -20,6 +22,7 @@ using std::min;
 #include <cmath>
 #include <utility>
 #include <cstring>
+#include <cwctype>
 #include <filesystem>
 #include <memory>
 #include <stdexcept>
@@ -158,7 +161,7 @@ enum Id {
     SpeedSelect,
     SpeedLabel,
     DockSelect,
-    DarkTheme
+    DarkTheme, MeshBind, MeshClear, MeshFirst, MeshSecond, MeshAxis, MirrorClip, Retarget, RecentSelect, OpenRecent, ExportPNG, ExportGIF
 };
 struct Sheet {
     std::unique_ptr<Bitmap> bitmap;
@@ -202,6 +205,9 @@ RECT waveView{};
 float bpm = 120;
 std::string audioPath; // Session-only absolute WAV path.
 std::map<std::uint32_t, mag::KeyTrack> ikTracks;
+std::vector<mag::MeshBinding> meshes;
+fs::path preferencesPath;
+std::vector<std::wstring> recentProjects;
 bool dopeMode = false, dopeDrag = false;
 int dopeScroll = 0, dopeFirstRow = -1, dopeLastRow = -1, dopeFirstFrame = 0, dopeLastFrame = 0;
 int dopeStart = 0, dopeSpan = 0, dopeDelta = 0;
@@ -481,6 +487,7 @@ mag::Project savedProject() {
     clip.animation.spriteKeys = spriteKeys;
     clip.bpm = bpm;
     clip.ik = ikTracks;
+    clip.meshes=meshes;mag::pruneMeshes(clip);
     return copy;
 }
 std::vector<std::uint8_t> snapshot() {
@@ -746,6 +753,30 @@ bool discard() {
     return !dirty || MessageBoxW(mainWindow, L"Discard unsaved changes?", L"MonsterAnimatorG",
                                  MB_YESNO | MB_ICONQUESTION) == IDYES;
 }
+void refreshRecent() {
+    SendDlgItemMessageW(mainWindow,RecentSelect,CB_RESETCONTENT,0,0);
+    for(const auto& p:recentProjects)SendDlgItemMessageW(mainWindow,RecentSelect,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(p.c_str()));
+    if(!recentProjects.empty())SendDlgItemMessageW(mainWindow,RecentSelect,CB_SETCURSEL,0,0);
+}
+void addRecent(const fs::path& path) {
+    auto p=path.wstring();std::erase(recentProjects,p);recentProjects.insert(recentProjects.begin(),p);
+    if(recentProjects.size()>8)recentProjects.resize(8);refreshRecent();
+}
+void savePreferences() {
+    if(preferencesPath.empty())return;
+    auto put=[&](const wchar_t* k,const std::wstring& v){WritePrivateProfileStringW(L"editor",k,v.c_str(),preferencesPath.c_str());};
+    put(L"dark",darkTheme?L"1":L"0");put(L"dock",std::to_wstring(dockMode));put(L"split",std::to_wstring(splitRatio));
+    put(L"root",textOf(RootPath));put(L"dope",dopeMode?L"1":L"0");
+    for(unsigned i=0;i<8;++i)put((L"recent"+std::to_wstring(i)).c_str(),i<recentProjects.size()?recentProjects[i]:L"");
+}
+void loadPreferences() {
+    if(preferencesPath.empty())return;
+    auto get=[&](const wchar_t* k,const wchar_t* fallback){wchar_t b[32768]{};GetPrivateProfileStringW(L"editor",k,fallback,b,32768,preferencesPath.c_str());return std::wstring(b);};
+    darkTheme=get(L"dark",L"1")==L"1";dopeMode=get(L"dope",L"0")==L"1";
+    try {dockMode=std::clamp(std::stoi(get(L"dock",L"0")),0,2);splitRatio=std::clamp(std::stof(get(L"split",L"0.5")),0.25f,0.75f);if(!std::isfinite(splitRatio))splitRatio=0.5f;}catch(...){}
+    auto saved=get(L"root",L"");std::error_code ec;if(!saved.empty()&&fs::is_directory(saved,ec))assetRoot=fs::path(saved);
+    for(unsigned i=0;i<8;++i){auto p=get((L"recent"+std::to_wstring(i)).c_str(),L"");if(!p.empty())recentProjects.push_back(p);}
+}
 void refreshClips() {
     SendDlgItemMessageW(mainWindow, ClipSelect, CB_RESETCONTENT, 0, 0);
     for (const auto& c : project.clips) {
@@ -772,7 +803,7 @@ void reset() {
     wave = {};
     bpm = 120;
     audioPath.clear();
-    ikTracks.clear();
+    ikTracks.clear();meshes.clear();
     dopeScroll = 0;
     dopeFirstRow = dopeLastRow = -1;
     dopeClipboard.clear();
@@ -881,12 +912,8 @@ void reloadSheets() {
                    : L"All referenced sprite sheets loaded.");
     repaint();
 }
-void importSheet() {
-    wchar_t path[32768]{};
-    if (!pick(path, L"PNG sprite sheet (*.png)\0*.png\0\0", L"png", false)) {
-        return;
-    }
-    fs::path full = fs::weakly_canonical(path);
+void importSheetPath(const fs::path& input) {
+    fs::path full = fs::weakly_canonical(input);
     std::string relative;
     auto getRelative = [&] {
         relative = utf8(full.lexically_relative(root()).generic_wstring());
@@ -927,6 +954,9 @@ void importSheet() {
     refreshHistory();
     status(L"Drag a rectangle in the sprite sheet to create a sprite.");
 }
+void importSheet() {
+    wchar_t path[32768]{};if(pick(path,L"PNG sprite sheet (*.png)\0*.png\0\0",L"png",false))importSheetPath(path);
+}
 void loadClipAudio() {
     closeAudio();
     wave = {};
@@ -959,6 +989,7 @@ void activateClip(std::uint32_t index) {
     model = clip.animation;
     bpm = clip.bpm;
     ikTracks = clip.ik;
+    meshes=clip.meshes;
     captureKeys();
     if (!ikTracks.empty()) {
         for (std::uint32_t i = 0; i < boneKeys.size(); ++i) {
@@ -1081,22 +1112,17 @@ void appendClips() {
     dirty = true;
     status(L"Imported animation clips into the current project.");
 }
+void openProjectPath(const fs::path& path) {
+    if(!discard())return;
+    auto next=mag::importProject(path);addRecent(path);clearHistory();closeAudio();audioPath.clear();wave={};
+    project=std::move(next);activateClip(project.active);dirty=false;
+}
 void importBin() {
-    if (!discard()) {
-        return;
-    }
     wchar_t path[32768]{};
     if (!pick(path, L"MonsterAnimatorG (*.bin)\0*.bin\0\0", L"bin", false)) {
         return;
     }
-    auto next = mag::importProject(path);
-    clearHistory();
-    closeAudio();
-    audioPath.clear();
-    wave = {};
-    project = std::move(next);
-    activateClip(project.active);
-    dirty = false;
+    openProjectPath(path);
 }
 std::uint32_t number(int id, std::uint32_t limit) {
     BOOL ok = FALSE;
@@ -1174,8 +1200,9 @@ void exportBin() {
     auto saved = savedProject();
     mag::syncSharedRig(saved, saved.active);
     mag::exportProject(path, saved);
+    addRecent(path);
     dirty = false;
-    status(L"Exported MAG7: shared rigs, all clips, original keys, IK, no audio.");
+    status(L"Exported MAG8: clips, shared rigs, keys, IK, meshes; no audio.");
 }
 RectF fitted(const RECT& r, float w, float h) {
     const float s = std::min(float(r.right - r.left) / w, float(r.bottom - r.top) / h);
@@ -1485,16 +1512,22 @@ void moveCurveDrag(POINT point) {
     graphChanged = true;
     repaint();
 }
-void importAudio() {
-    wchar_t path[32768]{};
-    if (!pick(path, L"PCM WAV (*.wav)\0*.wav\0\0", L"wav", false)) {
-        return;
-    }
+void importAudioPath(const fs::path& path) {
     auto full = fs::weakly_canonical(path);
     mag::readWaveform(full);
     audioPath = utf8(full.wstring());
     loadClipAudio();
     status(L"WAV loaded for this editor session only; it will never be exported.");
+}
+void importAudio() {
+    wchar_t path[32768]{};if(pick(path,L"PCM WAV (*.wav)\0*.wav\0\0",L"wav",false))importAudioPath(path);
+}
+void importDropped(const fs::path& path) {
+    auto ext=path.extension().wstring();for(auto& c:ext)c=static_cast<wchar_t>(towlower(c));
+    if(ext==L".bin")openProjectPath(path);
+    else if(ext==L".png")importSheetPath(path);
+    else if(ext==L".wav")importAudioPath(path);
+    else status(L"Drop a BIN, PNG or PCM WAV file.");
 }
 void setTempo() {
     auto value = fieldFloat(Tempo, 20, 400);
@@ -1872,6 +1905,34 @@ void placeSprite(POINT point) {
     writeKey(*target, pose);
     status(L"Position key created on the current frame.");
 }
+void bindSelectedMesh() {
+    if(spriteIndex<0)throw std::runtime_error("Select a sprite.");
+    BOOL a=FALSE,b=FALSE;auto first=GetDlgItemInt(mainWindow,MeshFirst,&a,FALSE),second=GetDlgItemInt(mainWindow,MeshSecond,&b,FALSE);
+    if(!a||!b||first<1||second<1||first>model.bones.size()||second>model.bones.size())throw std::runtime_error("Enter two 1-based bone indices.");
+    auto reference=model;reference.frames[frameIndex]=mag::constrainedFrame(model,frameIndex,ikTracks);
+    auto binding=mag::bindMesh(reference,frameIndex,static_cast<std::uint32_t>(spriteIndex),first-1,second-1,
+        SendDlgItemMessageW(mainWindow,MeshAxis,CB_GETCURSEL,0,0)!=1,12);
+    remember();std::erase_if(meshes,[&](const auto& m){return m.sprite==binding.sprite;});meshes.push_back(std::move(binding));dirty=true;refreshTimeline();
+    status(L"Weighted strip mesh bound at current pose. Animate either bone to bend it.");
+}
+void clearSelectedMesh() {
+    if(spriteIndex<0)return;
+    remember();std::erase_if(meshes,[&](const auto& m){return m.sprite==model.sprites[spriteIndex].name;});dirty=true;refreshTimeline();
+}
+void mirrorCurrent() {
+    if(project.clips.size()>=128)throw std::runtime_error("Clip limit reached.");
+    auto next=savedProject();auto c=next.clips[next.active];c.name=mag::uniqueClipName(next,c.name+"_mirror");
+    mag::mirrorClip(c);next.clips.push_back(std::move(c));remember();project=std::move(next);activateClip(static_cast<std::uint32_t>(project.clips.size()-1));dirty=true;
+    status(L"Mirrored clip created; original clip retained. IK baked into the copy.");
+}
+void retargetCurrent() {
+    wchar_t path[32768]{};if(!pick(path,L"MonsterAnimatorG (*.bin)\0*.bin\0\0",L"bin",false))return;
+    auto source=mag::importProject(path);auto next=savedProject();
+    if(next.clips.size()>=128)throw std::runtime_error("Clip limit reached.");
+    auto c=mag::retargetClip(source.clips[source.active],next.clips[next.active]);c.name=mag::uniqueClipName(next,source.clips[source.active].name+"_retarget");
+    next.clips.push_back(std::move(c));remember();project=std::move(next);activateClip(static_cast<std::uint32_t>(project.clips.size()-1));dirty=true;
+    status(L"Active source clip retargeted onto current skeleton by compatible bone names.");
+}
 void applyStructure(bool reparent) {
     auto target = selectedTarget();
     if (!target) {
@@ -1916,8 +1977,11 @@ void renameSelected() {
     }
     remember();
     if (renameBone && boneIndex >= 0) {
+        auto old=model.bones[boneIndex].name;
+        for(auto& m:meshes){if(m.firstBone==old)m.firstBone=value;if(m.secondBone==old)m.secondBone=value;if(m.parent==old)m.parent=value;}
         model.bones[boneIndex].name = value;
     } else if (spriteIndex >= 0) {
+        auto old=model.sprites[spriteIndex].name;for(auto& m:meshes)if(m.sprite==old)m.sprite=value;
         model.sprites[spriteIndex].name = value;
     } else {
         throw std::runtime_error("Select a sprite or bone.");
@@ -2400,6 +2464,63 @@ void drawWave(Graphics& g) {
     float playhead = r.X + float(frameIndex) / model.frames.size() * r.Width;
     g.DrawLine(&cursor, playhead, r.Y, playhead, r.GetBottom());
 }
+const mag::MeshBinding* meshFor(const mag::Sprite& s) {
+    for(const auto& m:meshes)if(m.sprite==s.name&&mag::validMesh(model,m))return &m;return nullptr;
+}
+void drawWeighted(Graphics& g,const mag::Frame& frame,const mag::SpritePose& entry,const mag::MeshBinding& mesh,Bitmap* bitmap,ImageAttributes& attr,float x,float y,float scale) {
+    const auto& s=model.sprites[entry.sprite];auto points=mag::meshVertices(model,frame,entry,mesh);
+    g.ResetTransform();
+    auto p=[&](unsigned i){return PointF(x+points[i].x*scale,y+points[i].y*scale);};
+    for(unsigned i=0;i<mesh.divisions;++i) {
+        PointF a=p(i*2),b=p(i*2+1),c=p(i*2+2),d=p(i*2+3);
+        if(!mesh.vertical)std::swap(b,c);
+        float u=mesh.vertical?0:float(i)/mesh.divisions,v=mesh.vertical?float(i)/mesh.divisions:0;
+        float sw=float(s.crop.width)/(mesh.vertical?1:mesh.divisions),sh=float(s.crop.height)/(mesh.vertical?mesh.divisions:1);
+        PointF second(a);second.X=b.X+c.X-d.X;second.Y=b.Y+c.Y-d.Y;
+        auto triangle=[&](PointF p0,PointF p1,PointF p2,PointF origin,PointF topRight,PointF bottomLeft) {
+            auto state=g.Save();GraphicsPath clip;PointF polygon[]={p0,p1,p2};clip.AddPolygon(polygon,3);g.SetClip(&clip,CombineModeIntersect);
+            PointF dest[]={origin,topRight,bottomLeft};g.DrawImage(bitmap,dest,3,s.crop.x+u*s.crop.width,s.crop.y+v*s.crop.height,sw,sh,UnitPixel,&attr);g.Restore(state);
+        };
+        triangle(a,b,c,a,b,c);triangle(b,d,c,second,b,c);
+    }
+}
+void renderClean(Graphics& g,const mag::Frame& frame) {
+    g.SetInterpolationMode(InterpolationModeNearestNeighbor);g.SetPixelOffsetMode(PixelOffsetModeHalf);
+    auto world=worldBones(frame);std::vector<float> alpha;
+    for(std::size_t i=0;i<model.bones.size();++i){auto p=model.bones[i].parent;alpha.push_back(frame.bones[i].opacity*(p==mag::noBone?1:alpha[p]));}
+    for(const auto& entry:frame.sprites) {
+        const auto& s=model.sprites[entry.sprite];auto* bmp=sheets.at(s.atlas).bitmap.get();if(!bmp)throw std::runtime_error("Missing referenced texture.");
+        auto t=transform(entry.pose);float opacity=entry.pose.opacity;
+        if(s.bone!=mag::noBone){t=compose(world[s.bone],t);opacity*=alpha[s.bone];}
+        if(opacity<=0)continue;
+        ColorMatrix cm={{{1,0,0,0,0},{0,1,0,0,0},{0,0,1,0,0},{0,0,0,opacity,0},{0,0,0,0,1}}};ImageAttributes attr;attr.SetColorMatrix(&cm);
+        if(auto mesh=meshFor(s))drawWeighted(g,frame,entry,*mesh,bmp,attr,0,0,1);
+        else {Matrix m(t.a,t.b,t.c,t.d,t.x,t.y);g.SetTransform(&m);
+            g.DrawImage(bmp,RectF(-s.pivotX,-s.pivotY,float(s.crop.width),float(s.crop.height)),float(s.crop.x),float(s.crop.y),float(s.crop.width),float(s.crop.height),UnitPixel,&attr);}
+    }g.ResetTransform();
+}
+void exportImages(bool gif) {
+    if(std::uint64_t(model.width)*model.height*model.frames.size()>300000000ull)throw std::runtime_error("Image export exceeds 300 million total pixels; reduce canvas or frame count.");
+    wchar_t path[32768]{};if(!pick(path,gif?L"Animated GIF (*.gif)\0*.gif\0\0":L"PNG sequence prefix (*.png)\0*.png\0\0",gif?L"gif":L"png",true))return;
+    fs::path output(path);CLSID png{0x557cf406,0x1a04,0x11d3,{0x9a,0x73,0x00,0x00,0xf8,0x1e,0xf3,0x2e}};
+    std::unique_ptr<mag::GifWriter> writer;if(gif)writer=std::make_unique<mag::GifWriter>(output,model.width,model.height,model.fps,model.loop);
+    for(std::size_t i=0;i<model.frames.size();++i) {
+        Bitmap bitmap(model.width,model.height,PixelFormat32bppARGB);
+        {Graphics g(&bitmap);g.Clear(Color(0,0,0,0));renderClean(g,mag::constrainedFrame(model,i,ikTracks));}
+        if(gif) {
+            Rect r(0,0,model.width,model.height);BitmapData bits{};
+            if(bitmap.LockBits(&r,ImageLockModeRead,PixelFormat32bppARGB,&bits)!=Ok)throw std::runtime_error("Could not access rendered frame.");
+            std::vector<std::uint8_t> pixels(std::size_t(model.width)*model.height*4);
+            for(unsigned y=0;y<model.height;++y)std::memcpy(pixels.data()+std::size_t(y)*model.width*4,static_cast<const std::uint8_t*>(bits.Scan0)+std::ptrdiff_t(y)*bits.Stride,std::size_t(model.width)*4);
+            bitmap.UnlockBits(&bits);writer->add(pixels);
+        } else {
+            auto index=std::to_wstring(i+1);index=std::wstring(index.size()<5?5-index.size():0,L'0')+index;
+            auto file=output.parent_path()/(output.stem().wstring()+L"_"+index+L".png");
+            if(bitmap.Save(file.c_str(),&png)!=Ok)throw std::runtime_error("PNG export failed.");
+        }
+    }
+    if(writer)writer->finish();status(gif?L"Animated GIF exported.":L"Transparent PNG sequence exported.");
+}
 void draw(HDC dc) {
     Graphics g(dc);
     g.SetInterpolationMode(InterpolationModeNearestNeighbor);
@@ -2491,7 +2612,8 @@ void draw(HDC dc) {
                                {0, 0, 0, 0, 1}}};
             ImageAttributes attr;
             attr.SetColorMatrix(&cm);
-            g.DrawImage(sheet.bitmap.get(),
+            if(auto mesh=meshFor(s))drawWeighted(g,sample,entry,*mesh,sheet.bitmap.get(),attr,r.X,r.Y,scale);
+            else g.DrawImage(sheet.bitmap.get(),
                         RectF(-s.pivotX, -s.pivotY, float(s.crop.width), float(s.crop.height)),
                         float(s.crop.x), float(s.crop.y), float(s.crop.width), float(s.crop.height),
                         UnitPixel, &attr);
@@ -2580,7 +2702,7 @@ void draw(HDC dc) {
                                 float(splitter.bottom - splitter.top)));
 }
 void layout(int w, int h) {
-    int top = 216, bottom = h - 399, side = 252, available = w - side - 36;
+    int top = 248, bottom = h - 399, side = 252, available = w - side - 36;
     int mid = static_cast<int>(available * splitRatio), other = available - mid;
     int viewBottom =
         dopeMode && dockMode == 2 ? bottom - std::clamp((bottom - top) / 3, 80, 180) - 8 : bottom;
@@ -2721,6 +2843,9 @@ void layout(int w, int h) {
     move(SpeedSelect, 629, 169, 82, 150);
     move(DockSelect, 723, 169, 140, 160);
     move(DarkTheme, 875, 169, 100, 24);
+    move(MeshFirst,12,201,48,24);move(MeshSecond,66,201,48,24);move(MeshAxis,120,201,89,120);
+    move(MeshBind,215,201,95,24);move(MeshClear,316,201,85,24);move(MirrorClip,407,201,85,24);move(Retarget,498,201,88,24);
+    move(ExportPNG,592,201,108,24);move(ExportGIF,706,201,95,24);move(RecentSelect,807,201,245,160);move(OpenRecent,1058,201,115,24);
     move(Status, 12, h - 30, w - 24, 24);
     InvalidateRect(mainWindow, nullptr, TRUE);
 }
@@ -2808,7 +2933,13 @@ void createUI() {
     }
     SendDlgItemMessageW(mainWindow, PreviewMode, CB_SETCURSEL, 0, 0);
     button(TimelineFit, L"Fit time");
-    button(Recover, L"Recover");
+    button(Recover,L"Recover");edit(MeshFirst,L"1",true);edit(MeshSecond,L"2",true);
+    add(MeshAxis,L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_TABSTOP);
+    for(auto n:{L"Vertical",L"Horizontal"})SendDlgItemMessageW(mainWindow,MeshAxis,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(n));
+    SendDlgItemMessageW(mainWindow,MeshAxis,CB_SETCURSEL,0,0);
+    button(MeshBind,L"Bind mesh");button(MeshClear,L"Clear mesh");button(MirrorClip,L"Mirror clip");button(Retarget,L"Retarget BIN");
+    button(ExportPNG,L"PNG sequence");button(ExportGIF,L"Export GIF");
+    add(RecentSelect,L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_TABSTOP|WS_VSCROLL);button(OpenRecent,L"Open recent");refreshRecent();
     button(Recrop, L"Re-crop");
     button(TrimExisting, L"Trim crop");
     label(LimitLabel, L"Rotation limits (deg)");
@@ -2827,7 +2958,8 @@ void createUI() {
     }
     SendDlgItemMessageW(mainWindow, DockSelect, CB_SETCURSEL, 0, 0);
     add(DarkTheme, L"BUTTON", L"Dark theme", WS_TABSTOP | BS_AUTOCHECKBOX);
-    CheckDlgButton(mainWindow, DarkTheme, BST_CHECKED);
+    CheckDlgButton(mainWindow, DarkTheme, darkTheme?BST_CHECKED:BST_UNCHECKED);
+    SendDlgItemMessageW(mainWindow,DockSelect,CB_SETCURSEL,dockMode,0);
     add(LinkRig, L"BUTTON", L"Link rig", WS_TABSTOP | BS_AUTOCHECKBOX);
     button(SyncRig, L"Sync rig");
     button(IKRelease, L"Release IK");
@@ -2928,7 +3060,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         switch (msg) {
         case WM_CREATE:
             mainWindow = w;
-            createUI();
+            createUI();DragAcceptFiles(w,TRUE);
             applyTheme();
             return 0;
         case WM_GETMINMAXINFO:
@@ -2990,6 +3122,12 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 return TRUE;
             }
             break;
+        }
+        case WM_DROPFILES: {
+            auto drop=reinterpret_cast<HDROP>(wp);std::vector<fs::path> paths;
+            auto count=DragQueryFileW(drop,0xffffffff,nullptr,0);
+            for(unsigned i=0;i<count;++i){auto n=DragQueryFileW(drop,i,nullptr,0);std::wstring path(n+1,L'\0');DragQueryFileW(drop,i,path.data(),n+1);path.resize(n);paths.emplace_back(path);}
+            DragFinish(drop);pausePlayback();for(const auto& p:paths)importDropped(p);return 0;
         }
         case WM_COMMAND: {
             const auto id = LOWORD(wp), code = HIWORD(wp);
@@ -3098,6 +3236,13 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             case LimitApply:
                 applyRotationLimits();
                 break;
+            case MeshBind:bindSelectedMesh();break;
+            case MeshClear:clearSelectedMesh();break;
+            case MirrorClip:mirrorCurrent();break;
+            case Retarget:retargetCurrent();break;
+            case ExportPNG:exportImages(false);break;
+            case ExportGIF:exportImages(true);break;
+            case OpenRecent:{auto i=SendDlgItemMessageW(w,RecentSelect,CB_GETCURSEL,0,0);if(i>=0&&static_cast<std::size_t>(i)<recentProjects.size()){auto path=fs::path(recentProjects[i]);openProjectPath(path);}break;}
             case DeleteObjectTool:
                 applyStructure(false);
                 break;
@@ -3515,7 +3660,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_CLOSE:
             pausePlayback();
             if (discard()) {
-                DestroyWindow(w);
+                savePreferences();DestroyWindow(w);
             }
             return 0;
         case WM_DESTROY:
@@ -3549,8 +3694,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         fs::create_directories(folder, ec);
         if (!ec) {
             recoveryPath = folder / L"recovery.bin";
+            preferencesPath=folder/L"editor.ini";
         }
     }
+    loadPreferences();
     WNDCLASSW wc{};
     wc.lpfnWndProc = proc;
     wc.hInstance = instance;
@@ -3564,7 +3711,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         CoUninitialize();
         return 1;
     }
-    HWND w = CreateWindowExW(0, wc.lpszClassName, L"MonsterAnimatorG 0.10 - Animation Studio",
+    HWND w = CreateWindowExW(0, wc.lpszClassName, L"MonsterAnimatorG 0.11 - Animation Studio",
                              WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT,
                              1360, 980, nullptr, nullptr, instance, nullptr);
     if (!w) {

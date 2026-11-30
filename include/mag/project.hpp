@@ -1,7 +1,16 @@
 #pragma once
 #include "mag/animation.hpp"
+#include <array>
 
 namespace mag {
+struct MeshBinding {
+    std::string sprite, firstBone, secondBone, parent;
+    // Affine transforms from sprite parent bind space into each influencing bone.
+    std::array<float,6> first{},second{};
+    std::uint32_t divisions=8;
+    bool vertical=true;
+};
+struct MeshPoint {float x,y,u,v;};
 struct Clip {
     std::string name;
     Animation animation;
@@ -10,15 +19,16 @@ struct Clip {
     std::map<std::uint32_t, KeyTrack> ik;
     // Expression groups are derived from sprite names "group:variant".
     bool sharedRig = false;
+    std::vector<MeshBinding> meshes;
 };
 struct Project {
     std::vector<Clip> clips;
     std::uint32_t active = 0;
 };
-// MAG7: header (magic, version, active, clips), count of distinct rigs, compressed
+// MAG8: header (magic, version, active, clips), count of distinct rigs, compressed
 // rig blocks, then named clips with BPM, rig index, compressed animation body,
 // shared-rig flag and IK tracks. Each block is length-prefixed and starts with
-// its raw u32 size. MAG5/MAG6 accepted; obsolete audio references are discarded.
+// its raw u32 size. Each clip then has mesh bindings. MAG5-MAG7 accepted;
 std::vector<std::uint8_t> encodeProject(const Project& project, bool fast = false);
 Project decodeProject(std::span<const std::uint8_t> bytes, std::string legacyName = "idle");
 Project importProject(const std::filesystem::path& path);
@@ -40,6 +50,12 @@ void deleteBoneSubtree(Clip& clip, std::uint32_t bone);
 void reparentBone(Clip& clip, std::uint32_t bone, std::uint32_t parent);
 KeyTrack moveKeys(const KeyTrack& track, std::size_t first, std::size_t last, int offset,
                   std::size_t frameCount);
+MeshBinding bindMesh(const Animation& a,std::size_t frame,std::uint32_t sprite,std::uint32_t first,std::uint32_t second,bool vertical,std::uint32_t divisions);
+bool validMesh(const Animation& a,const MeshBinding& mesh);
+std::vector<MeshPoint> meshVertices(const Animation& a,const Frame& f,const SpritePose& pose,const MeshBinding& mesh);
+void pruneMeshes(Clip& clip);
+void mirrorClip(Clip& clip);
+Clip retargetClip(const Clip& source,const Clip& target);
 struct Waveform {
     double duration = 0;
     std::vector<float> peaks;

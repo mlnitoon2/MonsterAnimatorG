@@ -4579,11 +4579,10 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                             L"Quick guide", MB_OK);
                 break;
             case AboutApp:
-                MessageBoxW(
-                    w,
-                    L"MonsterAnimatorG 1.2.0\nNative Windows animation studio\nMAGX only / "
-                    L"MAGX export\nExternal texture paths; reference audio never saved.",
-                    L"About", MB_OK);
+                MessageBoxW(w,
+                            L"MonsterAnimatorG 1.2.0\nNative Windows animation studio\nMAGX only / "
+                            L"MAGX export\nExternal texture paths; reference audio never saved.",
+                            L"About", MB_OK);
                 break;
             case PrevFrame:
                 --frameIndex;

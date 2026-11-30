@@ -250,24 +250,56 @@ int main(int argc, char** argv) {
         return 36;
     }
     // Every previous project signature, and the internal payload wrapper, is rejected.
-    for(unsigned version=1;version<=9;++version){
-        auto old=bundle;old[3]=static_cast<std::uint8_t>('0'+version);old[4]=static_cast<std::uint8_t>(version);
-        try{mag::decodeProject(old);return 39;}catch(const std::invalid_argument&){}
+    for (unsigned version = 1; version <= 9; ++version) {
+        auto old = bundle;
+        old[3] = static_cast<std::uint8_t>('0' + version);
+        old[4] = static_cast<std::uint8_t>(version);
+        try {
+            mag::decodeProject(old);
+            return 39;
+        } catch (const std::invalid_argument&) {
+        }
     }
-    try{mag::decodeProject(data);return 43;}catch(const std::invalid_argument&){}
+    try {
+        mag::decodeProject(data);
+        return 43;
+    } catch (const std::invalid_argument&) {
+    }
     // Static frames occupy no event bytes; a long hold retains full sample count.
-    auto held=a;held.boneKeys.clear();held.spriteKeys.clear();held.frames.assign(1000,a.frames[0]);
-    auto heldBytes=mag::encodePayload(held);auto heldDecoded=mag::decodePayload(heldBytes);
-    if(heldBytes.size()>512||heldDecoded.frames.size()!=1000)return 66;
-    // Exact signed zeros, channel changes, disappearing sprites and draw-order changes.
-    auto motion=held;motion.frames.resize(120);
-    for(unsigned i=0;i<motion.frames.size();++i){
-        auto& f=motion.frames[i];f.bones[0].x=float(i)*0.125f;f.bones[0].rotation=i%2?-0.0f:0.0f;
-        if(i%3==0)f.sprites.clear();else if(i%3==1)f.sprites={{1,{float(i),-2,0.3f,1,1,0.75f}},{0,{}}};else f.sprites={{0,{}},{1,{float(i),-2,0.3f,1,1,0.75f}}};
+    auto held = a;
+    held.boneKeys.clear();
+    held.spriteKeys.clear();
+    held.frames.assign(1000, a.frames[0]);
+    auto heldBytes = mag::encodePayload(held);
+    auto heldDecoded = mag::decodePayload(heldBytes);
+    if (heldBytes.size() > 512 || heldDecoded.frames.size() != 1000) {
+        return 66;
     }
-    auto motionBytes=mag::encodePayload(motion);auto exact=mag::decodePayload(motionBytes);
-    if(mag::encodePayload(exact)!=motionBytes||!std::signbit(exact.frames[1].bones[0].rotation)||exact.frames[1].sprites[0].sprite!=1||!exact.frames[3].sprites.empty())return 67;
-    if(motionBytes.size()>=120*(4+24*2+28*2))return 79;
+    // Exact signed zeros, channel changes, disappearing sprites and draw-order changes.
+    auto motion = held;
+    motion.frames.resize(120);
+    for (unsigned i = 0; i < motion.frames.size(); ++i) {
+        auto& f = motion.frames[i];
+        f.bones[0].x = float(i) * 0.125f;
+        f.bones[0].rotation = i % 2 ? -0.0f : 0.0f;
+        if (i % 3 == 0) {
+            f.sprites.clear();
+        } else if (i % 3 == 1) {
+            f.sprites = {{1, {float(i), -2, 0.3f, 1, 1, 0.75f}}, {0, {}}};
+        } else {
+            f.sprites = {{0, {}}, {1, {float(i), -2, 0.3f, 1, 1, 0.75f}}};
+        }
+    }
+    auto motionBytes = mag::encodePayload(motion);
+    auto exact = mag::decodePayload(motionBytes);
+    if (mag::encodePayload(exact) != motionBytes ||
+        !std::signbit(exact.frames[1].bones[0].rotation) ||
+        exact.frames[1].sprites[0].sprite != 1 || !exact.frames[3].sprites.empty()) {
+        return 67;
+    }
+    if (motionBytes.size() >= 120 * (4 + 24 * 2 + 28 * 2)) {
+        return 79;
+    }
     arm.frames.resize(11, arm.frames.front());
     for (std::uint32_t i = 0; i < arm.bones.size(); ++i) {
         arm.boneKeys.push_back(mag::captureTrack(arm, {true, i}));
@@ -491,9 +523,10 @@ int main(int argc, char** argv) {
             std::abs(wave.duration - 0.0005) > 0.0000001) {
             return 38;
         }
-        auto single=mag::encodeProject(mag::Project{{{"idle",a}},0});
-        std::ofstream file(argv[1],std::ios::binary);
-        file.write(reinterpret_cast<const char*>(single.data()),static_cast<std::streamsize>(single.size()));
+        auto single = mag::encodeProject(mag::Project{{{"idle", a}}, 0});
+        std::ofstream file(argv[1], std::ios::binary);
+        file.write(reinterpret_cast<const char*>(single.data()),
+                   static_cast<std::streamsize>(single.size()));
         if (!file) {
             return 6;
         }

@@ -146,7 +146,7 @@ struct Parts {
     Bytes rig, body;
 };
 Parts splitAnimation(const Animation& a) {
-    auto raw=encodePayload(a);
+    auto raw = encodePayload(a);
     check(raw.size() >= 48);
     std::size_t end = 48;
     auto skip = [&](std::size_t count, std::size_t tail) {
@@ -296,15 +296,17 @@ std::vector<std::uint8_t> encodeProject(const Project& p, bool fast) {
                 }
             }
         }
-        rawTotal+=meta.data.size();check(rawTotal<=maxProject);
-        w.blob(compressBlock(meta.data,fast));
+        rawTotal += meta.data.size();
+        check(rawTotal <= maxProject);
+        w.blob(compressBlock(meta.data, fast));
     }
     return std::move(w.data);
 }
 Project decodeProject(std::span<const std::uint8_t> b) {
     check(b.size() >= 4 && b.size() <= maxProject);
     Reader r{b};
-    check(r.u32()==magic && r.u32()==10,"Unsupported BIN format. This editor accepts MAGX only.");
+    check(r.u32() == magic && r.u32() == 10,
+          "Unsupported BIN format. This editor accepts MAGX only.");
     Project p;
     p.active = r.u32();
     auto count = r.u32();
@@ -328,14 +330,20 @@ Project decodeProject(std::span<const std::uint8_t> b) {
         float bpm = std::bit_cast<float>(r.u32());
         check(validName(name) && uniqueClipName(p, name) == name && std::isfinite(bpm) &&
               bpm >= 20 && bpm <= 400);
-        auto rig=r.u32();check(rig<rigs.size());
-        auto block=r.blob(maxPayload+1024*1024);check(block.size()>=4);
-        rawTotal+=rigs[rig].size()+le(block,0,4);check(rawTotal<=maxProject);
-        auto body=decompressBlock(block);
-        Clip clip{std::move(name),joinAnimation(rigs[rig],body),bpm};
-        auto packedMetadata=r.blob(maxPayload+1024*1024);
-        check(packedMetadata.size()>=4);rawTotal+=le(packedMetadata,0,4);check(rawTotal<=maxProject);
-        auto metadata=decompressBlock(packedMetadata);Reader reader{metadata};
+        auto rig = r.u32();
+        check(rig < rigs.size());
+        auto block = r.blob(maxPayload + 1024 * 1024);
+        check(block.size() >= 4);
+        rawTotal += rigs[rig].size() + le(block, 0, 4);
+        check(rawTotal <= maxProject);
+        auto body = decompressBlock(block);
+        Clip clip{std::move(name), joinAnimation(rigs[rig], body), bpm};
+        auto packedMetadata = r.blob(maxPayload + 1024 * 1024);
+        check(packedMetadata.size() >= 4);
+        rawTotal += le(packedMetadata, 0, 4);
+        check(rawTotal <= maxProject);
+        auto metadata = decompressBlock(packedMetadata);
+        Reader reader{metadata};
         {
             auto shared = reader.u32();
             check(shared <= 1);
@@ -407,15 +415,15 @@ Project decodeProject(std::span<const std::uint8_t> b) {
                 clip.meshes.push_back(std::move(m));
             }
         }
-        check(reader.pos==metadata.size());
+        check(reader.pos == metadata.size());
         p.clips.push_back(std::move(clip));
     }
     check(r.pos == b.size());
-    (void)encodeProject(p,true); // Validate editor metadata as well.
+    (void)encodeProject(p, true); // Validate editor metadata as well.
     return p;
 }
 Project importProject(const std::filesystem::path& path) {
-    return decodeProject(readFile(path,maxProject));
+    return decodeProject(readFile(path, maxProject));
 }
 void exportProject(const std::filesystem::path& path, const Project& p) {
     auto copy = p;

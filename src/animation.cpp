@@ -27,8 +27,17 @@ struct Writer {
     void room(std::size_t count) {
         check(count <= maxPayload - data.size());
     }
-    void u8(std::uint8_t v){room(1);data.push_back(v);}
-    void var(std::uint32_t v){while(v>=128){u8(static_cast<std::uint8_t>(v)|128);v>>=7;}u8(static_cast<std::uint8_t>(v));}
+    void u8(std::uint8_t v) {
+        room(1);
+        data.push_back(v);
+    }
+    void var(std::uint32_t v) {
+        while (v >= 128) {
+            u8(static_cast<std::uint8_t>(v) | 128);
+            v >>= 7;
+        }
+        u8(static_cast<std::uint8_t>(v));
+    }
     void u32(std::uint32_t v) {
         room(4);
         for (unsigned i = 0; i < 32; i += 8) {
@@ -66,8 +75,24 @@ struct Reader {
     std::size_t left() const {
         return bytes.size() - pos;
     }
-    std::uint8_t u8(){check(left()>=1);return bytes[pos++];}
-    std::uint32_t var(){std::uint32_t v=0;for(unsigned i=0;i<5;++i){auto b=u8();check(i!=4||b<=15);v|=std::uint32_t(b&127)<<(7*i);if(!(b&128)){check(i==0||b!=0);return v;}}check(false);return 0;}
+    std::uint8_t u8() {
+        check(left() >= 1);
+        return bytes[pos++];
+    }
+    std::uint32_t var() {
+        std::uint32_t v = 0;
+        for (unsigned i = 0; i < 5; ++i) {
+            auto b = u8();
+            check(i != 4 || b <= 15);
+            v |= std::uint32_t(b & 127) << (7 * i);
+            if (!(b & 128)) {
+                check(i == 0 || b != 0);
+                return v;
+            }
+        }
+        check(false);
+        return 0;
+    }
     std::uint32_t u32() {
         check(left() >= 4);
         std::uint32_t v = 0;
@@ -106,23 +131,46 @@ void limits(const Animation& a) {
           a.height <= 8192 && a.atlases.size() <= maxAtlases && a.bones.size() <= maxBones &&
           a.sprites.size() <= maxSprites && !a.frames.empty() && a.frames.size() <= maxFrames);
 }
-using Words=std::array<std::uint32_t,6>;
-Words words(const Pose& p){
-    Words out{};unsigned i=0;
-    for(float v:{p.x,p.y,p.rotation,p.scaleX,p.scaleY,p.opacity}){
-        check(std::isfinite(v)&&std::abs(v)<=1000000);out[i++]=std::bit_cast<std::uint32_t>(v);
+using Words = std::array<std::uint32_t, 6>;
+Words words(const Pose& p) {
+    Words out{};
+    unsigned i = 0;
+    for (float v : {p.x, p.y, p.rotation, p.scaleX, p.scaleY, p.opacity}) {
+        check(std::isfinite(v) && std::abs(v) <= 1000000);
+        out[i++] = std::bit_cast<std::uint32_t>(v);
     }
-    check(p.opacity>=0&&p.opacity<=1);return out;
+    check(p.opacity >= 0 && p.opacity <= 1);
+    return out;
 }
-Pose fromWords(const Words& w){return {std::bit_cast<float>(w[0]),std::bit_cast<float>(w[1]),std::bit_cast<float>(w[2]),std::bit_cast<float>(w[3]),std::bit_cast<float>(w[4]),std::bit_cast<float>(w[5])};}
-void delta(Writer& w,const Words& before,const Words& after){
-    unsigned mask=0;for(unsigned i=0;i<6;++i)if(before[i]!=after[i])mask|=1u<<i;
-    check(mask!=0);w.u8(static_cast<std::uint8_t>(mask));
-    for(unsigned i=0;i<6;++i)if(mask&(1u<<i))w.var(before[i]^after[i]);
+Pose fromWords(const Words& w) {
+    return {std::bit_cast<float>(w[0]), std::bit_cast<float>(w[1]), std::bit_cast<float>(w[2]),
+            std::bit_cast<float>(w[3]), std::bit_cast<float>(w[4]), std::bit_cast<float>(w[5])};
 }
-void delta(Reader& r,Words& value){
-    auto mask=r.u8();check(mask>0&&mask<64);
-    for(unsigned i=0;i<6;++i)if(mask&(1u<<i)){auto x=r.var();check(x!=0);value[i]^=x;}
+void delta(Writer& w, const Words& before, const Words& after) {
+    unsigned mask = 0;
+    for (unsigned i = 0; i < 6; ++i) {
+        if (before[i] != after[i]) {
+            mask |= 1u << i;
+        }
+    }
+    check(mask != 0);
+    w.u8(static_cast<std::uint8_t>(mask));
+    for (unsigned i = 0; i < 6; ++i) {
+        if (mask & (1u << i)) {
+            w.var(before[i] ^ after[i]);
+        }
+    }
+}
+void delta(Reader& r, Words& value) {
+    auto mask = r.u8();
+    check(mask > 0 && mask < 64);
+    for (unsigned i = 0; i < 6; ++i) {
+        if (mask & (1u << i)) {
+            auto x = r.var();
+            check(x != 0);
+            value[i] ^= x;
+        }
+    }
     (void)words(fromWords(value));
 }
 Bytes payload(const Animation& a) {
@@ -170,35 +218,70 @@ Bytes payload(const Animation& a) {
     }
     // Initial state: identity bones/sprites and no visible sprites. A frame with
     // no change needs no record. Draw order is independent of channel state.
-    std::vector<Words> boneState(a.bones.size(),words(Pose{})),spriteState(a.sprites.size(),words(Pose{}));
+    std::vector<Words> boneState(a.bones.size(), words(Pose{})),
+        spriteState(a.sprites.size(), words(Pose{}));
     std::vector<std::uint32_t> order;
     std::vector<bool> seen(a.sprites.size());
-    Writer events;std::uint32_t eventCount=0,previous=0;
-    std::uint64_t expanded=0;
-    for(std::uint32_t i=0;i<a.frames.size();++i){
-        const auto& f=a.frames[i];
-        check(f.bones.size()==a.bones.size()&&f.sprites.size()<=a.sprites.size());
-        expanded+=4+24*f.bones.size()+28*f.sprites.size();check(expanded<=maxPayload);
-        Writer bones,sprites;std::uint32_t nb=0,ns=0;
-        for(std::uint32_t j=0;j<f.bones.size();++j){
-            auto next=words(f.bones[j]);if(next==boneState[j])continue;
-            bones.var(j);delta(bones,boneState[j],next);boneState[j]=next;++nb;
+    Writer events;
+    std::uint32_t eventCount = 0, previous = 0;
+    std::uint64_t expanded = 0;
+    for (std::uint32_t i = 0; i < a.frames.size(); ++i) {
+        const auto& f = a.frames[i];
+        check(f.bones.size() == a.bones.size() && f.sprites.size() <= a.sprites.size());
+        expanded += 4 + 24 * f.bones.size() + 28 * f.sprites.size();
+        check(expanded <= maxPayload);
+        Writer bones, sprites;
+        std::uint32_t nb = 0, ns = 0;
+        for (std::uint32_t j = 0; j < f.bones.size(); ++j) {
+            auto next = words(f.bones[j]);
+            if (next == boneState[j]) {
+                continue;
+            }
+            bones.var(j);
+            delta(bones, boneState[j], next);
+            boneState[j] = next;
+            ++nb;
         }
-        std::fill(seen.begin(),seen.end(),false);std::vector<std::uint32_t> nextOrder;
-        for(const auto& s:f.sprites){
-            check(s.sprite<a.sprites.size()&&!seen[s.sprite]);seen[s.sprite]=true;nextOrder.push_back(s.sprite);
-            auto next=words(s.pose);if(next==spriteState[s.sprite])continue;
-            sprites.var(s.sprite);delta(sprites,spriteState[s.sprite],next);spriteState[s.sprite]=next;++ns;
+        std::fill(seen.begin(), seen.end(), false);
+        std::vector<std::uint32_t> nextOrder;
+        for (const auto& s : f.sprites) {
+            check(s.sprite < a.sprites.size() && !seen[s.sprite]);
+            seen[s.sprite] = true;
+            nextOrder.push_back(s.sprite);
+            auto next = words(s.pose);
+            if (next == spriteState[s.sprite]) {
+                continue;
+            }
+            sprites.var(s.sprite);
+            delta(sprites, spriteState[s.sprite], next);
+            spriteState[s.sprite] = next;
+            ++ns;
         }
-        bool changed=nextOrder!=order;
-        if(!nb&&!ns&&!changed)continue;
-        events.var(i-previous);previous=i;++eventCount;
-        events.var(nb);events.room(bones.data.size());events.data.insert(events.data.end(),bones.data.begin(),bones.data.end());
-        events.u8(changed?1:0);
-        if(changed){events.var(static_cast<std::uint32_t>(nextOrder.size()));for(auto id:nextOrder)events.var(id);order=std::move(nextOrder);}
-        events.var(ns);events.room(sprites.data.size());events.data.insert(events.data.end(),sprites.data.begin(),sprites.data.end());
+        bool changed = nextOrder != order;
+        if (!nb && !ns && !changed) {
+            continue;
+        }
+        events.var(i - previous);
+        previous = i;
+        ++eventCount;
+        events.var(nb);
+        events.room(bones.data.size());
+        events.data.insert(events.data.end(), bones.data.begin(), bones.data.end());
+        events.u8(changed ? 1 : 0);
+        if (changed) {
+            events.var(static_cast<std::uint32_t>(nextOrder.size()));
+            for (auto id : nextOrder) {
+                events.var(id);
+            }
+            order = std::move(nextOrder);
+        }
+        events.var(ns);
+        events.room(sprites.data.size());
+        events.data.insert(events.data.end(), sprites.data.begin(), sprites.data.end());
     }
-    w.u32(eventCount);w.room(events.data.size());w.data.insert(w.data.end(),events.data.begin(),events.data.end());
+    w.u32(eventCount);
+    w.room(events.data.size());
+    w.data.insert(w.data.end(), events.data.begin(), events.data.end());
     Writer meta;
     if (!a.boneKeys.empty() || !a.spriteKeys.empty()) {
         check(a.boneKeys.size() == a.bones.size() && a.spriteKeys.size() == a.sprites.size());
@@ -242,7 +325,9 @@ std::uint64_t now() {
 }
 } // namespace
 
-std::vector<std::uint8_t> encodePayload(const Animation& a){return payload(a);}
+std::vector<std::uint8_t> encodePayload(const Animation& a) {
+    return payload(a);
+}
 std::vector<std::uint8_t> encode(const Animation& a, bool fast) {
     const auto raw = payload(a);
     uLongf size = compressBound(static_cast<uLong>(raw.size()));
@@ -274,8 +359,8 @@ Animation decode(std::span<const std::uint8_t> bytes) {
           in == packedSize);
     return decodePayload(raw);
 }
-Animation decodePayload(std::span<const std::uint8_t> raw){
-    check(raw.size()>=48&&raw.size()<=maxPayload);
+Animation decodePayload(std::span<const std::uint8_t> raw) {
+    check(raw.size() >= 48 && raw.size() <= maxPayload);
     Reader r{raw};
     Animation a;
     a.builddate = r.u64();
@@ -308,35 +393,68 @@ Animation decodePayload(std::span<const std::uint8_t> raw){
         s.pivotY = r.f32();
         a.sprites.push_back(std::move(s));
     }
-    check(std::uint64_t(nf)*(4+24ull*nb)<=maxPayload);
-    auto count=r.u32();check(count<=nf);
-    std::vector<Words> boneState(nb,words(Pose{})),spriteState(ns,words(Pose{}));
+    check(std::uint64_t(nf) * (4 + 24ull * nb) <= maxPayload);
+    auto count = r.u32();
+    check(count <= nf);
+    std::vector<Words> boneState(nb, words(Pose{})), spriteState(ns, words(Pose{}));
     std::vector<std::uint32_t> order;
-    std::vector<bool> seen(std::max(nb,ns));
-    std::uint32_t eventFrame=0;
-    std::uint64_t expanded=0;
-    auto append=[&](std::uint32_t until){
-        while(a.frames.size()<until){
-            expanded+=4+24ull*nb+28ull*order.size();check(expanded<=maxPayload);
-            Frame f;f.bones.reserve(nb);f.sprites.reserve(order.size());
-            for(const auto& v:boneState)f.bones.push_back(fromWords(v));
-            for(auto id:order)f.sprites.push_back({id,fromWords(spriteState[id])});
+    std::vector<bool> seen(std::max(nb, ns));
+    std::uint32_t eventFrame = 0;
+    std::uint64_t expanded = 0;
+    auto append = [&](std::uint32_t until) {
+        while (a.frames.size() < until) {
+            expanded += 4 + 24ull * nb + 28ull * order.size();
+            check(expanded <= maxPayload);
+            Frame f;
+            f.bones.reserve(nb);
+            f.sprites.reserve(order.size());
+            for (const auto& v : boneState) {
+                f.bones.push_back(fromWords(v));
+            }
+            for (auto id : order) {
+                f.sprites.push_back({id, fromWords(spriteState[id])});
+            }
             a.frames.push_back(std::move(f));
         }
     };
-    for(std::uint32_t i=0;i<count;++i){
-        auto gap=r.var();check((i==0||gap>0)&&gap<nf-eventFrame);eventFrame+=gap;append(eventFrame);
-        auto changes=r.var();check(changes<=nb);
-        std::fill(seen.begin(),seen.end(),false);
-        for(std::uint32_t j=0;j<changes;++j){auto id=r.var();check(id<nb&&!seen[id]);seen[id]=true;delta(r,boneState[id]);}
-        auto changed=r.u8();check(changed<=1);
-        if(changed){
-            auto n=r.var();check(n<=ns);order.clear();std::fill(seen.begin(),seen.end(),false);
-            for(std::uint32_t j=0;j<n;++j){auto id=r.var();check(id<ns&&!seen[id]);seen[id]=true;order.push_back(id);}
+    for (std::uint32_t i = 0; i < count; ++i) {
+        auto gap = r.var();
+        check((i == 0 || gap > 0) && gap < nf - eventFrame);
+        eventFrame += gap;
+        append(eventFrame);
+        auto changes = r.var();
+        check(changes <= nb);
+        std::fill(seen.begin(), seen.end(), false);
+        for (std::uint32_t j = 0; j < changes; ++j) {
+            auto id = r.var();
+            check(id < nb && !seen[id]);
+            seen[id] = true;
+            delta(r, boneState[id]);
         }
-        auto sprites=r.var();check(sprites<=ns);std::fill(seen.begin(),seen.end(),false);
-        for(std::uint32_t j=0;j<sprites;++j){auto id=r.var();check(id<ns&&!seen[id]);seen[id]=true;delta(r,spriteState[id]);}
-        check(changes||changed||sprites);
+        auto changed = r.u8();
+        check(changed <= 1);
+        if (changed) {
+            auto n = r.var();
+            check(n <= ns);
+            order.clear();
+            std::fill(seen.begin(), seen.end(), false);
+            for (std::uint32_t j = 0; j < n; ++j) {
+                auto id = r.var();
+                check(id < ns && !seen[id]);
+                seen[id] = true;
+                order.push_back(id);
+            }
+        }
+        auto sprites = r.var();
+        check(sprites <= ns);
+        std::fill(seen.begin(), seen.end(), false);
+        for (std::uint32_t j = 0; j < sprites; ++j) {
+            auto id = r.var();
+            check(id < ns && !seen[id]);
+            seen[id] = true;
+            delta(r, spriteState[id]);
+        }
+        check(changes || changed || sprites);
     }
     append(nf);
     {

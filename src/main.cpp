@@ -306,7 +306,7 @@ Shortcut shortcuts[] = {
     {ExtendTimeline, L"Extend timeline one second", hot('T', HOTKEYF_CONTROL),
      hot('T', HOTKEYF_CONTROL)},
     {SetKey, L"Set key", hot('K'), hot('K')},
-    {DeleteObjectTool, L"Delete selected object", hot(VK_DELETE), hot(VK_DELETE)},
+    {DeleteObjectTool, L"Delete (timeline keys / selected object)", hot(VK_DELETE), hot(VK_DELETE)},
     {DeleteKey, L"Delete key", hot(VK_DELETE, HOTKEYF_SHIFT), hot(VK_DELETE, HOTKEYF_SHIFT)},
     {LayerFront, L"Bring to front", hot(VK_UP, HOTKEYF_CONTROL | HOTKEYF_SHIFT),
      hot(VK_UP, HOTKEYF_CONTROL | HOTKEYF_SHIFT)},
@@ -318,6 +318,7 @@ Shortcut shortcuts[] = {
 fs::path preferencesPath;
 std::vector<std::wstring> recentProjects;
 bool dopeMode = true, dopeDrag = false;
+bool timelineContext=false;
 int dopeScroll = 0, dopeFirstRow = -1, dopeLastRow = -1, dopeFirstFrame = 0, dopeLastFrame = 0;
 int dopeStart = 0, dopeSpan = 0, dopeDelta = 0;
 bool dopeMoving = false;
@@ -925,7 +926,7 @@ void refreshInspector() {
                      : L"No sprites attached. Select a sprite to bind it.");
     } else {
         set(QuickBindLabel,
-            locked ? L"Attached: drag artwork to pose its bone. Rig offsets unlocks it."
+            locked ? L"Attached: drag to pose bone. Rig offsets unlocks sprite."
                    : L"Attach to bone (preserves current pose)");
     }
     mag::Curve curve;
@@ -1678,7 +1679,7 @@ void activateClip(std::uint32_t index, bool keepWorkspace = false) {
     }
     dopeScroll = 0;
     dopeStart = dopeSpan = 0;
-    dopeFirstRow = dopeLastRow = -1;
+    timelineContext=false;dopeFirstRow = dopeLastRow = -1;
     dopeClipboard.clear();
     renameBone = false;
     ikMode = false;
@@ -3316,6 +3317,7 @@ struct TransformBox {
     Affine parent, poseWorld;
     std::array<PointF, 8> handles, localHandles;
     PointF center, rotation, pivot;
+    bool offsetLocked=false;
 };
 std::optional<TransformBox> transformBox(const mag::Frame& frame, const RectF& r) {
     if (playing || boneMode || ikMode ||
@@ -3354,9 +3356,6 @@ std::optional<TransformBox> transformBox(const mag::Frame& frame, const RectF& r
             return {};
         }
         const auto& s = model.sprites[target->index];
-        if (s.bone != mag::noBone && !rigOffsets()) {
-            return {};
-        }
         pose = entry->pose;
         parent = s.bone;
         left = -s.pivotX;
@@ -3366,6 +3365,7 @@ std::optional<TransformBox> transformBox(const mag::Frame& frame, const RectF& r
     }
     TransformBox box{};
     box.target = *target;
+    box.offsetLocked=!target->bone&&parent!=mag::noBone&&!rigOffsets();
     box.parent = parent == mag::noBone ? Affine{} : world[parent];
     box.poseWorld = compose(box.parent, transform(pose));
     float scale = r.Width / model.width;
@@ -3400,6 +3400,9 @@ std::optional<TransformBox> transformBox(const mag::Frame& frame, const RectF& r
     return box;
 }
 int hitTransform(const TransformBox& box, POINT point) {
+    // An attached sprite has a visible selection outline, but the local offset
+    // cannot be changed until the user explicitly switches to Rig offsets.
+    if(box.offsetLocked)return -1;
     auto distance = [&](PointF p) { return std::hypot(point.x - p.X, point.y - p.Y); };
     if (distance(box.rotation) <= 9) {
         return 9;
@@ -3461,6 +3464,12 @@ void drawTransformBox(Graphics& g, const TransformBox& box) {
     SolidBrush fill(Color(255, 232, 246, 249)), accent(Color(255, 79, 206, 221)),
         dark(Color(255, 25, 42, 52));
     PointF corners[] = {box.handles[0], box.handles[2], box.handles[4], box.handles[6]};
+    if(box.offsetLocked){
+        outline.SetDashStyle(DashStyleDash);
+        g.DrawPolygon(&outline,corners,4);
+        for(auto p:corners)g.FillRectangle(&accent,p.X-3,p.Y-3,6.0f,6.0f);
+        g.Restore(saved);return;
+    }
     g.DrawPolygon(&outline, corners, 4);
     g.DrawLine(&outline, box.handles[1], box.rotation);
     for (unsigned i = 0; i < 8; ++i) {
@@ -3592,6 +3601,7 @@ bool beginDrag(POINT point) {
     if (!target) {
         return false;
     }
+    const auto picked=*target;
     if (!editOffsets) {
         // A joint is the endpoint of its parent's segment. Rotate that parent,
         // not the child's local translation. Attached art drives its own bone.
@@ -3642,17 +3652,20 @@ bool beginDrag(POINT point) {
         dragTransform = 1;
     }
     dragTarget = target;
-    renameBone = target->bone;
+    // Clicking artwork selects the sprite, even when the drag drives its bone.
+    const auto selectionTarget=artHit?picked:*target;
+    renameBone=selectionTarget.bone;
     if (renameBone) {
-        boneIndex = target->index;
+        boneIndex = selectionTarget.index;
         set(NameField, wide(model.bones[boneIndex].name));
     } else {
-        spriteIndex = target->index;
+        spriteIndex = selectionTarget.index;
         atlasIndex = model.sprites[spriteIndex].atlas;
+        if(!editOffsets&&target->bone)boneIndex=target->index;
         set(NameField, wide(model.sprites[spriteIndex].name));
     }
-    if (scenePage != (target->bone ? 2 : 1)) {
-        scenePage = target->bone ? 2 : 1;
+    if (scenePage != (selectionTarget.bone ? 2 : 1)) {
+        scenePage = selectionTarget.bone ? 2 : 1;
         relayout();
     }
     refreshLists();
@@ -3773,17 +3786,27 @@ int dopeFrame(POINT p) {
                         std::max(1L, dopeView.right - dopeView.left - 132) * (visibleSpan() - 1))),
         0, static_cast<int>(model.frames.size() - 1));
 }
+void clearTimelineSelection(){
+    timelineContext=false;dopeFirstRow=dopeLastRow=-1;
+}
+void clearObjectSelection(){
+    clearTimelineSelection();
+    spriteIndex=boneIndex=-1;renameBone=false;
+    set(NameField,L"");refreshLists();refreshTimeline();
+    status(L"Selection cleared.");
+}
 void beginDope(POINT p) {
-    enterPoseMode();
+    enterPoseMode();timelineContext=true;
     if (p.y < dopeView.top + 26) {
+        dopeFirstRow=dopeLastRow=-1;
         frameIndex = snapFrame(dopeFrame(p));
         showFrame();
         scrubbingTimeline = true;
         SetCapture(mainWindow);
         return;
     }
-    if (!dopeRows()) {
-        return;
+    if (!dopeRows()||dopeScroll+(p.y-dopeView.top-26)/21>=dopeRows()) {
+        dopeFirstRow=dopeLastRow=-1;repaint();return;
     }
     int row = dopeRow(p), frame = p.x < dopeView.left + 122 ? frameIndex : dopeFrame(p);
     bool inside = dopeFirstRow >= 0 && row >= std::min(dopeFirstRow, dopeLastRow) &&
@@ -3872,6 +3895,34 @@ void finishDope() {
     dirty = true;
     refreshTimeline();
     status(L"Selected keys moved, including IK target keys.");
+}
+// Delete keys on every selected row as one undoable operation. Retain a
+// track's first authored pose when all its keys are selected.
+void deleteTimelineKeys(){
+    if(!timelineContext||dopeFirstRow<0||dopeLastRow<0){deleteKey();return;}
+    int first=std::max(0,std::min(dopeFirstFrame,dopeLastFrame));
+    int last=std::min(static_cast<int>(model.frames.size())-1,std::max(dopeFirstFrame,dopeLastFrame));
+    if(first>last)return;
+    auto newBones=boneKeys,newSprites=spriteKeys;auto newIK=ikTracks;
+    std::vector<mag::Target> changed;
+    std::size_t removed=0;bool retained=false;
+    auto eraseRange=[&](mag::KeyTrack& keys,bool keepBase){
+        auto start=keys.lower_bound(first),end=keys.upper_bound(last);
+        if(keepBase&&start==keys.begin()&&end==keys.end()&&start!=end){++start;retained=true;}
+        std::size_t count=0;
+        while(start!=end){keys.curves.erase(start->first);start=keys.erase(start);++count;}
+        return count;
+    };
+    for(int row=std::max(0,std::min(dopeFirstRow,dopeLastRow));row<=std::max(dopeFirstRow,dopeLastRow)&&row<dopeRows();++row){
+        auto t=rowTarget(row);auto& keys=(t.bone?newBones:newSprites)[t.index];
+        auto n=eraseRange(keys,true);removed+=n;if(n)changed.push_back(t);
+        if(t.bone){auto it=newIK.find(t.index);if(it!=newIK.end()){removed+=eraseRange(it->second,false);if(it->second.empty())newIK.erase(it);}}
+    }
+    if(!removed){status(retained?L"Each transform track needs one base key.":L"No keys in the selected range.");return;}
+    remember();boneKeys=std::move(newBones);spriteKeys=std::move(newSprites);ikTracks=std::move(newIK);
+    for(auto t:changed)mag::bakeTrack(model,t,track(t));
+    dirty=true;refreshTimeline();
+    status(L"Deleted "+std::to_wstring(removed)+L" selected key(s)."+(retained?std::wstring(L" Base keys retained."):std::wstring{}));
 }
 void copyDope() {
     if (dopeFirstRow < 0 || dopeLastRow < 0) {
@@ -4914,7 +4965,7 @@ void setupMenus() {
                        {LayerBack, L"Send backward\tCtrl+Down"},
                        {LayerFront, L"Bring to front"},
                        {LayerBottom, L"Send to back"},
-                       {DeleteObjectTool, L"Delete object\tDel"},
+                       {DeleteObjectTool, L"Delete object"},
                        {0, L""},
                        {DopeCopy, L"Copy timeline selection"},
                        {DopePaste, L"Paste timeline selection"},
@@ -4978,8 +5029,8 @@ void setupTooltips() {
         {LayerBottom, L"Move selected sprite behind all other sprites."},
         {LayerForward, L"Move sprite one layer forward (Ctrl+Up)."},
         {LayerBack, L"Move sprite one layer backward (Ctrl+Down)."},
-        {DeleteObjectTool, L"Delete selected sprite or bone (Delete). Use Undo to restore."},
-        {DeleteKey, L"Delete current animation key (Shift+Delete)."},
+        {DeleteObjectTool, L"Delete selected sprite or bone. Delete on the timeline removes keys instead."},
+        {DeleteKey, L"Delete timeline selection or current animation key (Shift+Delete)."},
         {ExtendTimeline, L"Add one second of frames and move the playhead to the end."},
         {Apply, L"Apply total frames and FPS. Enter also applies these fields."},
         {ConnectRoots, L"Select the main body root. Connect every other root while retaining the "
@@ -5597,7 +5648,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 return 0;
             }
             if (code == LBN_SELCHANGE && (id == AtlasList || id == SpriteList || id == BoneList)) {
-                pausePlayback();
+                pausePlayback();clearTimelineSelection();
                 if (id == AtlasList) {
                     atlasIndex = selection(AtlasList);
                 }
@@ -5893,7 +5944,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 setKey();
                 break;
             case DeleteKey:
-                deleteKey();
+                deleteTimelineKeys();
                 break;
             case HideKey:
                 if (auto target = selectedTarget(); target && !target->bone) {
@@ -6020,7 +6071,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_HSCROLL:
             if (reinterpret_cast<HWND>(lp) == GetDlgItem(w, Timeline)) {
                 pausePlayback();
-                enterPoseMode();
+                enterPoseMode();timelineContext=true;dopeFirstRow=dopeLastRow=-1;
                 frameIndex =
                     snapFrame(static_cast<int>(SendDlgItemMessageW(w, Timeline, TBM_GETPOS, 0, 0)));
                 showFrame();
@@ -6068,12 +6119,14 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 return 0;
             }
             if (PtInRect(&waveView, p)) {
+                timelineContext=true;dopeFirstRow=dopeLastRow=-1;
                 frameIndex = snapFrame(static_cast<int>(double(p.x - waveView.left) /
                                                         (waveView.right - waveView.left) *
                                                         model.frames.size()));
                 showFrame();
                 return 0;
             }
+            if(PtInRect(&rigView,p)||PtInRect(&atlasView,p))clearTimelineSelection();
             if (PtInRect(&rigView, p) && beginMeshEdit(p)) {
                 return 0;
             }
@@ -6116,8 +6169,8 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                     createBone(p);
                 }
             } else if (PtInRect(&rigView, p)) {
-                if (!beginDrag(p) && placeMode) {
-                    placeSprite(p);
+                if (!beginDrag(p)) {
+                    if(placeMode)placeSprite(p);else clearObjectSelection();
                 }
             }
             return 0;
@@ -6739,6 +6792,22 @@ int smokeTest(HWND w, const fs::path& fixture) {
         }
     }
     restoreHistory(false);
+    // Select attached artwork: its outline remains visible in Pose mode.
+    spriteIndex=0;renameBone=false;frameIndex=30;refreshTimeline();
+    auto attachedBox=transformBox(previewFrame(30),rigRect());
+    if(!attachedBox||!attachedBox->offsetLocked)return 142;
+    clearObjectSelection();if(selectedTarget()||spriteIndex!=-1||boneIndex!=-1||transformBox(previewFrame(30),rigRect()))return 143;
+    // Range deletion affects keys, never the rig definitions.
+    boneIndex=0;renameBone=true;
+    frameIndex=20;auto key=model.frames[20].bones[0];key.rotation=0.5f;writeKey({true,0},key);
+    frameIndex=30;key.rotation=1.0f;writeKey({true,0},key);
+    key=model.frames[30].bones[1];key.rotation=0.3f;writeKey({true,1},key);
+    auto boneCount=model.bones.size(),spriteCount=model.sprites.size();
+    timelineContext=true;dopeFirstRow=0;dopeLastRow=1;dopeFirstFrame=20;dopeLastFrame=30;
+    deleteTimelineKeys();
+    if(model.bones.size()!=boneCount||model.sprites.size()!=spriteCount||boneKeys[0].contains(20)||boneKeys[0].contains(30)||boneKeys[1].contains(30)||!boneKeys[0].contains(0))return 144;
+    restoreHistory(false);
+    if(!boneKeys[0].contains(20)||!boneKeys[0].contains(30)||!boneKeys[1].contains(30))return 145;
     extendTimeline();
     if (model.frames.size() != 90 || frameIndex != 89) {
         return 134;
@@ -6875,6 +6944,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
                 }
                 if (!command && value == hot('Z', HOTKEYF_CONTROL | HOTKEYF_SHIFT)) {
                     command = Redo;
+                }
+                if(command==DeleteObjectTool&&timelineContext){
+                    // Never fall back to deleting a rig object when the timeline has focus.
+                    pausePlayback();deleteTimelineKeys();continue;
                 }
                 if (command) {
                     if (command == DeleteObjectTool && (msg.lParam & (1LL << 30))) {

@@ -1,4 +1,6 @@
 #include "mag/animation.hpp"
+#include "mag/editor.hpp"
+#include <cmath>
 #include <fstream>
 #include <stdexcept>
 
@@ -58,6 +60,30 @@ int main(int argc, char** argv) {
     const auto crop = mag::trimCrop({0, 0, 4, 4}, pixels, 4, 4);
     if (crop.x != 2 || crop.y != 1 || crop.width != 1 || crop.height != 1)
         return 8;
+    mag::Animation rig;
+    rig.atlases.push_back({"gfx/test.png",10,10});
+    rig.bones.push_back({"root",mag::noBone});
+    rig.sprites.push_back({"head",0,mag::noBone,{0,0,10,10},5,5});
+    rig.frames.resize(11);
+    for (auto& f:rig.frames) { f.bones.push_back({}); f.sprites.push_back({0,{10,0}}); }
+    auto boneKeys=mag::captureTrack(rig,{true,0});
+    auto spriteKeys=mag::captureTrack(rig,{false,0});
+    if (boneKeys.size()!=1 || spriteKeys.size()!=1) return 9;
+    boneKeys[10]=mag::Pose{20,0,3.14159265f,1,1,0.5f};
+    mag::bakeTrack(rig,{true,0},boneKeys);
+    if (std::abs(rig.frames[5].bones[0].x-10)>0.001f ||
+        std::abs(rig.frames[5].bones[0].rotation-1.5707963f)>0.001f) return 10;
+    mag::bindSprite(rig,0,0,0,spriteKeys);
+    if (rig.sprites[0].bone!=0 || rig.frames[10].sprites[0].pose.x!=10) return 11;
+    spriteKeys[10]=std::nullopt;
+    mag::bakeTrack(rig,{false,0},spriteKeys);
+    if (rig.frames[9].sprites.empty() || !rig.frames[10].sprites.empty()) return 12;
+    spriteKeys.erase(10);
+    mag::bakeTrack(rig,{false,0},spriteKeys);
+    if (rig.frames[10].sprites.empty()) return 13;
+    mag::bindSprite(rig,0,mag::noBone,10,spriteKeys);
+    if (rig.sprites[0].bone!=mag::noBone || std::abs(rig.frames[10].sprites[0].pose.x-10)>0.001f) return 14;
+    if (mag::decode(mag::encode(rig)).frames.size()!=11) return 15;
     if (argc > 1) {
         std::ofstream file(argv[1], std::ios::binary);
         file.write(reinterpret_cast<const char*>(data.data()),

@@ -45,7 +45,7 @@ func _run() -> void:
 		quit(7)
 		return
 	player.stop()
-	var multi = Player.play(args[0] + ".mag5.bin", panel, Vector2(100, 80), asset_root, "singing")
+	var multi = Player.play(args[0] + ".mag6.bin", panel, Vector2(100, 80), asset_root, "singing")
 	if multi == null:
 		quit(9)
 		return
@@ -59,6 +59,22 @@ func _run() -> void:
 	multi.pause()
 	if multi.current_clip != "idle" or multi.fps != 24 or multi.loop or multi.current_frame != 0:
 		quit(12)
+		return
+	if not multi.blend_to("singing", 0.1):
+		quit(13)
+		return
+	multi.pause()
+	if multi.current_clip != "singing" or multi._fade_source.is_empty():
+		quit(14)
+		return
+	multi.resume()
+	multi._process(0.2)
+	if not multi._fade_source.is_empty():
+		quit(15)
+		return
+	var old = Player.play(args[0] + ".legacy.bin", panel, Vector2(100, 80), asset_root)
+	if old == null or old.current_clip != "idle":
+		quit(16)
 		return
 	panel.queue_free()
 	await process_frame

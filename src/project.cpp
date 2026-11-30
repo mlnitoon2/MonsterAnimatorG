@@ -1,4 +1,5 @@
 #include "mag/project.hpp"
+#include "mag/editor.hpp"
 #include <algorithm>
 #include <bit>
 #include <chrono>
@@ -10,8 +11,8 @@
 namespace mag {
 namespace {
 using Bytes = std::vector<std::uint8_t>;
-constexpr std::uint32_t magic = 0x3547414d, maxProject = 256 * 1024 * 1024, maxClips = 128;
-void check(bool ok, const char* message = "Invalid or oversized MAG5 project") {
+constexpr std::uint32_t magic = 0x3647414d, maxProject = 256 * 1024 * 1024, maxClips = 128;
+void check(bool ok, const char* message = "Invalid or oversized MAG6 project") {
     if (!ok) {
         throw std::invalid_argument(message);
     }
@@ -136,7 +137,7 @@ std::vector<std::uint8_t> encodeProject(const Project& p) {
     check(!p.clips.empty() && p.clips.size() <= maxClips && p.active < p.clips.size());
     Writer w;
     w.u32(magic);
-    w.u32(5);
+    w.u32(6);
     w.u32(p.active);
     w.u32(static_cast<std::uint32_t>(p.clips.size()));
     std::vector<std::string> names;
@@ -145,24 +146,47 @@ std::vector<std::uint8_t> encodeProject(const Project& p) {
         check(validName(c.name) && std::find(names.begin(), names.end(), c.name) == names.end());
         names.push_back(c.name);
         check(std::isfinite(c.bpm) && c.bpm >= 20 && c.bpm <= 400);
-        check(c.audioPath.empty() || validAssetPath(c.audioPath));
         w.str(c.name);
         w.u32(std::bit_cast<std::uint32_t>(c.bpm));
-        w.str(c.audioPath);
         auto b = encode(c.animation);
         rawTotal += le(b, 8, 4);
         check(rawTotal <= maxProject);
         w.blob(b);
+        w.u32(c.sharedRig?1:0);
+        check(c.ik.size()<=c.animation.bones.size());
+        w.u32(static_cast<std::uint32_t>(c.ik.size()));
+        for(const auto& [tip,keys]:c.ik) {
+            check(tip<c.animation.bones.size() && c.animation.bones[tip].parent!=noBone &&
+                c.animation.bones[c.animation.bones[tip].parent].parent!=noBone &&
+                !keys.empty() && keys.size()<=c.animation.frames.size());
+            w.u32(tip); w.u32(static_cast<std::uint32_t>(keys.size()));
+            for(const auto& [frame,pose]:keys) {
+                check(frame<c.animation.frames.size());
+                w.u32(static_cast<std::uint32_t>(frame)); w.u32(pose?1:0);
+                if(pose) {
+                    check(std::isfinite(pose->x)&&std::isfinite(pose->y)&&std::abs(pose->x)<=1000000&&std::abs(pose->y)<=1000000);
+                    w.u32(std::bit_cast<std::uint32_t>(pose->x)); w.u32(std::bit_cast<std::uint32_t>(pose->y)); w.u32(pose->opacity>0.5f?1:0);
+                }
+                auto curve=keys.curve(frame);
+                check(static_cast<unsigned>(curve.ease)<=12 && static_cast<unsigned>(curve.direction)<=3 &&
+                    curve.x1>=0 && curve.x1<=1 && curve.x2>=0 && curve.x2<=1 &&
+                    std::isfinite(curve.y1)&&std::isfinite(curve.y2)&&std::abs(curve.y1)<=10&&std::abs(curve.y2)<=10);
+                w.u32(static_cast<std::uint32_t>(curve.ease)); w.u32(static_cast<std::uint32_t>(curve.direction));
+                for(float v:{curve.x1,curve.y1,curve.x2,curve.y2})w.u32(std::bit_cast<std::uint32_t>(v));
+            }
+        }
     }
     return std::move(w.data);
 }
 Project decodeProject(std::span<const std::uint8_t> b, std::string legacyName) {
     check(b.size() >= 4 && b.size() <= maxProject);
     Reader r{b};
-    if (r.u32() != magic) {
+    const auto signature=r.u32();
+    if (signature != magic && signature!=0x3547414d) {
         return {{{validName(legacyName) ? legacyName : "idle", decode(b)}}, 0};
     }
-    check(r.u32() == 5);
+    const auto version=r.u32();
+    check((signature==magic&&version==6)||(signature==0x3547414d&&version==5));
     Project p;
     p.active = r.u32();
     auto count = r.u32();
@@ -171,17 +195,39 @@ Project decodeProject(std::span<const std::uint8_t> b, std::string legacyName) {
     for (unsigned i = 0; i < count; ++i) {
         auto name = r.str();
         float bpm = std::bit_cast<float>(r.u32());
-        auto audio = r.str();
+        if(version==5) (void)r.str(); // Legacy audio path intentionally discarded.
         check(validName(name) && uniqueClipName(p, name) == name && std::isfinite(bpm) &&
               bpm >= 20 && bpm <= 400);
-        check(audio.empty() || validAssetPath(audio));
         auto bytes = r.blob(maxPayload + 1024 * 1024);
         check(bytes.size() >= 16);
         rawTotal += le(bytes, 8, 4);
         check(rawTotal <= maxProject);
-        p.clips.push_back({std::move(name), decode(bytes), bpm, std::move(audio)});
+        Clip clip{std::move(name),decode(bytes),bpm};
+        if(version==6) {
+            auto shared=r.u32(); check(shared<=1); clip.sharedRig=shared!=0;
+            auto count=r.u32(); check(count<=clip.animation.bones.size());
+            for(unsigned j=0;j<count;++j) {
+                auto tip=r.u32(),n=r.u32();
+                check(tip<clip.animation.bones.size() && !clip.ik.contains(tip) && n>0 && n<=clip.animation.frames.size());
+                KeyTrack keys;
+                for(unsigned k=0;k<n;++k) {
+                    auto frame=r.u32(),visible=r.u32();
+                    check(frame<clip.animation.frames.size() && visible<=1 && (keys.empty()||frame>keys.rbegin()->first));
+                    if(visible) {
+                        Pose target; target.x=std::bit_cast<float>(r.u32()); target.y=std::bit_cast<float>(r.u32());
+                        auto flip=r.u32(); check(flip<=1); target.opacity=float(flip); keys[frame]=target;
+                    } else keys[frame]=std::nullopt;
+                    Curve curve; curve.ease=static_cast<Ease>(r.u32()); curve.direction=static_cast<Direction>(r.u32());
+                    curve.x1=std::bit_cast<float>(r.u32()); curve.y1=std::bit_cast<float>(r.u32());
+                    curve.x2=std::bit_cast<float>(r.u32()); curve.y2=std::bit_cast<float>(r.u32()); keys.curves[frame]=curve;
+                }
+                clip.ik.emplace(tip,std::move(keys));
+            }
+        }
+        p.clips.push_back(std::move(clip));
     }
     check(r.pos == b.size());
+    if(version==6) (void)encodeProject(p); // Validate editor metadata as well.
     return p;
 }
 Project importProject(const std::filesystem::path& path) {
@@ -199,20 +245,19 @@ void exportProject(const std::filesystem::path& path, const Project& p) {
             c.animation.creationdate = now;
         }
     }
+    for(auto& clip:copy.clips) bakeIK(clip.animation,clip.ik);
     auto b = encodeProject(copy);
     std::ofstream f(path, std::ios::binary | std::ios::trunc);
     f.write(reinterpret_cast<const char*>(b.data()), static_cast<std::streamsize>(b.size()));
     f.close();
     check(bool(f), "Could not write combined BIN");
 }
-IKResult solveIK(const Animation& a, std::size_t frame, std::uint32_t tip, float targetX,
-                 float targetY, bool reverse) {
+static IKResult solveFrame(const Animation& a,const Frame& f,std::uint32_t tip,float targetX,float targetY,bool reverse) {
     check(std::isfinite(targetX) && std::isfinite(targetY), "Invalid IK target");
     auto mid = a.bones.at(tip).parent;
     check(mid != noBone, "Select an end joint with two ancestors");
     auto root = a.bones.at(mid).parent;
     check(root != noBone, "Select an end joint with two ancestors");
-    auto& f = a.frames.at(frame);
     auto p = f.bones.at(root), q = f.bones.at(mid), e = f.bones.at(tip);
     check(p.scaleX > 0.00001f && std::abs(p.scaleX - p.scaleY) < 0.00001f,
           "IK requires uniform positive upper-bone scale");
@@ -237,6 +282,77 @@ IKResult solveIK(const Animation& a, std::size_t frame, std::uint32_t tip, float
     p.rotation = nearAngle(upper - std::atan2(ay, ax), p.rotation);
     q.rotation = nearAngle(bend + std::atan2(ay, ax) - std::atan2(by, bx), q.rotation);
     return {p, q, std::abs(distance - clamped) < 1e-4};
+}
+IKResult solveIK(const Animation& a,std::size_t frame,std::uint32_t tip,float x,float y,bool reverse) {
+    return solveFrame(a,a.frames.at(frame),tip,x,y,reverse);
+}
+Frame constrainedFrame(const Animation& a,std::size_t frame,const std::map<std::uint32_t,KeyTrack>& ik) {
+    auto f=a.frames.at(frame);
+    for(const auto& [tip,keys]:ik) {
+        auto next=keys.upper_bound(frame);
+        if(next==keys.begin())continue;
+        auto prev=std::prev(next);
+        if(!prev->second)continue;
+        auto p=*prev->second;
+        if(next!=keys.end() && next->second) {
+            const auto t=easeValue(keys.curve(prev->first),float(frame-prev->first)/float(next->first-prev->first));
+            p.x=std::lerp(p.x,next->second->x,t); p.y=std::lerp(p.y,next->second->y,t);
+        }
+        auto solution=solveFrame(a,f,tip,p.x,p.y,p.opacity>0.5f);
+        auto mid=a.bones.at(tip).parent,root=a.bones.at(mid).parent;
+        f.bones[root]=solution.root; f.bones[mid]=solution.middle;
+    }
+    return f;
+}
+void bakeIK(Animation& a,const std::map<std::uint32_t,KeyTrack>& ik) {
+    if(ik.empty())return;
+    for(std::size_t i=0;i<a.frames.size();++i)a.frames[i]=constrainedFrame(a,i,ik);
+}
+void syncSharedRig(Project& p,std::uint32_t source) {
+    auto& src=p.clips.at(source);
+    if(!src.sharedRig)return;
+    const auto& rig=src.animation;
+    // Linked clips retain independent animation. Match by stable name, falling back to
+    // same index only for a rename when topology/counts agree.
+    for(std::size_t index=0;index<p.clips.size();++index) {
+        if(index==source||!p.clips[index].sharedRig)continue;
+        auto& clip=p.clips[index]; auto old=clip.animation;
+        auto updated=old;
+        auto match=[](const auto& before,const auto& after) {
+            std::vector<int> mapping(after.size(),-1);
+            std::vector<bool> used(before.size());
+            for(std::size_t i=0;i<after.size();++i) {
+                for(std::size_t j=0;j<before.size();++j)
+                    if(!used[j]&&before[j].name==after[i].name) {mapping[i]=static_cast<int>(j);used[j]=true;break;}
+            }
+            if(before.size()==after.size())for(std::size_t i=0;i<after.size();++i)
+                if(mapping[i]<0&&!used[i]){mapping[i]=static_cast<int>(i);used[i]=true;}
+            return mapping;
+        };
+        auto bm=match(old.bones,rig.bones),sm=match(old.sprites,rig.sprites);
+        updated.atlases=rig.atlases; updated.bones=rig.bones; updated.sprites=rig.sprites;
+        updated.width=rig.width; updated.height=rig.height;
+        updated.boneKeys.clear(); updated.spriteKeys.clear();
+        for(std::uint32_t i=0;i<bm.size();++i) {
+            if(bm[i]>=0)updated.boneKeys.push_back(old.boneKeys.size()==old.bones.size()?old.boneKeys[bm[i]]:captureTrack(old,{true,static_cast<std::uint32_t>(bm[i])}));
+            else updated.boneKeys.push_back({{0,rig.frames.front().bones[i]}});
+        }
+        for(std::uint32_t i=0;i<sm.size();++i) {
+            if(sm[i]>=0)updated.spriteKeys.push_back(old.spriteKeys.size()==old.sprites.size()?old.spriteKeys[sm[i]]:captureTrack(old,{false,static_cast<std::uint32_t>(sm[i])}));
+            else updated.spriteKeys.push_back({{0,poseAt(rig,{false,i},0)}});
+        }
+        // Keep existing keyed local transforms. Structural reparenting can change world pose.
+        for(auto& frame:updated.frames) {frame.bones.assign(rig.bones.size(),Pose{});frame.sprites.clear();}
+        for(std::uint32_t i=0;i<bm.size();++i)bakeTrack(updated,{true,i},updated.boneKeys[i]);
+        for(std::uint32_t i=0;i<sm.size();++i)bakeTrack(updated,{false,i},updated.spriteKeys[i]);
+        std::map<std::uint32_t,KeyTrack> remapped;
+        for(std::uint32_t i=0;i<bm.size();++i) if(bm[i]>=0) {
+            auto it=clip.ik.find(static_cast<std::uint32_t>(bm[i]));
+            auto mid=rig.bones[i].parent;
+            if(it!=clip.ik.end() && mid!=noBone && rig.bones[mid].parent!=noBone)remapped[i]=it->second;
+        }
+        clip.animation=std::move(updated); clip.ik=std::move(remapped);
+    }
 }
 Waveform readWaveform(const std::filesystem::path& path) {
     auto b = readFile(path, 128 * 1024 * 1024);

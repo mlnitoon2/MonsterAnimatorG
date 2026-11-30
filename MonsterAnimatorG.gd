@@ -1,6 +1,6 @@
 class_name MonsterAnimatorG
 extends Node2D
-## Standalone MAG3/MAG4/MAG5 player. Example:
+## Standalone MAG3/MAG4/MAG5/MAG6 player. Example:
 ## var animation = MonsterAnimatorG.play("res://monster.bin", $Panel, Vector2(320, 240))
 
 const MAGIC := 0x3447414d
@@ -69,7 +69,9 @@ class Reader:
 var clip_names: PackedStringArray = []
 var current_clip: String = ""
 var bpm := 120.0
-var audio_path := ""
+var _fade_source: Dictionary = {}
+var _fade_duration := 0.0
+var _fade_elapsed := 0.0
 var _clip_data: Array[Dictionary] = []
 var _asset_root := "res://"
 var builddate: int
@@ -146,7 +148,8 @@ func load_bin(bin_path: String, asset_root: String = "res://", clip_name: String
 func load_bytes(data: PackedByteArray, asset_root: String = "res://", clip_name: String = "") -> bool:
 	if data.size() < 4:
 		return _fail("truncated animation")
-	if data.decode_u32(0) != 0x3547414d:
+	var magic := data.decode_u32(0)
+	if magic != 0x3547414d and magic != 0x3647414d:
 		if not clip_name.is_empty() and clip_name != "idle":
 			return _fail("legacy BIN has only the idle clip")
 		if not _load_single(data, asset_root):
@@ -155,14 +158,15 @@ func load_bytes(data: PackedByteArray, asset_root: String = "res://", clip_name:
 		clip_names = PackedStringArray(["idle"])
 		current_clip = "idle"
 		bpm = 120.0
-		audio_path = ""
+		_fade_source.clear()
 		_asset_root = asset_root
 		return true
 	if data.size() > 256 * 1024 * 1024:
 		return _fail("project too large")
 	var r := Reader.new(data)
 	r.u32()
-	if r.u32() != 5:
+	var version := r.u32()
+	if not ((magic == 0x3547414d and version == 5) or (magic == 0x3647414d and version == 6)):
 		return _fail("unsupported project version")
 	var active := r.u32()
 	var count := r.u32()
@@ -174,9 +178,10 @@ func load_bytes(data: PackedByteArray, asset_root: String = "res://", clip_name:
 	for i in range(count):
 		var name := r.name_string()
 		var tempo := r.f32()
-		var sound := r.name_string()
+		if version == 5:
+			r.name_string() # Discard the obsolete audio reference.
 		var payload := r.blob(MAX_PAYLOAD + 1024 * 1024)
-		if not r.valid or name.is_empty() or names.has(name) or tempo < 20 or tempo > 400 or (not sound.is_empty() and not _valid_asset_path(sound)) or payload.size() < 16:
+		if not r.valid or name.is_empty() or names.has(name) or tempo < 20 or tempo > 400 or payload.size() < 16:
 			return _fail("invalid clip entry")
 		if payload.decode_u32(0) != 0x3447414d or payload.decode_u32(4) != 4:
 			return _fail("invalid clip payload")
@@ -184,7 +189,35 @@ func load_bytes(data: PackedByteArray, asset_root: String = "res://", clip_name:
 		if total > 256 * 1024 * 1024:
 			return _fail("project data too large")
 		names.append(name)
-		entries.append({"name":name,"bpm":tempo,"audio":sound,"data":payload})
+		entries.append({"name":name,"bpm":tempo,"data":payload})
+		if version == 6:
+			var shared := r.u32()
+			var tracks := r.u32()
+			if not r.valid or shared > 1 or tracks > 1024:
+				return _fail("invalid IK metadata")
+			for j in range(tracks):
+				r.u32() # tip
+				var keys := r.u32()
+				if not r.valid or keys < 1 or keys > 100000:
+					return _fail("invalid IK track")
+				for k in range(keys):
+					r.u32() # frame
+					var visible := r.u32()
+					if not r.valid or visible > 1:
+						return _fail("invalid IK key")
+					if visible == 1:
+						r.f32()
+						r.f32()
+						if r.u32() > 1:
+							return _fail("invalid IK bend")
+					var easing := r.u32()
+					var direction := r.u32()
+					var x1 := r.f32()
+					var y1 := r.f32()
+					var x2 := r.f32()
+					var y2 := r.f32()
+					if not r.valid or easing > 12 or direction > 3 or x1 < 0 or x1 > 1 or x2 < 0 or x2 > 1 or absf(y1) > 10 or absf(y2) > 10:
+						return _fail("invalid IK curve")
 	if not r.valid or r.remaining() != 0:
 		return _fail("trailing clip data")
 	var index := active if clip_name.is_empty() else names.find(clip_name)
@@ -197,12 +230,12 @@ func load_bytes(data: PackedByteArray, asset_root: String = "res://", clip_name:
 	clip_names = names
 	current_clip = names[index]
 	bpm = entry["bpm"]
-	audio_path = entry["audio"]
+	_fade_source.clear()
 	_asset_root = asset_root
 	return true
 
 ## Switch named animations without recreating the player or Panel.
-func play_clip(name: String, restart_if_same: bool = true) -> bool:
+func play_clip(name: String, restart_if_same: bool = true, blend_seconds: float = 0.0) -> bool:
 	if name == current_clip:
 		if restart_if_same:
 			restart()
@@ -211,13 +244,22 @@ func play_clip(name: String, restart_if_same: bool = true) -> bool:
 	if index < 0 or index >= _clip_data.size():
 		return _fail("unknown clip: " + name)
 	var entry := _clip_data[index]
+	var previous: Dictionary = {}
+	if blend_seconds > 0.0 and is_finite(blend_seconds) and not frames.is_empty():
+		previous = {"frame":frames[current_frame], "bones":bones, "sprites":sprites, "atlases":atlases, "canvas":canvas_size}
 	if not _load_single(entry["data"], _asset_root):
 		return false
 	current_clip = name
 	bpm = entry["bpm"]
-	audio_path = entry["audio"]
+	_fade_source = previous
+	_fade_duration = clampf(blend_seconds, 0.0, 60.0) if not previous.is_empty() else 0.0
+	_fade_elapsed = 0.0
 	restart()
 	return true
+
+## Crossfade from the last displayed outgoing pose into the incoming animation.
+func blend_to(name: String, seconds: float = 0.2) -> bool:
+	return play_clip(name, true, seconds)
 
 func _load_single(data: PackedByteArray, asset_root: String) -> bool:
 	var header := Reader.new(data)
@@ -353,6 +395,7 @@ func resume() -> void:
 	set_process(playing)
 
 func stop() -> void:
+	_fade_source.clear()
 	pause()
 	seek(0)
 
@@ -366,13 +409,20 @@ func seek(frame_index: int) -> void:
 func _process(delta: float) -> void:
 	if not playing or frames.is_empty():
 		return
+	var fading := not _fade_source.is_empty()
+	if fading:
+		_fade_elapsed += delta
+		if _fade_elapsed >= _fade_duration:
+			_fade_source.clear()
+		queue_redraw()
 	_clock += delta
 	var duration := float(frames.size()) / fps
 	if loop:
 		_clock = fposmod(_clock, duration)
 	elif _clock >= duration:
 		_clock = duration
-		pause()
+		if _fade_source.is_empty():
+			pause()
 	var next := mini(int(_clock * fps), frames.size() - 1)
 	if next != current_frame:
 		current_frame = next
@@ -381,10 +431,22 @@ func _process(delta: float) -> void:
 func _draw() -> void:
 	if frames.is_empty():
 		return
-	var frame: Dictionary = frames[current_frame]
-	for i in range(bones.size()):
+	var amount := 1.0
+	if not _fade_source.is_empty():
+		amount = clampf(_fade_elapsed / maxf(_fade_duration, 0.0001), 0.0, 1.0)
+		var old_size: Vector2 = _fade_source["canvas"]
+		var factor := minf(canvas_size.x / old_size.x, canvas_size.y / old_size.y)
+		var adjustment := Transform2D(0.0, Vector2.ONE * factor, 0.0, (canvas_size - old_size * factor) * 0.5)
+		_draw_sample(_fade_source["frame"], _fade_source["bones"], _fade_source["sprites"], _fade_source["atlases"], 1.0 - amount, adjustment)
+	_draw_sample(frames[current_frame], bones, sprites, atlases, amount, Transform2D.IDENTITY)
+	draw_set_transform_matrix(Transform2D.IDENTITY)
+
+func _draw_sample(frame: Dictionary, rig_bones: Array, rig_sprites: Array, rig_atlases: Array, weight: float, adjustment: Transform2D) -> void:
+	_world_bones.resize(rig_bones.size())
+	_world_alpha.resize(rig_bones.size())
+	for i in range(rig_bones.size()):
 		var p: Array = frame["bones"][i]
-		var parent: int = bones[i]["parent"]
+		var parent: int = rig_bones[i]["parent"]
 		var transform_local: Transform2D = p[0]
 		var alpha: float = p[1]
 		if parent != NO_BONE:
@@ -393,10 +455,10 @@ func _draw() -> void:
 		_world_bones[i] = transform_local
 		_world_alpha[i] = alpha
 	for entry in frame["sprites"]:
-		var sprite: Dictionary = sprites[entry[0]]
+		var sprite: Dictionary = rig_sprites[entry[0]]
 		var pose: Array = entry[1]
 		var t: Transform2D = pose[0]
-		var alpha: float = pose[1]
+		var alpha: float = pose[1] * weight
 		var bone: int = sprite["bone"]
 		if bone != NO_BONE:
 			t = _world_bones[bone] * t
@@ -405,7 +467,6 @@ func _draw() -> void:
 			continue
 		var crop: Rect2 = sprite["crop"]
 		var pivot: Vector2 = sprite["pivot"]
-		draw_set_transform_matrix(t)
-		draw_texture_rect_region(atlases[sprite["atlas"]], Rect2(-pivot, crop.size),
+		draw_set_transform_matrix(adjustment * t)
+		draw_texture_rect_region(rig_atlases[sprite["atlas"]], Rect2(-pivot, crop.size),
 			crop, Color(1.0, 1.0, 1.0, alpha), false, true)
-	draw_set_transform_matrix(Transform2D.IDENTITY)

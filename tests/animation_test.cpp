@@ -1,6 +1,7 @@
 #include "mag/animation.hpp"
 #include "mag/editor.hpp"
 #include "mag/project.hpp"
+#include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <stdexcept>
@@ -208,11 +209,11 @@ int main(int argc, char** argv) {
         again.sprites[1].name != "copy") {
         return 30;
     }
-    mag::Project combined{{{"idle", a, 120, "gfx/song.wav"}, {"singing", editing, 96, {}}}, 0};
+    mag::Project combined{{{"idle", a, 120}, {"singing", editing, 96}}, 0};
     auto bundle = mag::encodeProject(combined);
     auto reopened = mag::decodeProject(bundle);
     if (reopened.clips.size() != 2 || reopened.clips[1].name != "singing" ||
-        reopened.clips[1].bpm != 96 || reopened.clips[0].audioPath != "gfx/song.wav" ||
+        reopened.clips[1].bpm != 96 ||
         reopened.clips[1].animation.boneKeys[0].size() != 3 ||
         mag::encodeProject(reopened) != bundle) {
         return 31;
@@ -248,13 +249,44 @@ int main(int argc, char** argv) {
         std::abs(far.middle.rotation) > 0.001f) {
         return 36;
     }
+    // Verify legacy MAG5 audio metadata is discarded when upgraded to MAG6.
+    std::vector<std::uint8_t> legacy;
+    auto put=[&](std::uint32_t n){for(int i=0;i<4;++i)legacy.push_back(static_cast<std::uint8_t>(n>>(8*i)));};
+    auto str=[&](const std::string& s){put(static_cast<std::uint32_t>(s.size()));legacy.insert(legacy.end(),s.begin(),s.end());};
+    put(0x3547414d);put(5);put(0);put(1);str("idle");put(0x42f00000);str("gfx/song.wav");
+    put(static_cast<std::uint32_t>(data.size()));legacy.insert(legacy.end(),data.begin(),data.end());
+    auto migrated=mag::encodeProject(mag::decodeProject(legacy));
+    const std::string unwanted="gfx/song.wav";
+    if(std::search(migrated.begin(),migrated.end(),unwanted.begin(),unwanted.end())!=migrated.end())return 39;
+    arm.frames.resize(11,arm.frames.front());
+    for(std::uint32_t i=0;i<arm.bones.size();++i)arm.boneKeys.push_back(mag::captureTrack(arm,{true,i}));
+    mag::KeyTrack targets; targets[0]=mag::Pose{10,0};targets[10]=mag::Pose{10,10};
+    targets[0]->opacity=0;targets[10]->opacity=0;
+    mag::Project constrained{{{"arm",arm,120,{{2,targets}},true}},0};
+    auto round=mag::decodeProject(mag::encodeProject(constrained));
+    if(!round.clips[0].sharedRig || round.clips[0].ik.at(2).size()!=2)return 40;
+    auto solved=mag::constrainedFrame(arm,5,round.clips[0].ik);
+    auto p=solved.bones[0].rotation,q=solved.bones[1].rotation;
+    if(std::abs(10*std::cos(p)+10*std::cos(p+q)-10)>0.001f ||
+       std::abs(10*std::sin(p)+10*std::sin(p+q)-5)>0.001f)return 41;
+    auto shared=constrained.clips[0]; shared.name="other";
+    shared.animation.boneKeys[0][0]->x=5;
+    mag::bakeTrack(shared.animation,{true,0},shared.animation.boneKeys[0]);
+    constrained.clips.push_back(shared);
+    constrained.clips[0].animation.bones[0].name="upper_renamed";
+    mag::syncSharedRig(constrained,0);
+    if(constrained.clips[1].animation.bones[0].name!="upper_renamed" ||
+       constrained.clips[1].animation.boneKeys[0].at(0)->x!=5)return 42;
     if (argc > 1) {
         auto fixture = std::filesystem::path(argv[1]);
         mag::Project runtime{{{"idle", a, 120, {}}, {"singing", a, 96, {}}}, 0};
         runtime.clips[1].animation.fps = 48;
         runtime.clips[1].animation.loop = true;
         auto projectBytes = mag::encodeProject(runtime);
-        std::ofstream projectFile(fixture.string() + ".mag5.bin", std::ios::binary);
+        std::ofstream oldFile(fixture.string()+".legacy.bin",std::ios::binary);
+        oldFile.write(reinterpret_cast<const char*>(legacy.data()),static_cast<std::streamsize>(legacy.size()));oldFile.close();
+        if(!oldFile)return 43;
+        std::ofstream projectFile(fixture.string() + ".mag6.bin", std::ios::binary);
         projectFile.write(reinterpret_cast<const char*>(projectBytes.data()),
                           static_cast<std::streamsize>(projectBytes.size()));
         projectFile.close();

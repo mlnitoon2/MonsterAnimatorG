@@ -349,6 +349,7 @@ int dockMode = 0;
 bool splitting = false, recropMode = false, darkTheme = true;
 HBRUSH darkBackground = nullptr, darkInput = nullptr;
 HWND mainWindow = nullptr;
+bool rigOffsets(){return SendDlgItemMessageW(mainWindow,GizmoMode,CB_GETCURSEL,0,0)==3;}
 void relayout() {
     if (mainWindow) {
         RECT r{};
@@ -574,9 +575,7 @@ void refreshTabPaint() {
     }
 }
 void repaint() {
-    set(RigTitle, boneMode ? L"CANVAS  /  Add joints; click a joint to choose parent"
-                  : ikMode ? L"CANVAS  /  Place IK target"
-                           : L"CANVAS  /  Drag to pose   |   Wheel: zoom");
+    set(RigTitle,boneMode?L"CANVAS / Add joints; click joint to choose parent":ikMode?L"CANVAS / Place IK target":rigOffsets()?L"RIG OFFSETS / Adjust joints and artwork":L"POSE / Drag limb to rotate; root to move");
     InvalidateRect(mainWindow, nullptr, FALSE);
     for (int id : {BoneTool, IKTool, PlaceTool}) {
         auto c = GetDlgItem(mainWindow, id);
@@ -857,6 +856,9 @@ void refreshInspector() {
          {PosX, PosY, Angle, ScaleX, ScaleY, Opacity, SetKey, DeleteKey, PrevKey, NextKey}) {
         EnableWindow(GetDlgItem(mainWindow, id), target.has_value() && !playing);
     }
+    // In pose mode, an attached sprite and child joint retain their local offset.
+    bool locked=target&&!rigOffsets()&&(target->bone?model.bones[target->index].parent!=mag::noBone:model.sprites[target->index].bone!=mag::noBone);
+    for(int id:{PosX,PosY})EnableWindow(GetDlgItem(mainWindow,id),target.has_value()&&!playing&&!locked);
     EnableWindow(GetDlgItem(mainWindow, HideKey), target && !target->bone && !playing);
     for (int id : {FlipHorizontal, FlipVertical}) {
         EnableWindow(GetDlgItem(mainWindow, id),
@@ -877,6 +879,7 @@ void refreshInspector() {
             title += L"  |  Hidden";
         }
     }
+    if(locked)title+=L" | Offset locked";
     set(InspectorLabel, title);
     std::vector<std::wstring> bindChoices{L"Unbound (world)"};
     for (const auto& bone : model.bones) {
@@ -904,7 +907,7 @@ void refreshInspector() {
             attached ? L"Attached sprites (including children): " + std::to_wstring(attached)
                      : L"No sprites attached. Select a sprite to bind it.");
     } else {
-        set(QuickBindLabel, L"Attach to bone (preserves current pose)");
+        set(QuickBindLabel,locked?L"Attached: drag artwork to pose its bone. Rig offsets unlocks it.":L"Attach to bone (preserves current pose)");
     }
     mag::Curve curve;
     if (target) {
@@ -2644,6 +2647,7 @@ void setKey() {
                 fieldFloat(ScaleX, -1000, 1000),
                 fieldFloat(ScaleY, -1000, 1000),
                 fieldFloat(Opacity, 0, 1)};
+    if(!rigOffsets()&&(target->bone?model.bones[target->index].parent!=mag::noBone:model.sprites[target->index].bone!=mag::noBone))if(auto old=mag::poseAt(model,*target,frameIndex)){p.x=old->x;p.y=old->y;}
     const auto curve = readCurve();
     writeKey(*target, p);
     track(*target).curves[frameIndex] = curve;
@@ -3293,6 +3297,7 @@ std::optional<TransformBox> transformBox(const mag::Frame& frame, const RectF& r
             return {};
         }
         const auto& s = model.sprites[target->index];
+        if(s.bone!=mag::noBone&&!rigOffsets())return {};
         pose = entry->pose;
         parent = s.bone;
         left = -s.pivotX;
@@ -3436,6 +3441,8 @@ bool beginDrag(POINT point) {
     auto world = worldBones(frame);
     std::optional<mag::Target> target;
     int handleMode = 0;
+    const bool editOffsets=rigOffsets();
+    bool jointHit=false,artHit=false;
     auto box = transformBox(frame, r);
     int hit = -1;
     if (box && !(GetKeyState(VK_MENU) & 0x8000) && (box->target.bone ? filter != 1 : filter != 2)) {
@@ -3443,6 +3450,7 @@ bool beginDrag(POINT point) {
         if (hit >= 0) {
             target = box->target;
             handleMode = hit == 9 ? 1 : hit == 8 ? 3 : 4;
+            jointHit=target->bone&&hit==8;
         }
     }
     // Joint handles take precedence over sprites; Alt selects sprite through joints.
@@ -3454,7 +3462,20 @@ bool beginDrag(POINT point) {
                            point.y - (r.Y + world[i].y * r.Height / model.height));
             if (distance < best) {
                 best = distance;
-                target = mag::Target{true, i};
+                target = mag::Target{true, i};jointHit=true;
+            }
+        }
+        // Clicking a visible limb segment also selects its rotating parent.
+        if(!target&&!editOffsets){
+            float best=7.0f;
+            for(std::uint32_t i=0;i<world.size();++i){
+                auto parent=model.bones[i].parent;if(parent==mag::noBone)continue;
+                float ax=r.X+world[parent].x*r.Width/model.width,ay=r.Y+world[parent].y*r.Height/model.height;
+                float bx=r.X+world[i].x*r.Width/model.width,by=r.Y+world[i].y*r.Height/model.height;
+                float dx=bx-ax,dy=by-ay,len=dx*dx+dy*dy;if(len<1)continue;
+                float u=std::clamp(((point.x-ax)*dx+(point.y-ay)*dy)/len,0.0f,1.0f);
+                float d=std::hypot(point.x-ax-u*dx,point.y-ay-u*dy);
+                if(d<best){best=d;target=mag::Target{true,parent};handleMode=1;}
             }
         }
     }
@@ -3473,7 +3494,7 @@ bool beginDrag(POINT point) {
             });
             if (mesh != meshes.end()) {
                 if (hitMesh(frame, *it, *mesh, v)) {
-                    target = mag::Target{false, it->sprite};
+                    target = mag::Target{false, it->sprite};artHit=true;
                     break;
                 }
                 continue;
@@ -3489,13 +3510,20 @@ bool beginDrag(POINT point) {
                 continue;
             }
             if (opaqueAt(s, (p.X + s.pivotX) / s.crop.width, (p.Y + s.pivotY) / s.crop.height)) {
-                target = mag::Target{false, it->sprite};
+                target = mag::Target{false, it->sprite};artHit=true;
                 break;
             }
         }
     }
-    if (!target) {
-        return false;
+    if (!target) return false;
+    if(!editOffsets){
+        // A joint is the endpoint of its parent's segment. Rotate that parent,
+        // not the child's local translation. Attached art drives its own bone.
+        if(jointHit&&target->bone&&model.bones[target->index].parent!=mag::noBone){
+            target=mag::Target{true,model.bones[target->index].parent};handleMode=1;
+        }else if(artHit&&!target->bone&&model.sprites[target->index].bone!=mag::noBone){
+            target=mag::Target{true,model.sprites[target->index].bone};handleMode=1;
+        }
     }
     auto pose = mag::poseAt(model, *target, frameIndex);
     if (!pose) {
@@ -3520,7 +3548,7 @@ bool beginDrag(POINT point) {
     dragLastAngle = std::atan2(dragLocal.Y - pose->y, dragLocal.X - pose->x);
     if (handleMode == 4) {
         dragHandleLocal = box->localHandles[hit];
-        dragAnchorLocal = box->localHandles[(hit + 4) % 8];
+        dragAnchorLocal = target->bone&&!editOffsets?PointF(0,0):box->localHandles[(hit+4)%8];
         dragAxisX = hit != 1 && hit != 5;
         dragAxisY = hit != 3 && hit != 7;
     }
@@ -3530,6 +3558,7 @@ bool beginDrag(POINT point) {
                     : (GetKeyState(VK_CONTROL) & 0x8000)
                         ? 2
                         : static_cast<int>(std::clamp<LRESULT>(mode, 0, 2));
+    if(!editOffsets&&target->bone&&model.bones[target->index].parent!=mag::noBone&&(dragTransform==0||dragTransform==3))dragTransform=1;
     dragTarget = target;
     renameBone = target->bone;
     if (renameBone) {
@@ -3558,6 +3587,7 @@ void moveDrag(POINT point) {
     dragPreview = dragOriginal;
     if (dragTransform == 1) {
         auto angle = std::atan2(local.Y - dragOriginal.y, local.X - dragOriginal.x);
+        if(std::hypot(local.X-dragOriginal.x,local.Y-dragOriginal.y)<0.001f)return;
         dragAngleSum += std::remainder(angle - dragLastAngle, 2 * pi);
         dragLastAngle = angle;
         dragPreview.rotation += dragAngleSum;
@@ -4465,8 +4495,8 @@ void layout(int w, int h) {
     tool(ShowSheet, 82);
     p(ToolLabel, margin, 46, 40, 24);
     p(ClipSelect, 54, 44, 172, 240);
-    p(GizmoMode, 240, 44, 102, 130);
-    p(SelectionFilter, 350, 44, 115, 130);
+    p(GizmoMode,240,44,102,160);
+    p(SelectionFilter,350,44,115,130);
     p(PreviewMode, 473, 44, 132, 130);
     p(SpeedSelect, 613, 44, 77, 150);
     p(CanvasLabel, 704, 46, 51, 24);
@@ -5129,7 +5159,7 @@ void createUI() {
     button(DopeCopy, L"Copy range");
     button(DopePaste, L"Paste range");
     add(GizmoMode, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP);
-    for (auto n : {L"Move", L"Rotate", L"Scale"}) {
+    for (auto n : {L"Pose", L"Rotate", L"Scale", L"Rig offsets"}) {
         SendDlgItemMessageW(mainWindow, GizmoMode, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(n));
     }
     SendDlgItemMessageW(mainWindow, GizmoMode, CB_SETCURSEL, 0, 0);
@@ -5439,6 +5469,10 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                     }
                 }
                 return 0;
+            }
+            if(id==GizmoMode&&code==CBN_SELCHANGE){
+                enterPoseMode();refreshInspector();
+                status(rigOffsets()?L"Rig offsets: freely reposition joints and attached sprites. Switch to Pose to animate.":L"Pose: drag limb endpoints to rotate; attached artwork follows bones.");return 0;
             }
             if (id == MeshEdit && code == CBN_SELCHANGE) {
                 ikMode = boneMode = placeMode = false;
@@ -5810,6 +5844,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                        L"bones do not change the parent.");
                 break;
             case PlaceTool:
+                SendDlgItemMessageW(w,GizmoMode,CB_SETCURSEL,0,0);
                 enterPoseMode();
                 SendDlgItemMessageW(w, PreviewMode, CB_SETCURSEL, 0, 0);
                 inspectorPage = 0;
@@ -6404,6 +6439,7 @@ int smokeTest(HWND w, const fs::path& fixture) {
     renameBone = false;
     boneMode = ikMode = false;
     layout(client.right, client.bottom);
+    SendDlgItemMessageW(w,GizmoMode,CB_SETCURSEL,3,0);
     if (auto box = transformBox(previewFrame(1), rigRect())) {
         auto c = box->handles[2];
         if (hitTransform(*box, {LONG(std::lround(c.X)), LONG(std::lround(c.Y))}) != 2) {
@@ -6412,6 +6448,7 @@ int smokeTest(HWND w, const fs::path& fixture) {
     } else {
         return 90;
     }
+    SendDlgItemMessageW(w,GizmoMode,CB_SETCURSEL,0,0);
     // Geometry regression: the screenshot complaint was a cramped workspace.
     for (auto size : {std::pair{1120, 680}, std::pair{1600, 815}, std::pair{1920, 1040}}) {
         dockMode = 0;
@@ -6544,6 +6581,21 @@ int smokeTest(HWND w, const fs::path& fixture) {
     if (std::abs(model.frames[30].bones[0].x - base.x) > 0.001f || frameIndex != 30) {
         return 133;
     }
+    // Drag the child's endpoint, not its offset. Parent rotates and child art follows.
+    auto r=rigRect();auto oldWorld=worldBones(model.frames[30]);auto oldChild=model.frames[30].bones[2];
+    auto oldArt=model.frames[30].sprites[0].pose;
+    float scale=r.Width/model.width;
+    POINT joint{LONG(std::lround(r.X+oldWorld[2].x*scale)),LONG(std::lround(r.Y+oldWorld[2].y*scale))};
+    POINT rotated{LONG(std::lround(r.X+(oldWorld[0].x-(oldWorld[2].y-oldWorld[0].y))*scale)),LONG(std::lround(r.Y+(oldWorld[0].y+(oldWorld[2].x-oldWorld[0].x))*scale))};
+    boneIndex=2;renameBone=true;refreshTimeline();
+    if(!beginDrag(joint)||!dragTarget||!dragTarget->bone||dragTarget->index!=0||dragTransform!=1)return 136;
+    moveDrag(rotated);finishDrag(true);ReleaseCapture();
+    auto newWorld=worldBones(model.frames[30]);auto newChild=model.frames[30].bones[2];
+    if(std::abs(model.frames[30].bones[0].rotation-base.rotation)<0.5f||oldChild.x!=newChild.x||oldChild.y!=newChild.y)return 137;
+    auto newArt=model.frames[30].sprites[0].pose;
+    if(newArt.x!=oldArt.x||newArt.y!=oldArt.y||newArt.rotation!=oldArt.rotation||std::abs(newWorld[2].a-oldWorld[2].a)<0.5f)return 138;
+    if(std::abs(std::hypot(newWorld[2].x-newWorld[0].x,newWorld[2].y-newWorld[0].y)-std::hypot(oldWorld[2].x-oldWorld[0].x,oldWorld[2].y-oldWorld[0].y))>0.01f)return 139;
+    restoreHistory(false);
     extendTimeline();
     if (model.frames.size() != 90 || frameIndex != 89) {
         return 134;

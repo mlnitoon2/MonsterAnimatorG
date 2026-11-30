@@ -17,7 +17,7 @@ struct Project {
 };
 // MAG6: named clips, BPM, compressed MAG4 payload, shared-rig flag and IK tracks.
 // MAG5 is accepted; its old audio field is discarded.
-std::vector<std::uint8_t> encodeProject(const Project& project);
+std::vector<std::uint8_t> encodeProject(const Project& project, bool fast=false);
 Project decodeProject(std::span<const std::uint8_t> bytes, std::string legacyName = "idle");
 Project importProject(const std::filesystem::path& path);
 void exportProject(const std::filesystem::path& path, const Project& project);

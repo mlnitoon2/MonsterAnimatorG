@@ -202,12 +202,12 @@ std::uint64_t now() {
 }
 } // namespace
 
-std::vector<std::uint8_t> encode(const Animation& a) {
+std::vector<std::uint8_t> encode(const Animation& a, bool fast) {
     const auto raw = payload(a);
     uLongf size = compressBound(static_cast<uLong>(raw.size()));
     Bytes compressed(size);
     if (compress2(compressed.data(), &size, raw.data(), static_cast<uLong>(raw.size()),
-                  Z_BEST_COMPRESSION) != Z_OK) {
+                  fast ? Z_BEST_SPEED : Z_BEST_COMPRESSION) != Z_OK) {
         throw std::runtime_error("Compression failed");
     }
     compressed.resize(size);

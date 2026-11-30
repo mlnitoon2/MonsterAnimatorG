@@ -364,7 +364,7 @@ mag::Project savedProject() {
     return copy;
 }
 std::vector<std::uint8_t> snapshot() {
-    return mag::encodeProject(savedProject());
+    return mag::encodeProject(savedProject(),true);
 }
 void pushHistory(std::vector<std::vector<std::uint8_t>>& stack, std::vector<std::uint8_t> data) {
     constexpr std::size_t budget = 64 * 1024 * 1024;
@@ -558,6 +558,7 @@ void startPlayback() {
         throw std::runtime_error("Could not start playback.");
     }
     playing = true;
+    refreshInspector();
     playAudio();
     set(Play, L"Pause");
     showFrame();
@@ -811,7 +812,7 @@ void activateClip(std::uint32_t index) {
     ikTracks=clip.ik;
     captureKeys();
     if(!ikTracks.empty()) for(std::uint32_t i=0;i<boneKeys.size();++i)mag::bakeTrack(model,{true,i},boneKeys[i]);
-    dopeScroll=0; dopeFirstRow=dopeLastRow=-1;
+    dopeScroll=0; dopeFirstRow=dopeLastRow=-1; dopeClipboard.clear();
     renameBone = false;
     ikMode = false;
     boneMode = false;
@@ -912,6 +913,7 @@ void appendClips() {
     auto first = static_cast<std::uint32_t>(combined.clips.size());
     for (auto& clip : incoming.clips) {
         clip.name = mag::uniqueClipName(combined, clip.name);
+        clip.sharedRig=false;
         combined.clips.push_back(std::move(clip));
     }
     combined.active = first;
@@ -1647,8 +1649,15 @@ bool beginDrag(POINT point) {
     const auto frame = previewFrame(frameIndex);
     auto world = worldBones(frame);
     std::optional<mag::Target> target;
+    int handleMode=0;
+    if(renameBone && boneIndex>=0 && !(GetKeyState(VK_MENU)&0x8000)) {
+        auto joint=world.at(boneIndex);float x=r.X+joint.x*r.Width/model.width,y=r.Y+joint.y*r.Height/model.height;
+        float dx=point.x-x,dy=point.y-y;
+        if(std::hypot(dx-30,dy)<8 || std::hypot(dx,dy+30)<8) {target=mag::Target{true,static_cast<std::uint32_t>(boneIndex)};handleMode=2;}
+        else if(std::abs(std::hypot(dx,dy)-23)<6) {target=mag::Target{true,static_cast<std::uint32_t>(boneIndex)};handleMode=1;}
+    }
     // Joint handles take precedence over sprites; Alt selects sprite through joints.
-    if (!(GetKeyState(VK_MENU) & 0x8000)) {
+    if (!target && !(GetKeyState(VK_MENU) & 0x8000)) {
         float best = 10;
         for (std::uint32_t i = 0; i < world.size(); ++i) {
             const float distance =
@@ -1690,7 +1699,7 @@ bool beginDrag(POINT point) {
     dragLocal = localPoint(*target, point);
     dragOriginal = dragPreview = *pose;
     auto mode=SendDlgItemMessageW(mainWindow,GizmoMode,CB_GETCURSEL,0,0);
-    dragTransform=(GetKeyState(VK_SHIFT)&0x8000)?1:(GetKeyState(VK_CONTROL)&0x8000)?2:static_cast<int>(std::clamp<LRESULT>(mode,0,2));
+    dragTransform=handleMode?handleMode:(GetKeyState(VK_SHIFT)&0x8000)?1:(GetKeyState(VK_CONTROL)&0x8000)?2:static_cast<int>(std::clamp<LRESULT>(mode,0,2));
     dragTarget = target;
     renameBone = target->bone;
     if (renameBone) {
@@ -1749,8 +1758,12 @@ void finishDrag(bool commit) {
 void checker(Graphics& g, const RectF& r) {
     SolidBrush bg(Color(255, 48, 52, 60)), alt(Color(255, 61, 65, 73));
     g.FillRectangle(&bg, r);
-    for (int y = 0; y < r.Height; y += 16) {
-        for (int x = 0; x < r.Width; x += 16) {
+    RectF clip; g.GetVisibleClipBounds(&clip);
+    const int x0=std::max(0,static_cast<int>(std::floor((clip.X-r.X)/16))*16),
+              y0=std::max(0,static_cast<int>(std::floor((clip.Y-r.Y)/16))*16);
+    const float xmax=std::min(r.Width,clip.GetRight()-r.X),ymax=std::min(r.Height,clip.GetBottom()-r.Y);
+    for (int y = y0; y < ymax; y += 16) {
+        for (int x = x0; x < xmax; x += 16) {
             if ((x / 16 + y / 16) % 2 == 0) {
                 g.FillRectangle(&alt, r.X + x, r.Y + y, std::min(16.0f, r.Width - x),
                                 std::min(16.0f, r.Height - y));

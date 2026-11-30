@@ -93,7 +93,7 @@ struct Animation {
 // each track: u32 key count; keys: u32 frame, u32 visible, optional Pose,
 // u32 easing, u32 direction, f32 x1/y1/x2/y2. Zero metadata means baked-only.
 // All numbers are little-endian; coordinates are pixels, Y points down.
-std::vector<std::uint8_t> encode(const Animation& animation);
+std::vector<std::uint8_t> encode(const Animation& animation, bool fast=false);
 Animation decode(std::span<const std::uint8_t> bytes);
 bool validAssetPath(const std::string& path);
 Animation importBin(const std::filesystem::path& path);

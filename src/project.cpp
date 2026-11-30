@@ -133,7 +133,7 @@ std::string uniqueClipName(const Project& p, std::string name) {
         }
     }
 }
-std::vector<std::uint8_t> encodeProject(const Project& p) {
+std::vector<std::uint8_t> encodeProject(const Project& p, bool fast) {
     check(!p.clips.empty() && p.clips.size() <= maxClips && p.active < p.clips.size());
     Writer w;
     w.u32(magic);
@@ -148,7 +148,7 @@ std::vector<std::uint8_t> encodeProject(const Project& p) {
         check(std::isfinite(c.bpm) && c.bpm >= 20 && c.bpm <= 400);
         w.str(c.name);
         w.u32(std::bit_cast<std::uint32_t>(c.bpm));
-        auto b = encode(c.animation);
+        auto b = encode(c.animation,fast);
         rawTotal += le(b, 8, 4);
         check(rawTotal <= maxProject);
         w.blob(b);
@@ -227,7 +227,7 @@ Project decodeProject(std::span<const std::uint8_t> b, std::string legacyName) {
         p.clips.push_back(std::move(clip));
     }
     check(r.pos == b.size());
-    if(version==6) (void)encodeProject(p); // Validate editor metadata as well.
+    if(version==6) (void)encodeProject(p,true); // Validate editor metadata as well.
     return p;
 }
 Project importProject(const std::filesystem::path& path) {
@@ -316,7 +316,22 @@ void syncSharedRig(Project& p,std::uint32_t source) {
     // same index only for a rename when topology/counts agree.
     for(std::size_t index=0;index<p.clips.size();++index) {
         if(index==source||!p.clips[index].sharedRig)continue;
-        auto& clip=p.clips[index]; auto old=clip.animation;
+        auto& clip=p.clips[index];
+        const auto& previous=clip.animation;
+        bool identical=previous.width==rig.width&&previous.height==rig.height&&previous.atlases.size()==rig.atlases.size()&&previous.bones.size()==rig.bones.size()&&previous.sprites.size()==rig.sprites.size();
+        if(identical) {
+            for(std::size_t i=0;i<rig.atlases.size();++i) {
+                const auto& a=rig.atlases[i];const auto& b=previous.atlases[i];
+                identical=identical&&a.path==b.path&&a.width==b.width&&a.height==b.height;
+            }
+            for(std::size_t i=0;i<rig.bones.size();++i)identical=identical&&rig.bones[i].name==previous.bones[i].name&&rig.bones[i].parent==previous.bones[i].parent;
+            for(std::size_t i=0;i<rig.sprites.size();++i) {
+                const auto& a=rig.sprites[i];const auto& b=previous.sprites[i];
+                identical=identical&&a.name==b.name&&a.bone==b.bone&&a.atlas==b.atlas&&a.pivotX==b.pivotX&&a.pivotY==b.pivotY&&a.crop.x==b.crop.x&&a.crop.y==b.crop.y&&a.crop.width==b.crop.width&&a.crop.height==b.crop.height;
+            }
+        }
+        if(identical)continue;
+        auto old=clip.animation;
         auto updated=old;
         auto match=[](const auto& before,const auto& after) {
             std::vector<int> mapping(after.size(),-1);

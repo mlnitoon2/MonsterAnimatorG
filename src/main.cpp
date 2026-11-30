@@ -109,9 +109,28 @@ enum Id {
     OnionPrev,
     OnionNext,
     OnionStep,
-    OnionLabel, ClipSelect, ClipName, NewClip, DuplicateClip, RenameClip, RemoveClip,
-    ImportClips, ClipLabel, AudioImport, AudioClear, AudioLabel, Tempo, TempoLabel, ApplyTempo,
-    BeatSnap, IKTool, IKFlip, RangeFirst, RangeLast, CopyRange, SwapSprite
+    OnionLabel,
+    ClipSelect,
+    ClipName,
+    NewClip,
+    DuplicateClip,
+    RenameClip,
+    RemoveClip,
+    ImportClips,
+    ClipLabel,
+    AudioImport,
+    AudioClear,
+    AudioLabel,
+    Tempo,
+    TempoLabel,
+    ApplyTempo,
+    BeatSnap,
+    IKTool,
+    IKFlip,
+    RangeFirst,
+    RangeLast,
+    CopyRange,
+    SwapSprite
 };
 struct Sheet {
     std::unique_ptr<Bitmap> bitmap;
@@ -149,10 +168,10 @@ Affine transform(const mag::Pose& p) {
 mag::Animation model;
 mag::Project project;
 mag::Waveform wave;
-bool ikMode=false, audioOpen=false;
-int dragTransform=0;
+bool ikMode = false, audioOpen = false;
+int dragTransform = 0;
 RECT waveView{};
-float bpm=120;
+float bpm = 120;
 std::string audioPath;
 std::vector<Sheet> sheets;
 fs::path assetRoot;
@@ -326,12 +345,16 @@ void captureKeys() {
     }
 }
 mag::Project savedProject() {
-    auto copy=project;
-    if (copy.clips.empty()) copy.clips.push_back({"idle",{}});
-    auto& clip=copy.clips.at(copy.active);
-    clip.animation=model;
-    clip.animation.boneKeys=boneKeys; clip.animation.spriteKeys=spriteKeys;
-    clip.bpm=bpm; clip.audioPath=audioPath;
+    auto copy = project;
+    if (copy.clips.empty()) {
+        copy.clips.push_back({"idle", {}});
+    }
+    auto& clip = copy.clips.at(copy.active);
+    clip.animation = model;
+    clip.animation.boneKeys = boneKeys;
+    clip.animation.spriteKeys = spriteKeys;
+    clip.bpm = bpm;
+    clip.audioPath = audioPath;
     return copy;
 }
 std::vector<std::uint8_t> snapshot() {
@@ -377,15 +400,22 @@ std::wstring decimal(float v) {
     return text;
 }
 void closeAudio() {
-    if (audioOpen) mciSendStringW(L"close mag_audio",nullptr,0,nullptr);
-    audioOpen=false;
+    if (audioOpen) {
+        mciSendStringW(L"close mag_audio", nullptr, 0, nullptr);
+    }
+    audioOpen = false;
 }
 void playAudio() {
-    if (!audioOpen) return;
-    const auto ms=static_cast<unsigned long long>(1000.0*frameIndex/model.fps);
-    if (ms>=wave.duration*1000) { mciSendStringW(L"stop mag_audio",nullptr,0,nullptr); return; }
-    auto cmd=L"play mag_audio from "+std::to_wstring(ms);
-    mciSendStringW(cmd.c_str(),nullptr,0,nullptr);
+    if (!audioOpen) {
+        return;
+    }
+    const auto ms = static_cast<unsigned long long>(1000.0 * frameIndex / model.fps);
+    if (ms >= wave.duration * 1000) {
+        mciSendStringW(L"stop mag_audio", nullptr, 0, nullptr);
+        return;
+    }
+    auto cmd = L"play mag_audio from " + std::to_wstring(ms);
+    mciSendStringW(cmd.c_str(), nullptr, 0, nullptr);
 }
 void refreshInspector() {
     const auto target = selectedTarget();
@@ -437,7 +467,7 @@ void refreshInspector() {
     set(PivotX, sprite ? decimal(model.sprites[target->index].pivotX) : L"0");
     set(PivotY, sprite ? decimal(model.sprites[target->index].pivotY) : L"0");
     refreshHistory();
-    EnableWindow(GetDlgItem(mainWindow,CopyRange),target.has_value()&&!playing);
+    EnableWindow(GetDlgItem(mainWindow, CopyRange), target.has_value() && !playing);
     std::wstring binding = L"Select a sprite and bone, then Bind / unbind.";
     if (spriteIndex >= 0) {
         const auto& sprite = model.sprites[spriteIndex];
@@ -483,7 +513,9 @@ void pausePlayback() {
     }
     playing = false;
     KillTimer(mainWindow, playbackTimer);
-    if(audioOpen) mciSendStringW(L"stop mag_audio",nullptr,0,nullptr);
+    if (audioOpen) {
+        mciSendStringW(L"stop mag_audio", nullptr, 0, nullptr);
+    }
     set(Play, L"Play");
     refreshInspector();
 }
@@ -525,9 +557,11 @@ void tickPlayback() {
         return;
     }
     if (static_cast<int>(next) != frameIndex) {
-        bool wrapped=static_cast<int>(next)<frameIndex;
+        bool wrapped = static_cast<int>(next) < frameIndex;
         frameIndex = static_cast<int>(next);
-        if(wrapped) playAudio();
+        if (wrapped) {
+            playAudio();
+        }
         showFrame();
     }
 }
@@ -552,21 +586,27 @@ bool discard() {
                                  MB_YESNO | MB_ICONQUESTION) == IDYES;
 }
 void refreshClips() {
-    SendDlgItemMessageW(mainWindow,ClipSelect,CB_RESETCONTENT,0,0);
-    for(const auto& c:project.clips) {
-        auto n=wide(c.name);
-        SendDlgItemMessageW(mainWindow,ClipSelect,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(n.c_str()));
+    SendDlgItemMessageW(mainWindow, ClipSelect, CB_RESETCONTENT, 0, 0);
+    for (const auto& c : project.clips) {
+        auto n = wide(c.name);
+        SendDlgItemMessageW(mainWindow, ClipSelect, CB_ADDSTRING, 0,
+                            reinterpret_cast<LPARAM>(n.c_str()));
     }
-    SendDlgItemMessageW(mainWindow,ClipSelect,CB_SETCURSEL,project.active,0);
-    set(ClipName,wide(project.clips.at(project.active).name));
-    EnableWindow(GetDlgItem(mainWindow,RemoveClip),project.clips.size()>1);
-    set(Tempo,decimal(bpm)); set(AudioLabel,audioPath.empty()?L"No WAV":wide(audioPath));
+    SendDlgItemMessageW(mainWindow, ClipSelect, CB_SETCURSEL, project.active, 0);
+    set(ClipName, wide(project.clips.at(project.active).name));
+    EnableWindow(GetDlgItem(mainWindow, RemoveClip), project.clips.size() > 1);
+    set(Tempo, decimal(bpm));
+    set(AudioLabel, audioPath.empty() ? L"No WAV" : wide(audioPath));
 }
 void reset() {
     pausePlayback();
     clearHistory();
-    closeAudio(); wave={}; bpm=120; audioPath.clear(); ikMode=false;
-    project={{{"idle",{}}},0};
+    closeAudio();
+    wave = {};
+    bpm = 120;
+    audioPath.clear();
+    ikMode = false;
+    project = {{{"idle", {}}}, 0};
     atlasZoom = {};
     rigZoom = {};
     model = {};
@@ -717,73 +757,143 @@ void importSheet() {
     status(L"Drag a rectangle in the sprite sheet to create a sprite.");
 }
 void loadClipAudio() {
-    closeAudio(); wave={};
-    set(AudioLabel,audioPath.empty()?L"No WAV":wide(audioPath));
-    if(audioPath.empty()) { repaint(); return; }
+    closeAudio();
+    wave = {};
+    set(AudioLabel, audioPath.empty() ? L"No WAV" : wide(audioPath));
+    if (audioPath.empty()) {
+        repaint();
+        return;
+    }
     try {
-        auto file=root()/fs::path(wide(audioPath));
-        wave=mag::readWaveform(file);
-        auto cmd=L"open \""+file.wstring()+L"\" type waveaudio alias mag_audio";
-        audioOpen=mciSendStringW(cmd.c_str(),nullptr,0,nullptr)==0;
-        if(audioOpen) mciSendStringW(L"set mag_audio time format milliseconds",nullptr,0,nullptr);
-        else status(L"WAV waveform loaded, but Windows audio playback could not open it.");
-    } catch(...) { status(L"WAV reference missing or unsupported. Set the correct asset root."); }
+        auto file = root() / fs::path(wide(audioPath));
+        wave = mag::readWaveform(file);
+        auto cmd = L"open \"" + file.wstring() + L"\" type waveaudio alias mag_audio";
+        audioOpen = mciSendStringW(cmd.c_str(), nullptr, 0, nullptr) == 0;
+        if (audioOpen) {
+            mciSendStringW(L"set mag_audio time format milliseconds", nullptr, 0, nullptr);
+        } else {
+            status(L"WAV waveform loaded, but Windows audio playback could not open it.");
+        }
+    } catch (...) {
+        status(L"WAV reference missing or unsupported. Set the correct asset root.");
+    }
     repaint();
 }
 void activateClip(std::uint32_t index) {
-    pausePlayback(); closeAudio();
-    project.active=index; auto& clip=project.clips.at(index);
-    model=clip.animation; bpm=clip.bpm; audioPath=clip.audioPath;
-    captureKeys(); renameBone=false; ikMode=false; boneMode=false; placeMode=false;
-    atlasIndex=model.atlases.empty()?-1:0; spriteIndex=boneIndex=-1; frameIndex=0;
-    atlasZoom={}; rigZoom={};
-    refreshClips(); refreshLists(); refreshSettings(); reloadSheets(); loadClipAudio();
-    set(NameField,L"");
+    pausePlayback();
+    closeAudio();
+    project.active = index;
+    auto& clip = project.clips.at(index);
+    model = clip.animation;
+    bpm = clip.bpm;
+    audioPath = clip.audioPath;
+    captureKeys();
+    renameBone = false;
+    ikMode = false;
+    boneMode = false;
+    placeMode = false;
+    atlasIndex = model.atlases.empty() ? -1 : 0;
+    spriteIndex = boneIndex = -1;
+    frameIndex = 0;
+    atlasZoom = {};
+    rigZoom = {};
+    refreshClips();
+    refreshLists();
+    refreshSettings();
+    reloadSheets();
+    loadClipAudio();
+    set(NameField, L"");
 }
 void switchClip(std::uint32_t index) {
-    if(index==project.active || index>=project.clips.size()) return;
-    project=savedProject(); activateClip(index);
+    if (index == project.active || index >= project.clips.size()) {
+        return;
+    }
+    project = savedProject();
+    activateClip(index);
 }
 void addClip(bool duplicate) {
-    if(project.clips.size()>=128) throw std::runtime_error("Clip limit reached.");
-    remember(); project=savedProject();
-    auto c=project.clips[project.active];
-    c.name=mag::uniqueClipName(project,duplicate?c.name+"_copy":"clip");
-    if(!duplicate) {
-        auto pose=c.animation.frames.at(frameIndex);
-        c.animation.frames.assign(1,pose);
-        c.animation.boneKeys.clear(); c.animation.spriteKeys.clear();
-        c.animation.creationdate=0; mag::initialize(c.animation);
+    if (project.clips.size() >= 128) {
+        throw std::runtime_error("Clip limit reached.");
+    }
+    remember();
+    project = savedProject();
+    auto c = project.clips[project.active];
+    c.name = mag::uniqueClipName(project, duplicate ? c.name + "_copy" : "clip");
+    if (!duplicate) {
+        auto pose = c.animation.frames.at(frameIndex);
+        c.animation.frames.assign(1, pose);
+        c.animation.boneKeys.clear();
+        c.animation.spriteKeys.clear();
+        c.animation.creationdate = 0;
+        mag::initialize(c.animation);
         c.audioPath.clear();
     }
     project.clips.push_back(std::move(c));
-    activateClip(static_cast<std::uint32_t>(project.clips.size()-1)); dirty=true;
-    status(duplicate?L"Clip duplicated with all authored keys.":L"New clip created from the current rig pose.");
+    activateClip(static_cast<std::uint32_t>(project.clips.size() - 1));
+    dirty = true;
+    status(duplicate ? L"Clip duplicated with all authored keys."
+                     : L"New clip created from the current rig pose.");
 }
 void renameClip() {
-    auto name=utf8(textOf(ClipName));
-    if(name.empty() || name.size()>1024) throw std::runtime_error("Enter a valid clip name.");
-    if(name==project.clips[project.active].name)return;
-    for(const auto& c:project.clips) if(c.name==name)throw std::runtime_error("Clip name already exists.");
-    for(unsigned char c:name)if(c<32||c==127)throw std::runtime_error("Invalid clip name.");
-    remember(); project.clips[project.active].name=name; dirty=true; refreshClips(); refreshHistory();
+    auto name = utf8(textOf(ClipName));
+    if (name.empty() || name.size() > 1024) {
+        throw std::runtime_error("Enter a valid clip name.");
+    }
+    if (name == project.clips[project.active].name) {
+        return;
+    }
+    for (const auto& c : project.clips) {
+        if (c.name == name) {
+            throw std::runtime_error("Clip name already exists.");
+        }
+    }
+    for (unsigned char c : name) {
+        if (c < 32 || c == 127) {
+            throw std::runtime_error("Invalid clip name.");
+        }
+    }
+    remember();
+    project.clips[project.active].name = name;
+    dirty = true;
+    refreshClips();
+    refreshHistory();
 }
 void removeClip() {
-    if(project.clips.size()<2)return;
-    if(MessageBoxW(mainWindow,L"Delete the selected clip?",L"Remove clip",MB_YESNO|MB_ICONQUESTION)!=IDYES)return;
-    remember(); project=savedProject(); auto index=project.active;
-    project.clips.erase(project.clips.begin()+index);
-    activateClip(std::min(index,static_cast<std::uint32_t>(project.clips.size()-1))); dirty=true;
+    if (project.clips.size() < 2) {
+        return;
+    }
+    if (MessageBoxW(mainWindow, L"Delete the selected clip?", L"Remove clip",
+                    MB_YESNO | MB_ICONQUESTION) != IDYES) {
+        return;
+    }
+    remember();
+    project = savedProject();
+    auto index = project.active;
+    project.clips.erase(project.clips.begin() + index);
+    activateClip(std::min(index, static_cast<std::uint32_t>(project.clips.size() - 1)));
+    dirty = true;
 }
 void appendClips() {
     wchar_t path[32768]{};
-    if(!pick(path,L"MonsterAnimatorG (*.bin)\0*.bin\0\0",L"bin",false))return;
-    auto incoming=mag::importProject(path);
-    if(project.clips.size()+incoming.clips.size()>128)throw std::runtime_error("Too many clips.");
-    auto combined=savedProject(); auto first=static_cast<std::uint32_t>(combined.clips.size());
-    for(auto& clip:incoming.clips) { clip.name=mag::uniqueClipName(combined,clip.name); combined.clips.push_back(std::move(clip)); }
-    combined.active=first; mag::encodeProject(combined);
-    remember(); project=std::move(combined); activateClip(first); dirty=true;
+    if (!pick(path, L"MonsterAnimatorG (*.bin)\0*.bin\0\0", L"bin", false)) {
+        return;
+    }
+    auto incoming = mag::importProject(path);
+    if (project.clips.size() + incoming.clips.size() > 128) {
+        throw std::runtime_error("Too many clips.");
+    }
+    auto combined = savedProject();
+    auto first = static_cast<std::uint32_t>(combined.clips.size());
+    for (auto& clip : incoming.clips) {
+        clip.name = mag::uniqueClipName(combined, clip.name);
+        combined.clips.push_back(std::move(clip));
+    }
+    combined.active = first;
+    mag::encodeProject(combined);
+    remember();
+    project = std::move(combined);
+    activateClip(first);
+    dirty = true;
     status(L"Imported animation clips into the current project.");
 }
 void importBin() {
@@ -794,8 +904,11 @@ void importBin() {
     if (!pick(path, L"MonsterAnimatorG (*.bin)\0*.bin\0\0", L"bin", false)) {
         return;
     }
-    auto next=mag::importProject(path);
-    clearHistory(); project=std::move(next); activateClip(project.active); dirty=false;
+    auto next = mag::importProject(path);
+    clearHistory();
+    project = std::move(next);
+    activateClip(project.active);
+    dirty = false;
 }
 std::uint32_t number(int id, std::uint32_t limit) {
     BOOL ok = FALSE;
@@ -855,7 +968,7 @@ void exportBin() {
     if (!pick(path, L"MonsterAnimatorG (*.bin)\0*.bin\0\0", L"bin", true)) {
         return;
     }
-    mag::exportProject(path,savedProject());
+    mag::exportProject(path, savedProject());
     dirty = false;
     status(L"Exported all named clips to one MAG5 BIN (compressed frames and original keys).");
 }
@@ -1100,20 +1213,37 @@ void moveCurveDrag(POINT point) {
 }
 void importAudio() {
     wchar_t path[32768]{};
-    if(!pick(path,L"PCM WAV (*.wav)\0*.wav\0\0",L"wav",false))return;
-    auto full=fs::weakly_canonical(path);
-    auto relative=utf8(full.lexically_relative(root()).generic_wstring());
-    if(!mag::validAssetPath(relative))throw std::runtime_error("WAV must be inside the game asset root.");
-    mag::readWaveform(full); remember(); audioPath=relative; loadClipAudio(); dirty=true; refreshHistory();
+    if (!pick(path, L"PCM WAV (*.wav)\0*.wav\0\0", L"wav", false)) {
+        return;
+    }
+    auto full = fs::weakly_canonical(path);
+    auto relative = utf8(full.lexically_relative(root()).generic_wstring());
+    if (!mag::validAssetPath(relative)) {
+        throw std::runtime_error("WAV must be inside the game asset root.");
+    }
+    mag::readWaveform(full);
+    remember();
+    audioPath = relative;
+    loadClipAudio();
+    dirty = true;
+    refreshHistory();
 }
 void setTempo() {
-    auto value=fieldFloat(Tempo,20,400);
-    remember(); bpm=value; dirty=true; set(Tempo,decimal(bpm)); refreshHistory(); repaint();
+    auto value = fieldFloat(Tempo, 20, 400);
+    remember();
+    bpm = value;
+    dirty = true;
+    set(Tempo, decimal(bpm));
+    refreshHistory();
+    repaint();
 }
 int snapFrame(int index) {
-    if(IsDlgButtonChecked(mainWindow,BeatSnap)!=BST_CHECKED)return index;
-    const double beat=60.0*model.fps/bpm;
-    return std::clamp(static_cast<int>(std::llround(std::round(index/beat)*beat)),0,static_cast<int>(model.frames.size())-1);
+    if (IsDlgButtonChecked(mainWindow, BeatSnap) != BST_CHECKED) {
+        return index;
+    }
+    const double beat = 60.0 * model.fps / bpm;
+    return std::clamp(static_cast<int>(std::llround(std::round(index / beat) * beat)), 0,
+                      static_cast<int>(model.frames.size()) - 1);
 }
 void setCurve() {
     const auto target = selectedTarget();
@@ -1150,33 +1280,59 @@ void finishCurveDrag(bool commit) {
     graphChanged = false;
 }
 void copyRange() {
-    auto target=selectedTarget(); if(!target)return;
-    BOOL ok1=FALSE,ok2=FALSE;
-    auto first=GetDlgItemInt(mainWindow,RangeFirst,&ok1,FALSE),last=GetDlgItemInt(mainWindow,RangeLast,&ok2,FALSE);
-    if(!ok1||!ok2||first<1||last<first||last>model.frames.size())throw std::runtime_error("Enter a valid inclusive frame range.");
-    auto copied=mag::copyKeys(track(*target),first-1,last-1);
-    if(copied.empty()) {status(L"No authored keys in range."); return;}
-    keyClipboard=std::move(copied); clipboardBone=target->bone;
-    EnableWindow(GetDlgItem(mainWindow,PasteKeys),TRUE);
+    auto target = selectedTarget();
+    if (!target) {
+        return;
+    }
+    BOOL ok1 = FALSE, ok2 = FALSE;
+    auto first = GetDlgItemInt(mainWindow, RangeFirst, &ok1, FALSE),
+         last = GetDlgItemInt(mainWindow, RangeLast, &ok2, FALSE);
+    if (!ok1 || !ok2 || first < 1 || last < first || last > model.frames.size()) {
+        throw std::runtime_error("Enter a valid inclusive frame range.");
+    }
+    auto copied = mag::copyKeys(track(*target), first - 1, last - 1);
+    if (copied.empty()) {
+        status(L"No authored keys in range.");
+        return;
+    }
+    keyClipboard = std::move(copied);
+    clipboardBone = target->bone;
+    EnableWindow(GetDlgItem(mainWindow, PasteKeys), TRUE);
     status(L"Copied keys in selected frame range, with original timing and curves.");
 }
 void swapSprite() {
-    if(spriteIndex<0)throw std::runtime_error("Select the old sprite.");
-    BOOL ok=FALSE; auto target=GetDlgItemInt(mainWindow,RangeLast,&ok,FALSE);
-    if(!ok || target<1 || target>model.sprites.size() || target-1==static_cast<unsigned>(spriteIndex))
-        throw std::runtime_error("Enter the replacement sprite's 1-based list index in the To field.");
-    auto old=mag::poseAt(model,{false,static_cast<std::uint32_t>(spriteIndex)},frameIndex);
-    if(!old)throw std::runtime_error("Old sprite is hidden at this frame.");
-    const auto newId=target-1;
-    if(model.sprites[spriteIndex].bone!=model.sprites[newId].bone)
+    if (spriteIndex < 0) {
+        throw std::runtime_error("Select the old sprite.");
+    }
+    BOOL ok = FALSE;
+    auto target = GetDlgItemInt(mainWindow, RangeLast, &ok, FALSE);
+    if (!ok || target < 1 || target > model.sprites.size() ||
+        target - 1 == static_cast<unsigned>(spriteIndex)) {
+        throw std::runtime_error(
+            "Enter the replacement sprite's 1-based list index in the To field.");
+    }
+    auto old = mag::poseAt(model, {false, static_cast<std::uint32_t>(spriteIndex)}, frameIndex);
+    if (!old) {
+        throw std::runtime_error("Old sprite is hidden at this frame.");
+    }
+    const auto newId = target - 1;
+    if (model.sprites[spriteIndex].bone != model.sprites[newId].bone) {
         throw std::runtime_error("Bind both expression sprites to the same bone first.");
+    }
     remember();
-    auto& from=spriteKeys[spriteIndex]; auto& to=spriteKeys[newId];
-    from[frameIndex]=std::nullopt; to[frameIndex]=*old;
-    from.curves[frameIndex]={mag::Ease::Hold}; to.curves[frameIndex]={mag::Ease::Hold};
-    mag::bakeTrack(model,{false,static_cast<std::uint32_t>(spriteIndex)},from);
-    mag::bakeTrack(model,{false,newId},to);
-    spriteIndex=newId; renameBone=false; dirty=true; refreshLists(); refreshTimeline();
+    auto& from = spriteKeys[spriteIndex];
+    auto& to = spriteKeys[newId];
+    from[frameIndex] = std::nullopt;
+    to[frameIndex] = *old;
+    from.curves[frameIndex] = {mag::Ease::Hold};
+    to.curves[frameIndex] = {mag::Ease::Hold};
+    mag::bakeTrack(model, {false, static_cast<std::uint32_t>(spriteIndex)}, from);
+    mag::bakeTrack(model, {false, newId}, to);
+    spriteIndex = newId;
+    renameBone = false;
+    dirty = true;
+    refreshLists();
+    refreshTimeline();
     status(L"Expression swap keyed at current frame.");
 }
 void copySelection(bool all) {
@@ -1334,24 +1490,34 @@ void attachSprite() {
                : L"Sprite bound: it inherits bone motion, rotation, scale and opacity.");
 }
 void applyIK(POINT point) {
-    if(boneIndex<0)throw std::runtime_error("Select the end bone of a two-segment chain first.");
-    auto r=rigRect();
-    float x=(point.x-r.X)*model.width/r.Width,y=(point.y-r.Y)*model.height/r.Height;
-    auto tip=static_cast<std::uint32_t>(boneIndex);
-    auto solution=mag::solveIK(model,frameIndex,tip,x,y,IsDlgButtonChecked(mainWindow,IKFlip)==BST_CHECKED);
-    auto mid=model.bones[tip].parent,rootBone=model.bones[mid].parent;
+    if (boneIndex < 0) {
+        throw std::runtime_error("Select the end bone of a two-segment chain first.");
+    }
+    auto r = rigRect();
+    float x = (point.x - r.X) * model.width / r.Width,
+          y = (point.y - r.Y) * model.height / r.Height;
+    auto tip = static_cast<std::uint32_t>(boneIndex);
+    auto solution = mag::solveIK(model, frameIndex, tip, x, y,
+                                 IsDlgButtonChecked(mainWindow, IKFlip) == BST_CHECKED);
+    auto mid = model.bones[tip].parent, rootBone = model.bones[mid].parent;
     remember();
-    auto save=[&](std::uint32_t id,const mag::Pose& pose) {
-        auto& keys=boneKeys[id];
-        if(!keys.contains(frameIndex)) {
-            auto prev=keys.upper_bound(frameIndex);
-            if(prev!=keys.begin())keys.curves[frameIndex]=keys.curve(std::prev(prev)->first);
+    auto save = [&](std::uint32_t id, const mag::Pose& pose) {
+        auto& keys = boneKeys[id];
+        if (!keys.contains(frameIndex)) {
+            auto prev = keys.upper_bound(frameIndex);
+            if (prev != keys.begin()) {
+                keys.curves[frameIndex] = keys.curve(std::prev(prev)->first);
+            }
         }
-        keys[frameIndex]=pose; mag::bakeTrack(model,{true,id},keys);
+        keys[frameIndex] = pose;
+        mag::bakeTrack(model, {true, id}, keys);
     };
-    save(rootBone,solution.root); save(mid,solution.middle);
-    dirty=true; refreshTimeline();
-    status(solution.reachable?L"IK pose keyed on upper and lower bones.":L"IK target outside reach; keyed closest reachable pose.");
+    save(rootBone, solution.root);
+    save(mid, solution.middle);
+    dirty = true;
+    refreshTimeline();
+    status(solution.reachable ? L"IK pose keyed on upper and lower bones."
+                              : L"IK target outside reach; keyed closest reachable pose.");
 }
 void placeSprite(POINT point) {
     const auto target = selectedTarget();
@@ -1400,8 +1566,9 @@ void restoreHistory(bool redo) {
     auto restored = mag::decodeProject(from.back());
     pushHistory(to, snapshot());
     from.pop_back();
-    project=std::move(restored); activateClip(project.active);
-    dirty=true;
+    project = std::move(restored);
+    activateClip(project.active);
+    dirty = true;
     status(redo ? L"Redone." : L"Undone.");
 }
 PointF canvasPoint(POINT p) {
@@ -1477,7 +1644,9 @@ bool beginDrag(POINT point) {
     }
     dragLocal = localPoint(*target, point);
     dragOriginal = dragPreview = *pose;
-    dragTransform=(GetKeyState(VK_SHIFT)&0x8000)?1:(GetKeyState(VK_CONTROL)&0x8000)?2:0;
+    dragTransform = (GetKeyState(VK_SHIFT) & 0x8000)     ? 1
+                    : (GetKeyState(VK_CONTROL) & 0x8000) ? 2
+                                                         : 0;
     dragTarget = target;
     renameBone = target->bone;
     if (renameBone) {
@@ -1499,17 +1668,19 @@ void moveDrag(POINT point) {
     }
     auto local = localPoint(*dragTarget, point);
     dragPreview = dragOriginal;
-    if(dragTransform==1) {
-        auto a=std::atan2(dragLocal.Y-dragOriginal.y,dragLocal.X-dragOriginal.x);
-        auto b=std::atan2(local.Y-dragOriginal.y,local.X-dragOriginal.x);
-        dragPreview.rotation+=std::remainder(b-a,2*pi);
-    } else if(dragTransform==2) {
-        auto a=std::hypot(dragLocal.X-dragOriginal.x,dragLocal.Y-dragOriginal.y);
-        auto b=std::hypot(local.X-dragOriginal.x,local.Y-dragOriginal.y);
-        auto factor=std::clamp(b/std::max(a,1.0f),0.01f,100.0f);
-        dragPreview.scaleX*=factor; dragPreview.scaleY*=factor;
+    if (dragTransform == 1) {
+        auto a = std::atan2(dragLocal.Y - dragOriginal.y, dragLocal.X - dragOriginal.x);
+        auto b = std::atan2(local.Y - dragOriginal.y, local.X - dragOriginal.x);
+        dragPreview.rotation += std::remainder(b - a, 2 * pi);
+    } else if (dragTransform == 2) {
+        auto a = std::hypot(dragLocal.X - dragOriginal.x, dragLocal.Y - dragOriginal.y);
+        auto b = std::hypot(local.X - dragOriginal.x, local.Y - dragOriginal.y);
+        auto factor = std::clamp(b / std::max(a, 1.0f), 0.01f, 100.0f);
+        dragPreview.scaleX *= factor;
+        dragPreview.scaleY *= factor;
     } else {
-        dragPreview.x+=local.X-dragLocal.X; dragPreview.y+=local.Y-dragLocal.Y;
+        dragPreview.x += local.X - dragLocal.X;
+        dragPreview.y += local.Y - dragLocal.Y;
     }
     setPreviewPose(*dragTarget, dragPreview);
     repaint();
@@ -1521,7 +1692,10 @@ void finishDrag(bool commit) {
     auto target = *dragTarget;
     dragTarget.reset();
     setPreviewPose(target, dragOriginal);
-    if (commit && (dragOriginal.x != dragPreview.x || dragOriginal.y != dragPreview.y || dragOriginal.rotation!=dragPreview.rotation || dragOriginal.scaleX!=dragPreview.scaleX || dragOriginal.scaleY!=dragPreview.scaleY)) {
+    if (commit &&
+        (dragOriginal.x != dragPreview.x || dragOriginal.y != dragPreview.y ||
+         dragOriginal.rotation != dragPreview.rotation ||
+         dragOriginal.scaleX != dragPreview.scaleX || dragOriginal.scaleY != dragPreview.scaleY)) {
         writeKey(target, dragPreview);
         status(L"Transform key recorded by dragging.");
     } else {
@@ -1591,29 +1765,37 @@ void drawGraph(Graphics& g) {
     g.Restore(saved);
 }
 void drawWave(Graphics& g) {
-    RectF r(float(waveView.left),float(waveView.top),float(waveView.right-waveView.left),float(waveView.bottom-waveView.top));
-    SolidBrush bg(Color(255,29,34,43)),ink(Color(255,190,204,218));
-    Pen line(Color(255,64,78,94)),peak(Color(255,99,196,179)),beatPen(Color(255,98,110,134)),cursor(Color(255,247,188,75),2);
-    g.FillRectangle(&bg,r);
-    const double duration=double(model.frames.size())/model.fps;
-    for(double t=0;t<duration && t/ (60.0/bpm)<5000;t+=60.0/bpm) {
-        float x=r.X+float(t/duration)*r.Width;
-        g.DrawLine(&beatPen,x,r.Y,x,r.GetBottom());
+    RectF r(float(waveView.left), float(waveView.top), float(waveView.right - waveView.left),
+            float(waveView.bottom - waveView.top));
+    SolidBrush bg(Color(255, 29, 34, 43)), ink(Color(255, 190, 204, 218));
+    Pen line(Color(255, 64, 78, 94)), peak(Color(255, 99, 196, 179)),
+        beatPen(Color(255, 98, 110, 134)), cursor(Color(255, 247, 188, 75), 2);
+    g.FillRectangle(&bg, r);
+    const double duration = double(model.frames.size()) / model.fps;
+    for (double t = 0; t < duration && t / (60.0 / bpm) < 5000; t += 60.0 / bpm) {
+        float x = r.X + float(t / duration) * r.Width;
+        g.DrawLine(&beatPen, x, r.Y, x, r.GetBottom());
     }
-    if(!wave.peaks.empty()) {
-        for(int px=0;px<static_cast<int>(r.Width);++px) {
-            double t=duration*px/r.Width;
-            if(t>=wave.duration)break;
-            auto index=std::min(wave.peaks.size()-1,static_cast<std::size_t>(t/wave.duration*wave.peaks.size()));
-            float height=wave.peaks[index]*(r.Height-4)*0.5f;
-            g.DrawLine(&peak,r.X+px,r.Y+r.Height/2-height,r.X+px,r.Y+r.Height/2+height);
+    if (!wave.peaks.empty()) {
+        for (int px = 0; px < static_cast<int>(r.Width); ++px) {
+            double t = duration * px / r.Width;
+            if (t >= wave.duration) {
+                break;
+            }
+            auto index = std::min(wave.peaks.size() - 1,
+                                  static_cast<std::size_t>(t / wave.duration * wave.peaks.size()));
+            float height = wave.peaks[index] * (r.Height - 4) * 0.5f;
+            g.DrawLine(&peak, r.X + px, r.Y + r.Height / 2 - height, r.X + px,
+                       r.Y + r.Height / 2 + height);
         }
     } else {
-        FontFamily ff(L"Segoe UI"); Font font(&ff,11,FontStyleRegular,UnitPixel);
-        g.DrawString(L"Beat grid / import PCM WAV for waveform",-1,&font,PointF(r.X+8,r.Y+8),&ink);
+        FontFamily ff(L"Segoe UI");
+        Font font(&ff, 11, FontStyleRegular, UnitPixel);
+        g.DrawString(L"Beat grid / import PCM WAV for waveform", -1, &font,
+                     PointF(r.X + 8, r.Y + 8), &ink);
     }
-    float playhead=r.X+float(frameIndex)/model.frames.size()*r.Width;
-    g.DrawLine(&cursor,playhead,r.Y,playhead,r.GetBottom());
+    float playhead = r.X + float(frameIndex) / model.frames.size() * r.Width;
+    g.DrawLine(&cursor, playhead, r.Y, playhead, r.GetBottom());
 }
 void draw(HDC dc) {
     Graphics g(dc);
@@ -1744,7 +1926,8 @@ void draw(HDC dc) {
     }
     g.Restore(state);
     g.Restore(rigState);
-    drawGraph(g); drawWave(g);
+    drawGraph(g);
+    drawWave(g);
 }
 void layout(int w, int h) {
     int top = 156, bottom = h - 399, side = 252, mid = (w - side - 36) / 2;
@@ -1758,14 +1941,23 @@ void layout(int w, int h) {
     move(Undo, 874, 10, 62, 30);
     move(Redo, 942, 10, 62, 30);
     move(ResetZoom, 1010, 10, 82, 30);
-    move(ClipLabel,12,82,40,22); move(ClipSelect,56,79,150,240);
-    move(ClipName,214,79,135,25); move(RenameClip,355,79,85,25);
-    move(NewClip,446,79,84,25); move(DuplicateClip,536,79,100,25);
-    move(RemoveClip,642,79,80,25); move(ImportClips,728,79,105,25);
-    move(IKTool,840,79,95,25); move(IKFlip,940,79,90,25);
-    move(AudioImport,12,110,104,25); move(AudioClear,122,110,74,25);
-    move(AudioLabel,204,113,270,22); move(TempoLabel,484,113,40,22);
-    move(Tempo,526,110,65,25); move(ApplyTempo,596,110,85,25); move(BeatSnap,690,110,100,25);
+    move(ClipLabel, 12, 82, 40, 22);
+    move(ClipSelect, 56, 79, 150, 240);
+    move(ClipName, 214, 79, 135, 25);
+    move(RenameClip, 355, 79, 85, 25);
+    move(NewClip, 446, 79, 84, 25);
+    move(DuplicateClip, 536, 79, 100, 25);
+    move(RemoveClip, 642, 79, 80, 25);
+    move(ImportClips, 728, 79, 105, 25);
+    move(IKTool, 840, 79, 95, 25);
+    move(IKFlip, 940, 79, 90, 25);
+    move(AudioImport, 12, 110, 104, 25);
+    move(AudioClear, 122, 110, 74, 25);
+    move(AudioLabel, 204, 113, 270, 22);
+    move(TempoLabel, 484, 113, 40, 22);
+    move(Tempo, 526, 110, 65, 25);
+    move(ApplyTempo, 596, 110, 85, 25);
+    move(BeatSnap, 690, 110, 100, 25);
     move(RootLabel, 12, 53, 80, 24);
     move(RootPath, 90, 50, w - 220, 25);
     move(BrowseRoot, w - 120, 50, 108, 25);
@@ -1795,7 +1987,7 @@ void layout(int w, int h) {
     move(OnionLabel, 806, bottom + 12, 33, 22);
     move(OnionStep, 841, bottom + 7, 44, 25);
     move(Timeline, 12, bottom + 36, w - 24, 30);
-    waveView={12,bottom+69,w-12,bottom+107};
+    waveView = {12, bottom + 69, w - 12, bottom + 107};
     int ty = bottom + 119;
     move(FramesLabel, 12, ty, 60, 22);
     move(FrameCount, 72, ty - 3, 70, 25);
@@ -1841,8 +2033,10 @@ void layout(int w, int h) {
     move(PivotX, 195, py, 75, 25);
     move(PivotY, 277, py, 75, 25);
     move(ApplyPivot, 360, py, 105, 25);
-    move(RangeFirst,477,py,48,25); move(RangeLast,531,py,48,25);
-    move(CopyRange,585,py,95,25); move(SwapSprite,685,py,105,25);
+    move(RangeFirst, 477, py, 48, 25);
+    move(RangeLast, 531, py, 48, 25);
+    move(CopyRange, 585, py, 95, 25);
+    move(SwapSprite, 685, py, 105, 25);
     move(Status, 12, h - 30, w - 24, 24);
     InvalidateRect(mainWindow, nullptr, TRUE);
 }
@@ -1857,15 +2051,27 @@ void createUI() {
     button(Undo, L"Undo");
     button(Redo, L"Redo");
     button(ResetZoom, L"Fit views");
-    label(ClipLabel,L"Clip"); add(ClipSelect,L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_TABSTOP|WS_VSCROLL);
-    edit(ClipName,L"idle"); button(NewClip,L"New clip"); button(DuplicateClip,L"Clone clip");
-    button(RenameClip,L"Rename"); button(RemoveClip,L"Delete clip"); button(ImportClips,L"Add BIN clips");
-    button(AudioImport,L"Import WAV"); button(AudioClear,L"Clear WAV"); label(AudioLabel,L"No WAV");
-    label(TempoLabel,L"BPM"); edit(Tempo,L"120"); button(ApplyTempo,L"Set BPM");
-    add(BeatSnap,L"BUTTON",L"Snap beats",WS_TABSTOP|BS_AUTOCHECKBOX);
-    button(IKTool,L"IK target"); add(IKFlip,L"BUTTON",L"Flip bend",WS_TABSTOP|BS_AUTOCHECKBOX);
-    edit(RangeFirst,L"1",true); edit(RangeLast,L"1",true); button(CopyRange,L"Copy range");
-    button(SwapSprite,L"Swap to #");
+    label(ClipLabel, L"Clip");
+    add(ClipSelect, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL);
+    edit(ClipName, L"idle");
+    button(NewClip, L"New clip");
+    button(DuplicateClip, L"Clone clip");
+    button(RenameClip, L"Rename");
+    button(RemoveClip, L"Delete clip");
+    button(ImportClips, L"Add BIN clips");
+    button(AudioImport, L"Import WAV");
+    button(AudioClear, L"Clear WAV");
+    label(AudioLabel, L"No WAV");
+    label(TempoLabel, L"BPM");
+    edit(Tempo, L"120");
+    button(ApplyTempo, L"Set BPM");
+    add(BeatSnap, L"BUTTON", L"Snap beats", WS_TABSTOP | BS_AUTOCHECKBOX);
+    button(IKTool, L"IK target");
+    add(IKFlip, L"BUTTON", L"Flip bend", WS_TABSTOP | BS_AUTOCHECKBOX);
+    edit(RangeFirst, L"1", true);
+    edit(RangeLast, L"1", true);
+    button(CopyRange, L"Copy range");
+    button(SwapSprite, L"Swap to #");
     label(RootLabel, L"Asset root");
     edit(RootPath, assetRoot.c_str());
     button(BrowseRoot, L"Browse...");
@@ -1965,9 +2171,12 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         case WM_COMMAND: {
             const auto id = LOWORD(wp), code = HIWORD(wp);
-            if(id==ClipSelect && code==CBN_SELCHANGE) {
-                auto index=SendDlgItemMessageW(w,ClipSelect,CB_GETCURSEL,0,0);
-                if(index>=0)switchClip(static_cast<std::uint32_t>(index)); return 0;
+            if (id == ClipSelect && code == CBN_SELCHANGE) {
+                auto index = SendDlgItemMessageW(w, ClipSelect, CB_GETCURSEL, 0, 0);
+                if (index >= 0) {
+                    switchClip(static_cast<std::uint32_t>(index));
+                }
+                return 0;
             }
             if ((id == CurveType || id == CurveDir) && code == CBN_SELCHANGE) {
                 repaint();
@@ -2003,7 +2212,8 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 return 0;
             }
             if (id == RootPath && code == EN_KILLFOCUS) {
-                reloadSheets(); loadClipAudio();
+                reloadSheets();
+                loadClipAudio();
                 return 0;
             }
             if (code != BN_CLICKED) {
@@ -2013,19 +2223,51 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 pausePlayback();
             }
             switch (id) {
-            case NewClip: addClip(false); break;
-            case DuplicateClip: addClip(true); break;
-            case RenameClip: renameClip(); break;
-            case RemoveClip: removeClip(); break;
-            case ImportClips: appendClips(); break;
-            case AudioImport: importAudio(); break;
-            case AudioClear: remember(); audioPath.clear(); loadClipAudio(); dirty=true; refreshHistory(); break;
-            case ApplyTempo: setTempo(); break;
-            case BeatSnap: repaint(); break;
-            case IKTool: ikMode=true; boneMode=placeMode=false; status(L"Select tip bone in list; click target in rig. Shift/Control drag rotates/scales in move mode."); break;
-            case IKFlip: break;
-            case CopyRange: copyRange(); break;
-            case SwapSprite: swapSprite(); break;
+            case NewClip:
+                addClip(false);
+                break;
+            case DuplicateClip:
+                addClip(true);
+                break;
+            case RenameClip:
+                renameClip();
+                break;
+            case RemoveClip:
+                removeClip();
+                break;
+            case ImportClips:
+                appendClips();
+                break;
+            case AudioImport:
+                importAudio();
+                break;
+            case AudioClear:
+                remember();
+                audioPath.clear();
+                loadClipAudio();
+                dirty = true;
+                refreshHistory();
+                break;
+            case ApplyTempo:
+                setTempo();
+                break;
+            case BeatSnap:
+                repaint();
+                break;
+            case IKTool:
+                ikMode = true;
+                boneMode = placeMode = false;
+                status(L"Select tip bone in list; click target in rig. Shift/Control drag "
+                       L"rotates/scales in move mode.");
+                break;
+            case IKFlip:
+                break;
+            case CopyRange:
+                copyRange();
+                break;
+            case SwapSprite:
+                swapSprite();
+                break;
             case CopyKey:
                 copySelection(false);
                 break;
@@ -2105,23 +2347,24 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 break;
             case BrowseRoot:
                 if (chooseRoot()) {
-                    reloadSheets(); loadClipAudio();
+                    reloadSheets();
+                    loadClipAudio();
                 }
                 break;
             case CropTool:
-                ikMode=false;
+                ikMode = false;
                 boneMode = false;
                 placeMode = false;
                 status(L"Drag over the sprite sheet to crop a sprite.");
                 break;
             case BoneTool:
-                ikMode=false;
+                ikMode = false;
                 boneMode = true;
                 placeMode = false;
                 status(L"Click in the rig viewport to create a bone under the selected parent.");
                 break;
             case PlaceTool:
-                ikMode=false;
+                ikMode = false;
                 placeMode = true;
                 boneMode = false;
                 status(L"Select a bone or sprite and click in the rig viewport to create a "
@@ -2153,18 +2396,25 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_HSCROLL:
             if (reinterpret_cast<HWND>(lp) == GetDlgItem(w, Timeline)) {
                 pausePlayback();
-                frameIndex = snapFrame(static_cast<int>(SendDlgItemMessageW(w, Timeline, TBM_GETPOS, 0, 0)));
+                frameIndex =
+                    snapFrame(static_cast<int>(SendDlgItemMessageW(w, Timeline, TBM_GETPOS, 0, 0)));
                 showFrame();
             }
             return 0;
         case WM_LBUTTONDOWN: {
             pausePlayback();
             POINT p{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
-            if(PtInRect(&waveView,p)) {
-                frameIndex=snapFrame(static_cast<int>(double(p.x-waveView.left)/(waveView.right-waveView.left)*model.frames.size()));
-                showFrame(); return 0;
+            if (PtInRect(&waveView, p)) {
+                frameIndex = snapFrame(static_cast<int>(double(p.x - waveView.left) /
+                                                        (waveView.right - waveView.left) *
+                                                        model.frames.size()));
+                showFrame();
+                return 0;
             }
-            if(ikMode && PtInRect(&rigView,p)) { applyIK(p); return 0; }
+            if (ikMode && PtInRect(&rigView, p)) {
+                applyIK(p);
+                return 0;
+            }
             if (PtInRect(&graphView, p)) {
                 beginCurveDrag(p);
                 return 0;
@@ -2425,7 +2675,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             DispatchMessageW(&msg);
         }
     }
-    closeAudio(); sheets.clear();
+    closeAudio();
+    sheets.clear();
     GdiplusShutdown(token);
     CoUninitialize();
     return result < 0 ? 1 : static_cast<int>(msg.wParam);

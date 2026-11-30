@@ -208,48 +208,73 @@ int main(int argc, char** argv) {
         again.sprites[1].name != "copy") {
         return 30;
     }
-    mag::Project combined{{{"idle",a,120,"gfx/song.wav"},{"singing",editing,96,{}}},0};
-    auto bundle=mag::encodeProject(combined);
-    auto reopened=mag::decodeProject(bundle);
-    if(reopened.clips.size()!=2 || reopened.clips[1].name!="singing" ||
-        reopened.clips[1].bpm!=96 || reopened.clips[0].audioPath!="gfx/song.wav" ||
-        reopened.clips[1].animation.boneKeys[0].size()!=3 ||
-        mag::encodeProject(reopened)!=bundle) return 31;
-    if(mag::decodeProject(data,"legacy").clips[0].name!="legacy" ||
-        mag::uniqueClipName(combined,"idle")!="idle_2") return 32;
-    auto badBundle=bundle; badBundle.pop_back();
-    try { mag::decodeProject(badBundle); return 33; } catch(const std::invalid_argument&) {}
-    mag::Animation arm;
-    arm.bones={{"upper",mag::noBone},{"lower",0},{"tip",1}};
-    arm.frames={{{mag::Pose{},mag::Pose{10,0},mag::Pose{10,0}}, {}}};
-    for(bool reverse:{false,true}) {
-        auto solution=mag::solveIK(arm,0,2,10,10,reverse);
-        auto p=solution.root.rotation,q=solution.middle.rotation;
-        float x=10*std::cos(p)+10*std::cos(p+q),y=10*std::sin(p)+10*std::sin(p+q);
-        if(!solution.reachable || std::abs(x-10)>0.001f || std::abs(y-10)>0.001f) return 34;
-        if((solution.middle.rotation<0)!=reverse) return 35;
+    mag::Project combined{{{"idle", a, 120, "gfx/song.wav"}, {"singing", editing, 96, {}}}, 0};
+    auto bundle = mag::encodeProject(combined);
+    auto reopened = mag::decodeProject(bundle);
+    if (reopened.clips.size() != 2 || reopened.clips[1].name != "singing" ||
+        reopened.clips[1].bpm != 96 || reopened.clips[0].audioPath != "gfx/song.wav" ||
+        reopened.clips[1].animation.boneKeys[0].size() != 3 ||
+        mag::encodeProject(reopened) != bundle) {
+        return 31;
     }
-    auto far=mag::solveIK(arm,0,2,100,0,false);
-    if(far.reachable || std::abs(far.root.rotation)>0.001f || std::abs(far.middle.rotation)>0.001f) return 36;
+    if (mag::decodeProject(data, "legacy").clips[0].name != "legacy" ||
+        mag::uniqueClipName(combined, "idle") != "idle_2") {
+        return 32;
+    }
+    auto badBundle = bundle;
+    badBundle.pop_back();
+    try {
+        mag::decodeProject(badBundle);
+        return 33;
+    } catch (const std::invalid_argument&) {
+    }
+    mag::Animation arm;
+    arm.bones = {{"upper", mag::noBone}, {"lower", 0}, {"tip", 1}};
+    arm.frames = {{{mag::Pose{}, mag::Pose{10, 0}, mag::Pose{10, 0}}, {}}};
+    for (bool reverse : {false, true}) {
+        auto solution = mag::solveIK(arm, 0, 2, 10, 10, reverse);
+        auto p = solution.root.rotation, q = solution.middle.rotation;
+        float x = 10 * std::cos(p) + 10 * std::cos(p + q),
+              y = 10 * std::sin(p) + 10 * std::sin(p + q);
+        if (!solution.reachable || std::abs(x - 10) > 0.001f || std::abs(y - 10) > 0.001f) {
+            return 34;
+        }
+        if ((solution.middle.rotation < 0) != reverse) {
+            return 35;
+        }
+    }
+    auto far = mag::solveIK(arm, 0, 2, 100, 0, false);
+    if (far.reachable || std::abs(far.root.rotation) > 0.001f ||
+        std::abs(far.middle.rotation) > 0.001f) {
+        return 36;
+    }
     if (argc > 1) {
-        auto fixture=std::filesystem::path(argv[1]);
-        mag::Project runtime{{{"idle",a,120,{}},{"singing",a,96,{}}},0};
-        runtime.clips[1].animation.fps=48;
-        runtime.clips[1].animation.loop=true;
-        auto projectBytes=mag::encodeProject(runtime);
-        std::ofstream projectFile(fixture.string()+".mag5.bin",std::ios::binary);
-        projectFile.write(reinterpret_cast<const char*>(projectBytes.data()),static_cast<std::streamsize>(projectBytes.size()));
+        auto fixture = std::filesystem::path(argv[1]);
+        mag::Project runtime{{{"idle", a, 120, {}}, {"singing", a, 96, {}}}, 0};
+        runtime.clips[1].animation.fps = 48;
+        runtime.clips[1].animation.loop = true;
+        auto projectBytes = mag::encodeProject(runtime);
+        std::ofstream projectFile(fixture.string() + ".mag5.bin", std::ios::binary);
+        projectFile.write(reinterpret_cast<const char*>(projectBytes.data()),
+                          static_cast<std::streamsize>(projectBytes.size()));
         projectFile.close();
-        if(!projectFile)return 37;
+        if (!projectFile) {
+            return 37;
+        }
         // Four unsigned PCM8 samples; 8 kHz mono.
-        const unsigned char wav[]={'R','I','F','F',40,0,0,0,'W','A','V','E','f','m','t',' ',
-            16,0,0,0,1,0,1,0,0x40,0x1f,0,0,0x40,0x1f,0,0,1,0,8,0,
-            'd','a','t','a',4,0,0,0,128,0,255,128};
-        auto wavPath=fixture.string()+".wav";
-        std::ofstream wavFile(wavPath,std::ios::binary);
-        wavFile.write(reinterpret_cast<const char*>(wav),sizeof(wav)); wavFile.close();
-        auto wave=mag::readWaveform(wavPath);
-        if(wave.peaks.size()!=4 || wave.peaks[1]!=1 || std::abs(wave.duration-0.0005)>0.0000001) return 38;
+        const unsigned char wav[] = {'R',  'I',  'F', 'F', 40,   0,    0, 0, 'W', 'A', 'V', 'E',
+                                     'f',  'm',  't', ' ', 16,   0,    0, 0, 1,   0,   1,   0,
+                                     0x40, 0x1f, 0,   0,   0x40, 0x1f, 0, 0, 1,   0,   8,   0,
+                                     'd',  'a',  't', 'a', 4,    0,    0, 0, 128, 0,   255, 128};
+        auto wavPath = fixture.string() + ".wav";
+        std::ofstream wavFile(wavPath, std::ios::binary);
+        wavFile.write(reinterpret_cast<const char*>(wav), sizeof(wav));
+        wavFile.close();
+        auto wave = mag::readWaveform(wavPath);
+        if (wave.peaks.size() != 4 || wave.peaks[1] != 1 ||
+            std::abs(wave.duration - 0.0005) > 0.0000001) {
+            return 38;
+        }
         std::ofstream file(argv[1], std::ios::binary);
         file.write(reinterpret_cast<const char*>(data.data()),
                    static_cast<std::streamsize>(data.size()));

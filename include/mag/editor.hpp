@@ -19,6 +19,8 @@ Pose interpolate(const Pose& a, const Pose& b, float t);
 std::optional<Pose> poseAt(const Animation& a, Target target, std::size_t frame);
 KeyTrack captureTrack(const Animation& a, Target target);
 void bakeTrack(Animation& a, Target target, const KeyTrack& keys);
+// Preserve all retained samples and authored keys when trimming a partially completed segment.
+void trimTrack(const Animation& a,Target target,KeyTrack& keys,std::size_t count);
 void bindSprite(Animation& a, std::uint32_t sprite, std::uint32_t bone, std::size_t referenceFrame,
                 KeyTrack& keys);
 

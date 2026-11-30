@@ -1342,11 +1342,7 @@ void applySettings() {
     remember();
     if (count < model.frames.size()) {
         auto truncate = [&](mag::Target target) {
-            auto& keys = track(target);
-            const auto last = mag::poseAt(model, target, count - 1);
-            keys.erase(keys.lower_bound(count), keys.end());
-            keys.curves.erase(keys.curves.lower_bound(count), keys.curves.end());
-            keys[count - 1] = last;
+            mag::trimTrack(model,target,track(target),count);
         };
         for (std::uint32_t i = 0; i < model.bones.size(); ++i) {
             truncate({true, i});
@@ -1357,8 +1353,7 @@ void applySettings() {
     }
     for (auto it = ikTracks.begin(); it != ikTracks.end();) {
         auto& keys = it->second;
-        keys.erase(keys.lower_bound(count), keys.end());
-        keys.curves.erase(keys.curves.lower_bound(count), keys.curves.end());
+        mag::trimIKTrack(keys,count);
         if (keys.empty()) {
             it = ikTracks.erase(it);
         } else {
@@ -2452,7 +2447,7 @@ void setPreviewPose(mag::Target target, const mag::Pose& p) {
     }
 }
 bool opaqueAt(const mag::Sprite& s, float u, float v) {
-    if (u < 0 || u >= 1 || v < 0 || v >= 1) {
+    if (!std::isfinite(u)||!std::isfinite(v)||u < 0 || u >= 1 || v < 0 || v >= 1) {
         return false;
     }
     if (s.atlas >= sheets.size() || !sheets[s.atlas].bitmap) {
@@ -3339,7 +3334,7 @@ void draw(HDC dc) {
                                 float(splitter.bottom - splitter.top)));
 }
 void layout(int w, int h) {
-    int top = 280, bottom = h - 399, side = 252, available = w - side - 36;
+    int top = 280, bottom = h - 374, side = 252, available = w - side - 36;
     int mid = static_cast<int>(available * splitRatio), other = available - mid;
     int viewBottom =
         dopeMode && dockMode == 2 ? bottom - std::clamp((bottom - top) / 3, 80, 180) - 8 : bottom;
@@ -3392,18 +3387,18 @@ void layout(int w, int h) {
     move(AtlasTitle, atlasView.left, top - 18, atlasView.right - atlasView.left, 20);
     move(RigTitle, rigView.left, top - 18, rigView.right - rigView.left, 20);
     set(AtlasTitle, dopeMode && dockMode != 2 ? L"DOPE SHEET" : L"SPRITE SHEET / DRAG TO CROP");
-    int y = top - 18, avail = bottom - top - 195, lh = std::max(22, avail / 3);
+    int y = top - 18, avail = bottom - top - 162, lh = std::max(16, avail / 3);
     for (auto pair : {std::pair{AtlasLabel, AtlasList}, std::pair{SpriteLabel, SpriteList},
                       std::pair{BoneLabel, BoneList}}) {
         move(pair.first, right, y, side - 12, 20);
         move(pair.second, right, y + 20, side - 12, lh);
         y += lh + 26;
     }
-    move(NameLabel, right, y, side - 12, 20);
-    move(NameField, right, y + 21, side - 12, 24);
-    move(Rename, right, y + 49, 105, 28);
-    move(Attach, right + 112, y + 49, side - 124, 28);
-    move(BindingLabel, right, y + 81, side - 12, 40);
+    move(NameLabel,right,y,side-12,18);
+    move(NameField,right,y+18,side-12,22);
+    move(Rename,right,y+42,105,24);
+    move(Attach,right+112,y+42,side-124,24);
+    move(BindingLabel,right,y+68,side-12,std::max(0,std::min(30,bottom-y-68)));
     move(TimelineLabel, 12, bottom + 12, 100, 22);
     move(FrameLabel, w - 145, bottom + 12, 133, 22);
     move(CopyKey, 322, bottom + 7, 90, 26);

@@ -50,6 +50,7 @@ IKResult solveIK(const Animation& animation, std::size_t frame, std::uint32_t ti
 Frame constrainedFrame(const Animation& a, std::size_t frame,
                        const std::map<std::uint32_t, KeyTrack>& ik);
 void bakeIK(Animation& a, const std::map<std::uint32_t, KeyTrack>& ik);
+void trimIKTrack(KeyTrack& keys,std::size_t count);
 void syncSharedRig(Project& p, std::uint32_t source);
 // Rig mutations preserve surviving authored tracks; reparenting keeps local transforms.
 void deleteSprite(Clip& clip, std::uint32_t sprite);

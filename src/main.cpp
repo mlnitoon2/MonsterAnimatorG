@@ -216,7 +216,8 @@ enum Id {
     FlipHorizontal,
     FlipVertical,
     LayerFront,
-    LayerBottom
+    LayerBottom,
+    BoneParentSelect,FollowBind,FollowClear,FollowAxis,FollowLabel
 };
 struct Sheet {
     std::unique_ptr<Bitmap> bitmap;
@@ -261,6 +262,9 @@ float bpm = 120;
 std::string audioPath; // Session-only absolute WAV path.
 std::map<std::uint32_t, mag::KeyTrack> ikTracks;
 std::vector<mag::MeshBinding> meshes;
+std::vector<mag::FollowBinding> follows;
+std::string placementParent;
+mag::Frame previewFrame(std::size_t frame);
 int meshDrag = -1, meshVertex = -1;
 float meshBrush = 0.5f;
 bool meshChanged = false;
@@ -414,7 +418,7 @@ std::wstring textOf(int id) {
     return out;
 }
 void set(int id, const std::wstring& text) {
-    SetDlgItemTextW(mainWindow, id, text.c_str());
+    if(textOf(id)!=text)SetDlgItemTextW(mainWindow,id,text.c_str());
 }
 void status(const std::wstring& text) {
     set(Status, text);
@@ -527,7 +531,7 @@ LRESULT CALLBACK checkProc(HWND w, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, DWO
 void applyTheme() {
     BOOL dark = darkTheme ? TRUE : FALSE;
     DwmSetWindowAttribute(mainWindow, 20, &dark, sizeof(dark));
-    for (int id = NewFile; id <= LayerBottom; ++id) {
+    for (int id = NewFile; id <= FollowLabel; ++id) {
         auto c = GetDlgItem(mainWindow, id);
         if (c) {
             SetWindowTheme(c, darkTheme ? L"DarkMode_Explorer" : L"Explorer", nullptr);
@@ -646,6 +650,11 @@ void refreshLists() {
         mainWindow, SpriteList, LB_SETCURSEL,
         spriteIndex < 0 ? -1 : static_cast<int>(model.sprites.size()) - 1 - spriteIndex, 0);
     SendDlgItemMessageW(mainWindow, BoneList, LB_SETCURSEL, boneIndex + 1, 0);
+    auto combo=GetDlgItem(mainWindow,BoneParentSelect);if(combo){
+        SendMessageW(combo,CB_RESETCONTENT,0,0);SendMessageW(combo,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(L"Parent: None (root)"));
+        int selected=0;for(std::size_t i=0;i<model.bones.size();++i){auto name=L"Parent: "+wide(model.bones[i].name);SendMessageW(combo,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(name.c_str()));if(model.bones[i].name==placementParent)selected=static_cast<int>(i)+1;}
+        if(!selected)placementParent.clear();SendMessageW(combo,CB_SETCURSEL,selected,0);
+    }
 }
 std::optional<mag::Target> selectedTarget() {
     if (renameBone) {
@@ -691,6 +700,7 @@ mag::Project savedProject() {
     clip.bpm = bpm;
     clip.ik = ikTracks;
     clip.meshes = meshes;
+    clip.follows=follows;
     mag::pruneMeshes(clip);
     std::map<std::string, std::string> sources;
     for (const auto& c : copy.clips) {
@@ -836,6 +846,9 @@ void refreshInspector() {
                   (sprite.bone == mag::noBone ? L"(unbound)" : wide(model.bones[sprite.bone].name));
     }
     set(BindingLabel, binding);
+    bool hasFollow=false;std::wstring followText=L"Shadow follow: select sprite + body bone";
+    if(spriteIndex>=0)for(const auto& f:follows)if(f.sprite==model.sprites[spriteIndex].name){hasFollow=true;followText=L"Following "+wide(f.bone)+(f.horizontalOnly?L" (X only)":L" (X/Y)");}
+    set(FollowLabel,followText);EnableWindow(GetDlgItem(mainWindow,FollowBind),spriteIndex>=0&&boneIndex>=0&&!playing);EnableWindow(GetDlgItem(mainWindow,FollowClear),hasFollow&&!playing);
     groupVariants.clear();
     SendDlgItemMessageW(mainWindow, GroupSelect, CB_RESETCONTENT, 0, 0);
     if (spriteIndex >= 0) {
@@ -1109,7 +1122,7 @@ void reset() {
     bpm = 120;
     audioPath.clear();
     ikTracks.clear();
-    meshes.clear();
+    meshes.clear();follows.clear();placementParent.clear();
     meshDrag = meshVertex = -1;
     SendDlgItemMessageW(mainWindow, MeshEdit, CB_SETCURSEL, 0, 0);
     dopeScroll = 0;
@@ -1471,9 +1484,15 @@ void loadClipAudio() {
     }
     relayout();
 }
-void activateClip(std::uint32_t index) {
+void activateClip(std::uint32_t index,bool keepWorkspace=false) {
     pausePlayback();
-    closeAudio();
+    if(!keepWorkspace)closeAudio();
+    auto savedAtlasZoom=atlasZoom,savedRigZoom=rigZoom;
+    auto savedFrame=frameIndex,savedScroll=dopeScroll,savedStart=dopeStart,savedSpan=dopeSpan;
+    auto savedBoneMode=boneMode,savedPlaceMode=placeMode,savedIK=ikMode,savedRename=renameBone;
+    auto selectedBone=boneIndex>=0&&boneIndex<static_cast<int>(model.bones.size())?model.bones[boneIndex].name:std::string{};
+    auto selectedSprite=spriteIndex>=0&&spriteIndex<static_cast<int>(model.sprites.size())?model.sprites[spriteIndex].name:std::string{};
+    auto selectedAtlas=atlasIndex>=0&&atlasIndex<static_cast<int>(model.atlases.size())?model.atlases[atlasIndex].path:std::string{};
     project.active = index;
     auto& clip = project.clips.at(index);
     bool reuseSheets = model.atlases.size() == clip.animation.atlases.size() &&
@@ -1492,9 +1511,10 @@ void activateClip(std::uint32_t index) {
     model = clip.animation;
     bpm = clip.bpm;
     ikTracks = clip.ik;
-    meshes = clip.meshes;
+    meshes = clip.meshes;follows=clip.follows;
     meshDrag = meshVertex = -1;
     captureKeys();
+    for(const auto& f:follows)for(std::uint32_t i=0;i<model.sprites.size();++i)if(model.sprites[i].name==f.sprite)mag::bakeTrack(model,{false,i},spriteKeys[i]);
     if (!ikTracks.empty()) {
         for (std::uint32_t i = 0; i < boneKeys.size(); ++i) {
             mag::bakeTrack(model, {true, i}, boneKeys[i]);
@@ -1514,14 +1534,21 @@ void activateClip(std::uint32_t index) {
     recropMode = false;
     atlasZoom = {};
     rigZoom = {};
+    if(keepWorkspace){
+        atlasZoom=savedAtlasZoom;rigZoom=savedRigZoom;frameIndex=savedFrame;dopeScroll=savedScroll;dopeStart=savedStart;dopeSpan=savedSpan;
+        boneMode=savedBoneMode;placeMode=savedPlaceMode;ikMode=savedIK;renameBone=savedRename;
+        for(int i=0;i<static_cast<int>(model.bones.size());++i)if(model.bones[i].name==selectedBone)boneIndex=i;
+        for(int i=0;i<static_cast<int>(model.sprites.size());++i)if(model.sprites[i].name==selectedSprite)spriteIndex=i;
+        for(int i=0;i<static_cast<int>(model.atlases.size());++i)if(model.atlases[i].path==selectedAtlas)atlasIndex=i;
+    }else placementParent.clear();
     refreshClips();
     refreshLists();
     refreshSettings();
     if (!reuseSheets) {
         reloadSheets();
     }
-    loadClipAudio();
-    set(NameField, L"");
+    if(!keepWorkspace)loadClipAudio();
+    set(NameField,renameBone&&boneIndex>=0?wide(model.bones[boneIndex].name):!renameBone&&spriteIndex>=0?wide(model.sprites[spriteIndex].name):L"");
 }
 void switchClip(std::uint32_t index) {
     if (index == project.active || index >= project.clips.size()) {
@@ -1940,10 +1967,11 @@ void createBone(POINT point) {
             mag::maxPayload / 2) {
         throw std::runtime_error("Bone limit reached.");
     }
-    const auto parent = boneIndex < 0 ? mag::noBone : static_cast<std::uint32_t>(boneIndex);
+    auto parent=mag::noBone;
+    for(std::uint32_t i=0;i<model.bones.size();++i)if(model.bones[i].name==placementParent){parent=i;break;}
     PointF p{(point.x - r.X) * model.width / r.Width, (point.y - r.Y) * model.height / r.Height};
     if (parent != mag::noBone) {
-        p = worldBones(model.frames[frameIndex])[parent].inverse(p.X, p.Y);
+        p = worldBones(previewFrame(frameIndex))[parent].inverse(p.X,p.Y);
     }
     mag::Pose pose;
     pose.x = p.X;
@@ -1970,7 +1998,7 @@ void createBone(POINT point) {
     refreshTimeline();
     scenePage = 2;
     relayout();
-    status(L"Bone created. Select a parent in the hierarchy or choose No parent.");
+    status(L"Bone created. Placement parent remains "+(placementParent.empty()?std::wstring(L"None (root)"):wide(placementParent))+L". Click an existing joint or choose a parent to change it.");
 }
 void writeKey(mag::Target target, std::optional<mag::Pose> pose) {
     remember();
@@ -2335,6 +2363,7 @@ void duplicateSelected() {
     const auto source = static_cast<std::uint32_t>(spriteIndex);
     auto oldName = model.sprites[source].name;
     std::optional<mag::MeshBinding> meshCopy;
+    std::optional<mag::FollowBinding> followCopy;for(const auto& f:follows)if(f.sprite==oldName){followCopy=f;break;}
     for (const auto& m : meshes) {
         if (m.sprite == oldName && mag::validMesh(model, m)) {
             meshCopy = m;
@@ -2347,6 +2376,7 @@ void duplicateSelected() {
         meshCopy->sprite = model.sprites[spriteIndex].name;
         meshes.push_back(std::move(*meshCopy));
     }
+    if(followCopy){followCopy->sprite=model.sprites[spriteIndex].name;follows.push_back(*followCopy);}
     renameBone = false;
     atlasIndex = model.sprites[spriteIndex].atlas;
     set(NameField, wide(model.sprites[spriteIndex].name));
@@ -2455,11 +2485,34 @@ void seekKey(bool forward) {
     }
     showFrame();
 }
+void setFollow(bool clear) {
+    if(spriteIndex<0)throw std::runtime_error("Select the shadow sprite first.");
+    const auto id=static_cast<std::uint32_t>(spriteIndex);auto name=model.sprites[id].name;
+    auto old=std::find_if(follows.begin(),follows.end(),[&](const auto& f){return f.sprite==name;});
+    if(clear&&old==follows.end())return;
+    if(!clear&&(boneIndex<0||model.sprites[id].bone!=mag::noBone))throw std::runtime_error("Select an unbound shadow sprite and then its body bone. Unbind first if needed.");
+    if(!clear&&std::any_of(meshes.begin(),meshes.end(),[&](const auto& m){return m.sprite==name;}))throw std::runtime_error("Clear the shadow mesh before adding a follow constraint.");
+    auto f=previewFrame(frameIndex);auto base=mag::poseAt(model,{false,id},frameIndex);
+    auto current=std::find_if(f.sprites.begin(),f.sprites.end(),[&](const auto& s){return s.sprite==id;});
+    std::optional<mag::FollowBinding> next;
+    if(!clear)next=mag::bindFollow(model,f,id,boneIndex,SendDlgItemMessageW(mainWindow,FollowAxis,CB_GETCURSEL,0,0)!=1);
+    remember();
+    if(base&&current!=f.sprites.end()&&old!=follows.end()){
+        auto dx=current->pose.x-base->x,dy=current->pose.y-base->y;
+        for(auto& [frame,p]:spriteKeys[id])if(p){p->x+=dx;p->y+=dy;}
+        mag::bakeTrack(model,{false,id},spriteKeys[id]);
+    }
+    std::erase_if(follows,[&](const auto& f){return f.sprite==name;});
+    if(next)follows.push_back(*next);
+    dirty=true;renameBone=false;refreshLists();refreshTimeline();
+    status(clear?L"Follow removed; current position retained.":L"Translation follow enabled. Shadow retains its own rotation, scale and opacity.");
+}
 void attachSprite() {
     if (spriteIndex < 0) {
         throw std::runtime_error("Select a sprite first.");
     }
     const auto next = boneIndex < 0 ? mag::noBone : static_cast<std::uint32_t>(boneIndex);
+    if(std::any_of(follows.begin(),follows.end(),[&](const auto& f){return f.sprite==model.sprites[spriteIndex].name;}))throw std::runtime_error("Clear translation follow before changing the bone attachment.");
     remember();
     mag::bindSprite(model, static_cast<std::uint32_t>(spriteIndex), next, frameIndex,
                     spriteKeys.at(spriteIndex));
@@ -2507,9 +2560,9 @@ void releaseIK() {
 }
 mag::Frame previewFrame(std::size_t frame) {
     try {
-        return mag::constrainedFrame(model, frame, ikTracks);
+        auto f=mag::constrainedFrame(model,frame,ikTracks);mag::applyFollows(model,f,follows);return f;
     } catch (const std::exception&) {
-        return model.frames.at(frame);
+        auto f=model.frames.at(frame);mag::applyFollows(model,f,follows);return f;
     }
 }
 void syncRig() {
@@ -2547,6 +2600,7 @@ void placeSprite(POINT point) {
         p = worldBones(model.frames[frameIndex])[parent].inverse(p.X, p.Y);
     }
     auto pose = mag::poseAt(model, *target, frameIndex).value_or(mag::Pose{});
+    if(!target->bone&&parent==mag::noBone){auto preview=previewFrame(frameIndex);for(const auto& entry:preview.sprites)if(entry.sprite==target->index){p.X-=entry.pose.x-pose.x;p.Y-=entry.pose.y-pose.y;break;}}
     pose.x = p.X;
     pose.y = p.Y;
     writeKey(*target, pose);
@@ -2563,6 +2617,7 @@ void bindSelectedMesh() {
         second > model.bones.size()) {
         throw std::runtime_error("Enter two 1-based bone indices.");
     }
+    if(std::any_of(follows.begin(),follows.end(),[&](const auto& f){return f.sprite==model.sprites[spriteIndex].name;}))throw std::runtime_error("Clear translation follow before binding a mesh.");
     auto reference = mag::constrainedFrame(model, frameIndex, ikTracks);
     auto binding = mag::bindMesh(
         model, reference, static_cast<std::uint32_t>(spriteIndex), first - 1, second - 1,
@@ -2811,6 +2866,7 @@ void renameSelected() {
             }
         }
         auto old = model.bones[boneIndex].name;
+        if(placementParent==old)placementParent=value;for(auto& f:follows)if(f.bone==old)f.bone=value;
         for (auto& m : meshes) {
             if (m.firstBone == old) {
                 m.firstBone = value;
@@ -2830,6 +2886,7 @@ void renameSelected() {
             }
         }
         auto old = model.sprites[spriteIndex].name;
+        for(auto& f:follows)if(f.sprite==old)f.sprite=value;
         for (auto& m : meshes) {
             if (m.sprite == old) {
                 m.sprite = value;
@@ -2856,8 +2913,9 @@ void restoreHistory(bool redo) {
         localTextures.clear();
         sheets.clear();
     }
+    bool sameClip=project.active==restored.active&&project.active<project.clips.size()&&restored.active<restored.clips.size()&&project.clips[project.active].name==restored.clips[restored.active].name;
     project = std::move(restored);
-    activateClip(project.active);
+    activateClip(project.active,sameClip);
     dirty = true;
     status(redo ? L"Redone." : L"Undone.");
 }
@@ -3175,6 +3233,7 @@ bool beginDrag(POINT point) {
     auto parent =
         target->bone ? model.bones[target->index].parent : model.sprites[target->index].bone;
     dragParent = parent == mag::noBone ? Affine{} : world[parent];
+    if(!target->bone&&parent==mag::noBone)for(const auto& p:frame.sprites)if(p.sprite==target->index){dragParent.x=p.pose.x-pose->x;dragParent.y=p.pose.y-pose->y;break;}
     dragLocal = dragParent.inverse(v.X, v.Y);
     dragOriginal = dragPreview = *pose;
     dragAxisX = dragAxisY = 0;
@@ -4011,7 +4070,7 @@ void layout(int w, int h) {
             layoutBusy = false;
         }
     } guard;
-    bool visible[LayerBottom - NewFile + 1]{};
+    bool visible[FollowLabel - NewFile + 1]{};
     bool inspectorContent = false;
     int contentTop = 0, contentBottom = h - 36;
     auto p = [&](int id, int x, int y, int width, int height = 27) {
@@ -4023,11 +4082,13 @@ void layout(int w, int h) {
             (y < contentTop || y + (height > 100 ? 28 : height) > contentBottom)) {
             return;
         }
-        if (id >= NewFile && id <= LayerBottom) {
+        if (id >= NewFile && id <= FollowLabel) {
             visible[id - NewFile] = true;
         }
-        SetWindowPos(child, nullptr, x, y, std::max(1, width), std::max(1, height),
-                     SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        RECT old{};GetWindowRect(child,&old);MapWindowPoints(nullptr,mainWindow,reinterpret_cast<POINT*>(&old),2);
+        // Avoid moving and invalidating unchanged child controls on every edit.
+        if(!(GetWindowLongPtrW(child,GWL_STYLE)&WS_VISIBLE)||old.left!=x||old.top!=y||old.right-old.left!=std::max(1,width)||old.bottom-old.top!=std::max(1,height))
+            SetWindowPos(child,nullptr,x,y,std::max(1,width),std::max(1,height),SWP_NOZORDER|SWP_NOACTIVATE|SWP_SHOWWINDOW);
     };
     constexpr int margin = 10, top = 84;
     int side = std::clamp(w / 5, 282, 338), right = w - side - 8;
@@ -4098,7 +4159,7 @@ void layout(int w, int h) {
     p(SceneTextures, bx, sy, bw, 26);
     p(SceneSprites, bx + bw + 4, sy, bw, 26);
     p(SceneBones, bx + 2 * bw + 8, sy, browser - 2 * bw - 8, 26);
-    int ly = sy + 32, foot = scenePage == 1 ? 94 : scenePage == 0 ? 32 : 0;
+    int ly = sy + 32, foot = scenePage == 1 ? 94 : 32;
     int lh = std::max(24, bottom - ly - foot);
     p(scenePage == 0 ? AtlasList : scenePage == 1 ? SpriteList : BoneList, bx, ly, browser, lh);
     if (scenePage == 0) {
@@ -4112,7 +4173,7 @@ void layout(int w, int h) {
         p(LayerForward, bx, bottom - 58, half, 27);
         p(LayerBack, bx + half + 4, bottom - 58, browser - half - 4, 27);
         p(SceneDuplicate, bx, bottom - 27, browser, 27);
-    }
+    }else p(BoneParentSelect,bx,bottom-27,browser,220);
     // Inspector pages. The scene lists remain available on the other side.
     int ix = right + 8, iw = side - 34, half = (iw - 6) / 2, third = (iw - 8) / 3;
     p(PanelTitle, ix, top - 2, iw, 24);
@@ -4192,6 +4253,7 @@ void layout(int w, int h) {
     case 2: // Rig
         lab(BindingLabel, 42);
         one(Attach);
+        lab(FollowLabel,35);combo(FollowAxis);pair(FollowBind,FollowClear);
         lab(ParentLabel);
         pair(ParentField, ReparentTool);
         pair(LinkRig, SyncRig);
@@ -4301,7 +4363,7 @@ void layout(int w, int h) {
     }
     set(DopeToggle, dopeMode ? L"Hide tracks" : L"Show tracks");
     p(Status, margin, h - 27, w - 20, 24);
-    for (int id = NewFile; id <= LayerBottom; ++id) {
+    for (int id = NewFile; id <= FollowLabel; ++id) {
         if (!visible[id - NewFile]) {
             auto child = GetDlgItem(mainWindow, id);
             if (child && (GetWindowLongPtrW(child, GWL_STYLE) & WS_VISIBLE)) {
@@ -4309,7 +4371,7 @@ void layout(int w, int h) {
             }
         }
     }
-    InvalidateRect(mainWindow, nullptr, TRUE);
+    InvalidateRect(mainWindow, nullptr, FALSE);
     refreshTabPaint();
 }
 void autoSave() {
@@ -4459,6 +4521,9 @@ void setupTooltips() {
         {LayerBack, L"Move sprite one layer backward (Ctrl+Down)."},
         {DeleteObjectTool, L"Delete selected sprite or bone (Delete). Use Undo to restore."},
         {DeleteKey, L"Delete current animation key (Shift+Delete)."},
+        {BoneParentSelect,L"Choose the parent for subsequent new bones. New joints do not change this selection."},
+        {FollowBind,L"Select shadow sprite, then body bone. Follows translation only; X-only keeps shadow on ground."},
+        {FollowClear,L"Remove translation follow while retaining the current position."},
         {MeshFirst, L"First influencing bone index (1-based)."},
         {MeshSecond, L"Second influencing bone index (1-based)."},
         {MeshBind, L"Bind a two-bone strip at the current reference pose."},
@@ -4731,6 +4796,11 @@ void createUI() {
     list(SpriteList);
     label(BoneLabel, L"Bone hierarchy");
     list(BoneList);
+    add(BoneParentSelect,L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_TABSTOP);
+    add(FollowAxis,L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_TABSTOP);
+    for(auto title:{L"Follow X only (ground shadow)",L"Follow X and Y"})SendDlgItemMessageW(mainWindow,FollowAxis,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(title));
+    SendDlgItemMessageW(mainWindow,FollowAxis,CB_SETCURSEL,0,0);
+    label(FollowLabel,L"Translation-only follow");button(FollowBind,L"Follow bone");button(FollowClear,L"Clear follow");
     label(NameLabel, L"Selected name");
     edit(NameField, L"");
     button(Rename, L"Rename");
@@ -4827,13 +4897,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 layout(LOWORD(lp), HIWORD(lp));
             }
             return 0;
-        case WM_ERASEBKGND: {
-            RECT r{};
-            GetClientRect(w, &r);
-            FillRect(reinterpret_cast<HDC>(wp), &r,
-                     darkTheme ? darkBackground : GetSysColorBrush(COLOR_BTNFACE));
-            return 1;
-        }
+        case WM_ERASEBKGND:return 1; // WM_PAINT presents a complete double-buffered frame.
         case WM_CTLCOLORSTATIC:
         case WM_CTLCOLORBTN:
         case WM_CTLCOLOREDIT:
@@ -4968,6 +5032,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 relayout();
                 return 0;
             }
+            if(id==BoneParentSelect&&code==CBN_SELCHANGE){auto i=SendDlgItemMessageW(w,BoneParentSelect,CB_GETCURSEL,0,0);placementParent=i>0&&i<=static_cast<LRESULT>(model.bones.size())?model.bones[i-1].name:std::string{};status(L"Placement parent: "+(placementParent.empty()?std::wstring(L"None (root)"):wide(placementParent)));return 0;}
             if (id == DockSelect && code == CBN_SELCHANGE) {
                 dockMode = static_cast<int>(SendDlgItemMessageW(w, DockSelect, CB_GETCURSEL, 0, 0));
                 splitRatio = 0.27f;
@@ -5033,6 +5098,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 }
                 if (id == BoneList) {
                     boneIndex = selection(BoneList) - 1;
+                    if(boneMode){placementParent=boneIndex>=0?model.bones[boneIndex].name:std::string{};SendDlgItemMessageW(w,BoneParentSelect,CB_SETCURSEL,boneIndex+1,0);}
                     renameBone = true;
                     set(NameField, boneIndex >= 0 ? wide(model.bones[boneIndex].name) : L"");
                 }
@@ -5141,6 +5207,8 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 }
                 break;
             }
+            case FollowBind:setFollow(false);break;
+            case FollowClear:setFollow(true);break;
             case DeleteObjectTool:
                 applyStructure(false);
                 break;
@@ -5338,7 +5406,8 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 ikMode = false;
                 boneMode = true;
                 placeMode = false;
-                status(L"Click in the rig viewport to create a bone under the selected parent.");
+                placementParent=renameBone&&boneIndex>=0?model.bones[boneIndex].name:std::string{};refreshLists();
+                status(L"Choose placement parent below Bones, or click an existing joint. New bones do not change the parent.");
                 break;
             case PlaceTool:
                 SendDlgItemMessageW(w, MeshEdit, CB_SETCURSEL, 0, 0);
@@ -5482,8 +5551,9 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 dragging = true;
                 SetCapture(w);
             } else if (boneMode && PtInRect(&rigView, p)) {
-                createBone(p);
-                renameBone = true;
+                auto r=rigRect();auto joints=worldBones(previewFrame(frameIndex));int nearest=-1;float d=10;
+                for(int i=0;i<static_cast<int>(joints.size());++i){float distance=std::hypot(p.x-(r.X+joints[i].x*r.Width/model.width),p.y-(r.Y+joints[i].y*r.Height/model.height));if(distance<d){d=distance;nearest=i;}}
+                if(nearest>=0){boneIndex=nearest;renameBone=true;placementParent=model.bones[nearest].name;refreshLists();refreshTimeline();set(NameField,wide(placementParent));status(L"Placement parent: "+wide(placementParent));}else createBone(p);
             } else if (PtInRect(&rigView, p)) {
                 if (!beginDrag(p) && placeMode) {
                     placeSprite(p);

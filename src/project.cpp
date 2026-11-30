@@ -303,6 +303,16 @@ std::vector<std::uint8_t> encodeProject(const Project& p, bool fast) {
                 }
             }
         }
+        if(!c.follows.empty()){
+            check(c.follows.size()<=c.animation.sprites.size());
+            meta.u32(0x314c4f46);meta.u32(static_cast<std::uint32_t>(c.follows.size()));
+            std::vector<std::string> seen;
+            for(const auto& f:c.follows){
+                check(validFollow(c.animation,f)&&std::find(seen.begin(),seen.end(),f.sprite)==seen.end(),"Invalid follow binding");
+                seen.push_back(f.sprite);meta.str(f.sprite);meta.str(f.bone);
+                meta.u32(std::bit_cast<std::uint32_t>(f.referenceX));meta.u32(std::bit_cast<std::uint32_t>(f.referenceY));meta.u32(f.horizontalOnly?1:0);
+            }
+        }
         rawTotal += meta.data.size();
         check(rawTotal <= maxProject);
         w.blob(compressBlock(meta.data, fast));
@@ -436,6 +446,17 @@ Project decodeProject(std::span<const std::uint8_t> b) {
                 clip.meshes.push_back(std::move(m));
             }
         }
+        if(reader.pos!=metadata.size()){
+            check(reader.u32()==0x314c4f46,"Unknown clip metadata");
+            auto n=reader.u32();check(n>0&&n<=clip.animation.sprites.size());
+            for(unsigned j=0;j<n;++j){
+                FollowBinding f;f.sprite=reader.str();f.bone=reader.str();
+                f.referenceX=std::bit_cast<float>(reader.u32());f.referenceY=std::bit_cast<float>(reader.u32());
+                auto axis=reader.u32();check(axis<=1);f.horizontalOnly=axis!=0;
+                check(validFollow(clip.animation,f)&&std::none_of(clip.follows.begin(),clip.follows.end(),[&](const auto& x){return x.sprite==f.sprite;}),"Invalid follow binding");
+                clip.follows.push_back(std::move(f));
+            }
+        }
         check(reader.pos == metadata.size());
         p.clips.push_back(std::move(clip));
     }
@@ -478,6 +499,7 @@ void exportProject(const std::filesystem::path& path, const Project& p) {
     }
     for (auto& clip : copy.clips) {
         bakeIK(clip.animation, clip.ik);
+        bakeFollows(clip.animation,clip.follows);
     }
     auto b = encodeProject(copy);
     std::ofstream f(path, std::ios::binary | std::ios::trunc);
@@ -992,8 +1014,40 @@ void moveMeshVertex(const Animation& a, const Frame& f, const SpritePose& pose, 
     v.offsetY =
         std::clamp(float((t.b * x + t.d * y + t.y + s.pivotY) / s.crop.height - uv), -2.0f, 2.0f);
 }
+bool validFollow(const Animation& a,const FollowBinding& f){
+    auto sprite=nameIndex(a.sprites,f.sprite),bone=nameIndex(a.bones,f.bone);
+    return sprite!=noBone&&bone!=noBone&&a.sprites[sprite].bone==noBone&&
+        std::isfinite(f.referenceX)&&std::isfinite(f.referenceY)&&std::abs(f.referenceX)<=1e6f&&std::abs(f.referenceY)<=1e6f;
+}
+FollowBinding bindFollow(const Animation& a,const Frame& frame,std::uint32_t sprite,std::uint32_t bone,bool horizontalOnly){
+    check(sprite<a.sprites.size()&&bone<a.bones.size(),"Select a sprite and a body bone");
+    auto m=world(a,frame,bone);
+    FollowBinding result{a.sprites[sprite].name,a.bones[bone].name,float(m.x),float(m.y),horizontalOnly};
+    check(validFollow(a,result),"Follow requires an unbound sprite and uniquely named bone");
+    return result;
+}
+void applyFollows(const Animation& a,Frame& frame,const std::vector<FollowBinding>& follows){
+    for(const auto& f:follows){
+        if(!validFollow(a,f))continue;
+        auto sprite=nameIndex(a.sprites,f.sprite),bone=nameIndex(a.bones,f.bone);
+        auto it=std::find_if(frame.sprites.begin(),frame.sprites.end(),[&](const auto& x){return x.sprite==sprite;});
+        if(it==frame.sprites.end())continue;
+        auto m=world(a,frame,bone);it->pose.x+=float(m.x-f.referenceX);
+        if(!f.horizontalOnly)it->pose.y+=float(m.y-f.referenceY);
+    }
+}
+void bakeFollows(Animation& a,const std::vector<FollowBinding>& follows){
+    if(follows.empty())return;
+    // Rebuild base keys first so re-exporting a loaded file never doubles the offset.
+    for(const auto& f:follows){
+        auto id=nameIndex(a.sprites,f.sprite);
+        if(id!=noBone&&id<a.spriteKeys.size()&&!a.spriteKeys[id].empty())bakeTrack(a,{false,id},a.spriteKeys[id]);
+    }
+    for(auto& frame:a.frames)applyFollows(a,frame,follows);
+}
 void pruneMeshes(Clip& clip) {
     std::erase_if(clip.meshes, [&](const auto& m) { return !validMesh(clip.animation, m); });
+    std::erase_if(clip.follows,[&](const auto& f){return !validFollow(clip.animation,f)||std::any_of(clip.meshes.begin(),clip.meshes.end(),[&](const auto& m){return m.sprite==f.sprite;});});
 }
 void mirrorClip(Clip& clip) {
     auto& a = clip.animation;
@@ -1029,6 +1083,7 @@ void mirrorClip(Clip& clip) {
     // Mesh matrices are relative to the original bind-space; root reflection works for
     // bound sprites, but unparented meshes need a fresh bind.
     std::erase_if(clip.meshes, [](const auto& m) { return m.parent.empty(); });
+    for(auto& f:clip.follows)f.referenceX=a.width-f.referenceX;
 }
 Clip retargetClip(const Clip& source, const Clip& target) {
     Clip result = target;

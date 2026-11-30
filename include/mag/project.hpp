@@ -17,6 +17,11 @@ struct MeshBinding {
 struct MeshPoint {
     float x, y, u, v;
 };
+struct FollowBinding {
+    std::string sprite,bone;
+    float referenceX=0,referenceY=0;
+    bool horizontalOnly=true;
+};
 struct Clip {
     std::string name;
     Animation animation;
@@ -26,6 +31,7 @@ struct Clip {
     // Expression groups are derived from sprite names "group:variant".
     bool sharedRig = false;
     std::vector<MeshBinding> meshes;
+    std::vector<FollowBinding> follows;
 };
 struct Project {
     std::vector<Clip> clips;
@@ -72,6 +78,10 @@ void initializeMeshVertices(MeshBinding& mesh);
 void moveMeshVertex(const Animation& a, const Frame& f, const SpritePose& pose, MeshBinding& mesh,
                     std::size_t vertex, float worldX, float worldY);
 void pruneMeshes(Clip& clip);
+bool validFollow(const Animation& a,const FollowBinding& follow);
+FollowBinding bindFollow(const Animation& a,const Frame& f,std::uint32_t sprite,std::uint32_t bone,bool horizontalOnly);
+void applyFollows(const Animation& a,Frame& frame,const std::vector<FollowBinding>& follows);
+void bakeFollows(Animation& a,const std::vector<FollowBinding>& follows);
 void mirrorClip(Clip& clip);
 Clip retargetClip(const Clip& source, const Clip& target);
 struct Waveform {

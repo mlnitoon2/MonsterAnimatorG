@@ -272,6 +272,21 @@ func load_bytes(data: PackedByteArray, asset_root: String = "res://", clip_name:
 				vertices.append(vertex)
 			mesh_data[sprite_name] = {"first":first,"second":second,"parent":parent,"divisions":divisions,"vertical":vertical == 1,"a":a,"b":b,"vertices":vertices}
 		entry["meshes"] = mesh_data
+		# Translation-follow constraints are baked into sampled sprite poses on export.
+		# The runtime ignores their editor metadata.
+		if m.remaining() > 0:
+			if m.u32() != 0x314c4f46:
+				return _fail("unknown clip metadata")
+			var follow_count := m.u32()
+			if follow_count < 1 or follow_count > 10000:
+				return _fail("invalid follow metadata")
+			for j in range(follow_count):
+				var sprite_name := m.name_string()
+				var bone_name := m.name_string()
+				m.f32()
+				m.f32()
+				if sprite_name.is_empty() or bone_name.is_empty() or m.u32() > 1 or not m.valid:
+					return _fail("invalid follow binding")
 		if not m.valid or m.remaining() != 0:
 			return _fail("invalid metadata length")
 	# SRC1 is editor-only. Never use absolute source paths to load game textures.

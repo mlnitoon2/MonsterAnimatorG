@@ -682,12 +682,18 @@ mag::Project savedProject() {
     clip.ik = ikTracks;
     clip.meshes = meshes;
     mag::pruneMeshes(clip);
-    std::map<std::string,std::string> sources;
-    for(const auto& c:copy.clips)for(const auto& a:c.animation.atlases){
-        if(auto it=localTextures.find(a.path);it!=localTextures.end())sources[a.path]=utf8(it->second.wstring());
-        else if(auto it=copy.textureSources.find(a.path);it!=copy.textureSources.end())sources[a.path]=it->second;
+    std::map<std::string, std::string> sources;
+    for (const auto& c : copy.clips) {
+        for (const auto& a : c.animation.atlases) {
+            if (auto it = localTextures.find(a.path); it != localTextures.end()) {
+                sources[a.path] = utf8(it->second.wstring());
+            } else if (auto it = copy.textureSources.find(a.path);
+                       it != copy.textureSources.end()) {
+                sources[a.path] = it->second;
+            }
+        }
     }
-    copy.textureSources=std::move(sources);
+    copy.textureSources = std::move(sources);
     return copy;
 }
 std::vector<std::uint8_t> snapshot() {
@@ -1204,12 +1210,23 @@ fs::path findTextureNear(const fs::path& folder, const std::string& name) {
 // Only automatically probe ordinary local drive paths from imported BINs.
 // Device and UNC paths must be explicitly relinked by the user.
 fs::path embeddedTexture(const std::string& path) {
-    if(path.size()<4||!((path[0]>='A'&&path[0]<='Z')||(path[0]>='a'&&path[0]<='z'))||
-       path[1]!=':'||(path[2]!='\\'&&path[2]!='/')||path.find(':',2)!=std::string::npos)return {};
-    auto file=fs::path(wide(path));auto drive=file.root_path();
-    auto type=GetDriveTypeW(drive.c_str());
-    if(type!=DRIVE_FIXED&&type!=DRIVE_REMOVABLE&&type!=DRIVE_CDROM&&type!=DRIVE_RAMDISK)return {};
-    std::error_code ec;if(!fs::is_regular_file(file,ec))return {};
+    if (path.size() < 4 ||
+        !((path[0] >= 'A' && path[0] <= 'Z') || (path[0] >= 'a' && path[0] <= 'z')) ||
+        path[1] != ':' || (path[2] != '\\' && path[2] != '/') ||
+        path.find(':', 2) != std::string::npos) {
+        return {};
+    }
+    auto file = fs::path(wide(path));
+    auto drive = file.root_path();
+    auto type = GetDriveTypeW(drive.c_str());
+    if (type != DRIVE_FIXED && type != DRIVE_REMOVABLE && type != DRIVE_CDROM &&
+        type != DRIVE_RAMDISK) {
+        return {};
+    }
+    std::error_code ec;
+    if (!fs::is_regular_file(file, ec)) {
+        return {};
+    }
     return file;
 }
 fs::path resolveTexture(const std::string& name) {
@@ -1218,8 +1235,11 @@ fs::path resolveTexture(const std::string& name) {
         it != localTextures.end() && fs::is_regular_file(it->second, ec)) {
         return it->second;
     }
-    if(auto it=project.textureSources.find(name);it!=project.textureSources.end()){
-        auto file=embeddedTexture(it->second);if(!file.empty())return file;
+    if (auto it = project.textureSources.find(name); it != project.textureSources.end()) {
+        auto file = embeddedTexture(it->second);
+        if (!file.empty()) {
+            return file;
+        }
     }
     auto nearby = findTextureNear(projectDirectory, name);
     if (!nearby.empty()) {
@@ -1267,12 +1287,12 @@ void reloadSheets() {
     for (std::size_t i = 0; i < model.atlases.size(); ++i) {
         try {
             const auto& a = model.atlases[i];
-            auto source=resolveTexture(a.path);
-            auto s=readSheet(source);
+            auto source = resolveTexture(a.path);
+            auto s = readSheet(source);
             if (s.bitmap->GetWidth() != a.width || s.bitmap->GetHeight() != a.height) {
                 throw std::runtime_error("Atlas dimensions changed.");
             }
-            localTextures[a.path]=fs::absolute(source);
+            localTextures[a.path] = fs::absolute(source);
             sheets[i] = std::move(s);
         } catch (...) {
             ++missing;
@@ -1571,11 +1591,19 @@ void appendClips() {
     }
     combined.active = first;
     // Existing runtime paths keep their current source mapping.
-    for(const auto& [name,source]:incoming.textureSources){
-        bool existing=false;
-        for(std::size_t j=0;j<first&&!existing;++j)for(const auto& atlas:combined.clips[j].animation.atlases)
-            if(atlas.path==name){existing=true;break;}
-        if(!existing)combined.textureSources.try_emplace(name,source);
+    for (const auto& [name, source] : incoming.textureSources) {
+        bool existing = false;
+        for (std::size_t j = 0; j < first && !existing; ++j) {
+            for (const auto& atlas : combined.clips[j].animation.atlases) {
+                if (atlas.path == name) {
+                    existing = true;
+                    break;
+                }
+            }
+        }
+        if (!existing) {
+            combined.textureSources.try_emplace(name, source);
+        }
     }
     mag::encodeProject(combined);
     remember();
@@ -1593,8 +1621,13 @@ void appendClips() {
             }
             if (!already) {
                 fs::path local;
-                if(auto it=combined.textureSources.find(atlas.path);it!=combined.textureSources.end())local=embeddedTexture(it->second);
-                if(local.empty())local=findTextureNear(folder,atlas.path);
+                if (auto it = combined.textureSources.find(atlas.path);
+                    it != combined.textureSources.end()) {
+                    local = embeddedTexture(it->second);
+                }
+                if (local.empty()) {
+                    local = findTextureNear(folder, atlas.path);
+                }
                 if (!local.empty()) {
                     rememberTexture(atlas.path, local);
                 }
@@ -1729,7 +1762,7 @@ void exportBin() {
         throw;
     }
     projectDirectory = destination.parent_path();
-    project.textureSources=saved.textureSources;
+    project.textureSources = saved.textureSources;
     addRecent(path);
     dirty = false;
     status(L"Exported MAGX: all clips and editor PNG source paths; no audio or texture bytes.");
@@ -2783,7 +2816,10 @@ void restoreHistory(bool redo) {
     auto restored = mag::decodeProject(from.back());
     pushHistory(to, snapshot());
     from.pop_back();
-    if(savedProject().textureSources!=restored.textureSources){localTextures.clear();sheets.clear();}
+    if (savedProject().textureSources != restored.textureSources) {
+        localTextures.clear();
+        sheets.clear();
+    }
     project = std::move(restored);
     activateClip(project.active);
     dirty = true;
@@ -4272,7 +4308,9 @@ void recoverProject() {
     }
     auto p = mag::importProject(recoveryPath);
     clearHistory();
-    localTextures.clear();sheets.clear();projectDirectory.clear();
+    localTextures.clear();
+    sheets.clear();
+    projectDirectory.clear();
     project = std::move(p);
     activateClip(project.active);
     dirty = true;
@@ -4357,7 +4395,8 @@ void setupTooltips() {
     SendMessageW(tooltipWindow, TTM_SETMAXTIPWIDTH, 0, 350);
     const std::pair<int, const wchar_t*> tips[] = {
         {ImportBin, L"Open current MAGX BIN projects. Older formats are unsupported."},
-        {ExportBin, L"Export one BIN for all clips, including local PNG source filenames. No texture or audio bytes."},
+        {ExportBin, L"Export one BIN for all clips, including local PNG source filenames. No "
+                    L"texture or audio bytes."},
         {ApplyStage,
          L"Apply stage width and height (1-8192 pixels); existing poses stay in place."},
         {ImportSheet, L"Import a PNG from any folder; exported path is gfx/<parent>/<filename>."},
@@ -5607,13 +5646,22 @@ int smokeTest(HWND w, const fs::path& fixture) {
         resolveTexture(model.atlases[0].path) != fs::weakly_canonical(external)) {
         return 92;
     }
-    auto sourceProject=savedProject();
-    if(sourceProject.textureSources.at("gfx/monsters/1_sheet.png")!=utf8(fs::weakly_canonical(external).wstring()))return 107;
-    auto sourceBytes=mag::encodeProject(sourceProject);
-    auto imported=mag::decodeProject(sourceBytes);
-    if(imported.textureSources!=sourceProject.textureSources)return 108;
-    knownTextures.clear();localTextures.clear();project.textureSources=imported.textureSources;
-    if(resolveTexture("gfx/monsters/1_sheet.png")!=fs::weakly_canonical(external))return 109;
+    auto sourceProject = savedProject();
+    if (sourceProject.textureSources.at("gfx/monsters/1_sheet.png") !=
+        utf8(fs::weakly_canonical(external).wstring())) {
+        return 107;
+    }
+    auto sourceBytes = mag::encodeProject(sourceProject);
+    auto imported = mag::decodeProject(sourceBytes);
+    if (imported.textureSources != sourceProject.textureSources) {
+        return 108;
+    }
+    knownTextures.clear();
+    localTextures.clear();
+    project.textureSources = imported.textureSources;
+    if (resolveTexture("gfx/monsters/1_sheet.png") != fs::weakly_canonical(external)) {
+        return 109;
+    }
     project.textureSources.clear();
     knownTextures.clear();
     localTextures.clear();

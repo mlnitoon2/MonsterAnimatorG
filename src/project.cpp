@@ -79,7 +79,8 @@ bool validName(const std::string& s) {
 }
 bool validSourcePath(const std::string& path) {
     return !path.empty() && path.size() <= maxSourcePath &&
-           std::none_of(path.begin(),path.end(),[](unsigned char c){return c<32||c==127;});
+           std::none_of(path.begin(), path.end(),
+                        [](unsigned char c) { return c < 32 || c == 127; });
 }
 struct Mat {
     double a = 1, b = 0, c = 0, d = 1, x = 0, y = 0;
@@ -306,16 +307,19 @@ std::vector<std::uint8_t> encodeProject(const Project& p, bool fast) {
         check(rawTotal <= maxProject);
         w.blob(compressBlock(meta.data, fast));
     }
-    if(!p.textureSources.empty()) {
-        check(p.textureSources.size()<=maxSources,"Too many source paths");
-        Writer sources;sources.u32(static_cast<std::uint32_t>(p.textureSources.size()));
-        for(const auto& [name,path]:p.textureSources) {
-            check(validAssetPath(name)&&validSourcePath(path),"Invalid texture source path");
-            sources.str(name);sources.blob({reinterpret_cast<const std::uint8_t*>(path.data()),path.size()});
-            check(sources.data.size()<=maxSourceBlock,"Texture source metadata too large");
+    if (!p.textureSources.empty()) {
+        check(p.textureSources.size() <= maxSources, "Too many source paths");
+        Writer sources;
+        sources.u32(static_cast<std::uint32_t>(p.textureSources.size()));
+        for (const auto& [name, path] : p.textureSources) {
+            check(validAssetPath(name) && validSourcePath(path), "Invalid texture source path");
+            sources.str(name);
+            sources.blob({reinterpret_cast<const std::uint8_t*>(path.data()), path.size()});
+            check(sources.data.size() <= maxSourceBlock, "Texture source metadata too large");
         }
-        check(rawTotal+sources.data.size()<=maxProject);
-        w.u32(sourceMagic);w.blob(compressBlock(sources.data,fast));
+        check(rawTotal + sources.data.size() <= maxProject);
+        w.u32(sourceMagic);
+        w.blob(compressBlock(sources.data, fast));
     }
     return std::move(w.data);
 }
@@ -435,18 +439,24 @@ Project decodeProject(std::span<const std::uint8_t> b) {
         check(reader.pos == metadata.size());
         p.clips.push_back(std::move(clip));
     }
-    if(r.pos!=b.size()) {
-        check(r.u32()==sourceMagic,"Unknown project metadata");
-        auto packed=r.blob(maxSourceBlock+1024*1024);
-        check(packed.size()>=4&&le(packed,0,4)<=maxSourceBlock&&rawTotal+le(packed,0,4)<=maxProject);
-        auto raw=decompressBlock(packed);Reader sources{raw};
-        auto count=sources.u32();check(count>0&&count<=maxSources);
-        for(unsigned i=0;i<count;++i){
-            auto name=sources.str();auto bytes=sources.blob(maxSourcePath);std::string path(bytes.begin(),bytes.end());
-            check(validAssetPath(name)&&validSourcePath(path)&&!p.textureSources.contains(name),"Invalid texture source directory");
-            p.textureSources.emplace(std::move(name),std::move(path));
+    if (r.pos != b.size()) {
+        check(r.u32() == sourceMagic, "Unknown project metadata");
+        auto packed = r.blob(maxSourceBlock + 1024 * 1024);
+        check(packed.size() >= 4 && le(packed, 0, 4) <= maxSourceBlock &&
+              rawTotal + le(packed, 0, 4) <= maxProject);
+        auto raw = decompressBlock(packed);
+        Reader sources{raw};
+        auto count = sources.u32();
+        check(count > 0 && count <= maxSources);
+        for (unsigned i = 0; i < count; ++i) {
+            auto name = sources.str();
+            auto bytes = sources.blob(maxSourcePath);
+            std::string path(bytes.begin(), bytes.end());
+            check(validAssetPath(name) && validSourcePath(path) && !p.textureSources.contains(name),
+                  "Invalid texture source directory");
+            p.textureSources.emplace(std::move(name), std::move(path));
         }
-        check(sources.pos==raw.size());
+        check(sources.pos == raw.size());
     }
     check(r.pos == b.size());
     (void)encodeProject(p, true); // Validate editor metadata as well.

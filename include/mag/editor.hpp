@@ -12,7 +12,8 @@ struct Target {
 };
 
 // A missing sprite pose is a hidden sprite. Bone poses are always present.
-using KeyTrack = std::map<std::size_t, std::optional<Pose>>;
+float easeValue(const Curve& curve, float t);
+void changePivot(Animation& a, std::uint32_t sprite, float x, float y, KeyTrack& keys);
 
 Pose interpolate(const Pose& a, const Pose& b, float t);
 std::optional<Pose> poseAt(const Animation& a, Target target, std::size_t frame);

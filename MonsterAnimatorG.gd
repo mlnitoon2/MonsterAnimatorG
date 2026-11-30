@@ -1,10 +1,10 @@
 class_name MonsterAnimatorG
 extends Node2D
-## Standalone MAG3 player. Example:
+## Standalone MAG3/MAG4 player. Example:
 ## var animation = MonsterAnimatorG.play("res://monster.bin", $Panel, Vector2(320, 240))
 
-const MAGIC := 0x3347414d
-const VERSION := 3
+const MAGIC := 0x3447414d
+const VERSION := 4
 const NO_BONE := 0xffffffff
 const MAX_PAYLOAD := 128 * 1024 * 1024
 
@@ -139,8 +139,10 @@ func load_bin(bin_path: String, asset_root: String = "res://") -> bool:
 
 func load_bytes(data: PackedByteArray, asset_root: String = "res://") -> bool:
 	var header := Reader.new(data)
-	if header.u32() != MAGIC or header.u32() != VERSION:
-		return _fail("unsupported file signature or version (expected MAG3)")
+	var signature := header.u32()
+	var version := header.u32()
+	if not ((signature == MAGIC and version == VERSION) or (signature == 0x3347414d and version == 3)):
+		return _fail("unsupported file signature or version")
 	var raw_size := header.u32()
 	var packed_size := header.u32()
 	if not header.valid or raw_size < 48 or raw_size > MAX_PAYLOAD or packed_size != header.remaining():
@@ -218,6 +220,12 @@ func load_bytes(data: PackedByteArray, asset_root: String = "res://") -> bool:
 			seen[id] = true
 			sprite_poses.append([id, pose])
 		new_frames.append({"bones": bone_poses, "sprites": sprite_poses})
+	if version == 4:
+		# Editor-only sparse keys and easing; runtime draws the baked frames.
+		var metadata_size := r.u32()
+		if not r.valid or metadata_size != r.remaining():
+			return _fail("invalid editor metadata size")
+		r.offset += metadata_size
 	if not r.valid or r.remaining() != 0:
 		return _fail("trailing or invalid frame data")
 	pause()

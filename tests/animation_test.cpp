@@ -14,6 +14,9 @@ int main(int argc, char** argv) {
     }
     a.sprites[1].bone = 1;
     a.frames[1].sprites[0].pose = {4, 5, 0.2f, 2, 1, 0.75f};
+    for (std::uint32_t i=0;i<a.bones.size();++i) a.boneKeys.push_back(mag::captureTrack(a,{true,i}));
+    for (std::uint32_t i=0;i<a.sprites.size();++i) a.spriteKeys.push_back(mag::captureTrack(a,{false,i}));
+    a.boneKeys[0].curves[0]={mag::Ease::Bezier,mag::Direction::OutIn,0.2f,-0.5f,0.8f,1.5f};
     const auto data = mag::encode(a);
     const auto b = mag::decode(data);
     if (b.builddate != a.builddate || b.creationdate != a.creationdate || b.loop ||
@@ -105,6 +108,31 @@ int main(int argc, char** argv) {
     if (mag::decode(mag::encode(rig)).frames.size() != 11) {
         return 15;
     }
+    if (b.boneKeys.size()!=2 || b.spriteKeys.size()!=2 ||
+        b.boneKeys[0].size()!=a.boneKeys[0].size() ||
+        b.boneKeys[0].curve(0).ease!=mag::Ease::Bezier ||
+        b.boneKeys[0].curve(0).direction!=mag::Direction::OutIn ||
+        b.boneKeys[0].curve(0).y1!=-0.5f) return 16;
+    for (unsigned i=0;i<=12;++i) for (unsigned d=0;d<4;++d) {
+        mag::Curve c{static_cast<mag::Ease>(i),static_cast<mag::Direction>(d)};
+        if (mag::easeValue(c,0)!=0 || mag::easeValue(c,1)!=1) return 17;
+        for (int j=1;j<100;++j) if (!std::isfinite(mag::easeValue(c,j/100.0f))) return 18;
+    }
+    mag::Curve quad{mag::Ease::Quad,mag::Direction::In};
+    if (std::abs(mag::easeValue(quad,0.5f)-0.25f)>0.0001f) return 19;
+    quad.direction=mag::Direction::Out;
+    if (std::abs(mag::easeValue(quad,0.5f)-0.75f)>0.0001f) return 20;
+    boneKeys.curves[0]={mag::Ease::Quint,mag::Direction::In};
+    mag::bakeTrack(rig,{true,0},boneKeys);
+    if (std::abs(rig.frames[5].bones[0].x-0.625f)>0.001f) return 21;
+    rig.boneKeys={boneKeys}; rig.spriteKeys={spriteKeys};
+    auto saved=mag::decode(mag::encode(rig));
+    if (saved.boneKeys[0].size()!=2 || saved.boneKeys[0].curve(0).ease!=mag::Ease::Quint ||
+        saved.boneKeys[0].at(10)->x!=20 || saved.frames[5].bones[0].x!=rig.frames[5].bones[0].x) return 22;
+    auto pivotRig=rig; auto pk=spriteKeys;
+    auto original=pk.begin()->second.value();
+    mag::changePivot(pivotRig,0,8,5,pk);
+    if (pivotRig.sprites[0].pivotX!=8 || std::abs(pk.begin()->second->x-(original.x+std::cos(original.rotation)*original.scaleX*3))>0.001f) return 23;
     if (argc > 1) {
         std::ofstream file(argv[1], std::ios::binary);
         file.write(reinterpret_cast<const char*>(data.data()),

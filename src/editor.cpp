@@ -379,10 +379,13 @@ std::uint32_t duplicateSprite(Animation& a, std::vector<KeyTrack>& tracks, std::
         throw std::invalid_argument("Sprite limit reached.");
     }
     auto def = a.sprites[source];
-    const auto base=def.name.size()<=1000?def.name+" copy":std::string("sprite copy");
-    def.name=base;
-    for(std::size_t n=2;std::any_of(a.sprites.begin(),a.sprites.end(),[&](const auto& s){return s.name==def.name;});++n)
-        def.name=base+" "+std::to_string(n);
+    const auto base = def.name.size() <= 1000 ? def.name + " copy" : std::string("sprite copy");
+    def.name = base;
+    for (std::size_t n = 2; std::any_of(a.sprites.begin(), a.sprites.end(),
+                                        [&](const auto& s) { return s.name == def.name; });
+         ++n) {
+        def.name = base + " " + std::to_string(n);
+    }
     auto keys = tracks[source];
     const auto id = static_cast<std::uint32_t>(a.sprites.size());
     a.sprites.push_back(std::move(def));

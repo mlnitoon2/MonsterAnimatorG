@@ -195,9 +195,13 @@ int main(int argc, char** argv) {
         !editing.frames[20].sprites.empty() || tracks[1].at(20).has_value()) {
         return 27;
     }
-    auto repeat=editing;auto repeatTracks=tracks;
-    auto copyId=mag::duplicateSprite(repeat,repeatTracks,0);
-    if(copyId!=2||repeat.sprites[2].name==repeat.sprites[1].name||repeatTracks[2].size()!=hidden.size()||repeatTracks[2].at(20))return 103;
+    auto repeat = editing;
+    auto repeatTracks = tracks;
+    auto copyId = mag::duplicateSprite(repeat, repeatTracks, 0);
+    if (copyId != 2 || repeat.sprites[2].name == repeat.sprites[1].name ||
+        repeatTracks[2].size() != hidden.size() || repeatTracks[2].at(20)) {
+        return 103;
+    }
     editing.sprites[1].name = "copy";
     if (mag::moveSpriteLayer(editing, tracks, 1, false) != 0 || editing.sprites[0].name != "copy" ||
         editing.frames[0].sprites[0].sprite != 0) {

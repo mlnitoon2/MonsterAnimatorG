@@ -100,6 +100,22 @@ func _run() -> void:
 	if not multi._fade_source.is_empty():
 		quit(15)
 		return
+	var follower = Player.play(args[0] + ".follow.bin", panel, Vector2(100, 80), asset_root)
+	if follower == null:
+		quit(24)
+		return
+	follower.pause()
+	var start: Transform2D
+	var end: Transform2D
+	for e in follower.frames[0]["sprites"]:
+		if e[0] == 0:
+			start = e[1][0]
+	for e in follower.frames[1]["sprites"]:
+		if e[0] == 0:
+			end = e[1][0]
+	if not (end.origin - start.origin).is_equal_approx(Vector2(12, 0)) or not start.x.is_equal_approx(end.x) or not start.y.is_equal_approx(end.y):
+		quit(25)
+		return
 	panel.queue_free()
 	await process_frame
 	print("MAG_INTEROP_OK")

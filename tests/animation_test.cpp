@@ -476,6 +476,25 @@ int main(int argc, char** argv) {
     }
     if (argc > 1) {
         auto fixture = std::filesystem::path(argv[1]);
+        auto shadow=a;shadow.sprites[0].bone=mag::noBone;
+        shadow.boneKeys[0][1]=mag::Pose{12,30,0.8f,2,2,0.5f};
+        mag::bakeTrack(shadow,{true,0},shadow.boneKeys[0]);
+        auto originalShadow=mag::poseAt(shadow,{false,0},1).value();
+        auto follow=mag::bindFollow(shadow,shadow.frames[0],0,0,true);
+        auto followed=shadow.frames[1];mag::applyFollows(shadow,followed,{follow});
+        auto getShadow=[](const mag::Frame& f){for(const auto& p:f.sprites)if(p.sprite==0)return p.pose;throw std::runtime_error("missing shadow");};
+        auto pose=getShadow(followed);
+        if(pose.x!=originalShadow.x+12||pose.y!=originalShadow.y||pose.rotation!=originalShadow.rotation||pose.scaleX!=originalShadow.scaleX||pose.opacity!=originalShadow.opacity)return 123;
+        auto xy=follow;xy.horizontalOnly=false;auto both=shadow.frames[1];mag::applyFollows(shadow,both,{xy});
+        if(getShadow(both).y!=originalShadow.y+30)return 124;
+        mag::Clip followClip{"shadow",shadow};followClip.follows={follow};
+        mag::Project followProject{{followClip},0};
+        auto followPath=fixture.string()+".follow.bin";
+        mag::exportProject(followPath,followProject);
+        auto readFollow=mag::importProject(followPath);
+        if(readFollow.clips[0].follows.size()!=1||getShadow(readFollow.clips[0].animation.frames[1]).x!=pose.x)return 125;
+        mag::exportProject(followPath,readFollow);
+        if(getShadow(mag::importProject(followPath).clips[0].animation.frames[1]).x!=pose.x)return 126;
         mag::Project runtime{{{"idle", a, 120, {}}, {"singing", a, 96, {}}}, 0};
         runtime.clips[1].animation.fps = 48;
         runtime.clips[1].animation.loop = true;

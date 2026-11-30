@@ -305,6 +305,7 @@ std::vector<std::uint8_t> encodeProject(const Project& p, bool fast) {
         }
         if(!c.follows.empty()){
             check(c.follows.size()<=c.animation.sprites.size());
+            check(c.animation.spriteKeys.size()==c.animation.sprites.size(),"Follow bindings require authored sprite tracks");
             meta.u32(0x314c4f46);meta.u32(static_cast<std::uint32_t>(c.follows.size()));
             std::vector<std::string> seen;
             for(const auto& f:c.follows){

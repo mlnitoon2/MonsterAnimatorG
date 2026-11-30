@@ -312,71 +312,89 @@ void bindSprite(Animation& a, std::uint32_t sprite, std::uint32_t bone, std::siz
     keys = std::move(converted);
 }
 
-KeyTrack copyKeys(const KeyTrack& track,std::size_t first,std::size_t last) {
+KeyTrack copyKeys(const KeyTrack& track, std::size_t first, std::size_t last) {
     KeyTrack copied;
-    if (first>last) throw std::invalid_argument("Invalid clipboard range.");
-    for (auto it=track.lower_bound(first);it!=track.end() && it->first<=last;++it) {
-        const auto relative=it->first-first;
-        copied[relative]=it->second;
-        copied.curves[relative]=track.curve(it->first);
+    if (first > last) {
+        throw std::invalid_argument("Invalid clipboard range.");
+    }
+    for (auto it = track.lower_bound(first); it != track.end() && it->first <= last; ++it) {
+        const auto relative = it->first - first;
+        copied[relative] = it->second;
+        copied.curves[relative] = track.curve(it->first);
     }
     return copied;
 }
 
-void pasteKeys(Animation& a,Target target,KeyTrack& track,const KeyTrack& copied,std::size_t destination) {
-    if (copied.empty() || destination>=a.frames.size() ||
-        copied.rbegin()->first>=a.frames.size()-destination)
+void pasteKeys(Animation& a, Target target, KeyTrack& track, const KeyTrack& copied,
+               std::size_t destination) {
+    if (copied.empty() || destination >= a.frames.size() ||
+        copied.rbegin()->first >= a.frames.size() - destination) {
         throw std::invalid_argument("Clipboard keys do not fit in the timeline.");
-    auto result=track;
-    for (const auto& [offset,pose]:copied) {
-        if (target.bone && !pose) throw std::invalid_argument("Cannot paste a hidden pose onto a bone.");
-        result[destination+offset]=pose;
-        result.curves[destination+offset]=copied.curve(offset);
     }
-    bakeTrack(a,target,result);
-    track=std::move(result);
+    auto result = track;
+    for (const auto& [offset, pose] : copied) {
+        if (target.bone && !pose) {
+            throw std::invalid_argument("Cannot paste a hidden pose onto a bone.");
+        }
+        result[destination + offset] = pose;
+        result.curves[destination + offset] = copied.curve(offset);
+    }
+    bakeTrack(a, target, result);
+    track = std::move(result);
 }
 
-std::uint32_t duplicateSprite(Animation& a,std::vector<KeyTrack>& tracks,std::uint32_t source) {
-    if (tracks.size()!=a.sprites.size() || source>=tracks.size())
+std::uint32_t duplicateSprite(Animation& a, std::vector<KeyTrack>& tracks, std::uint32_t source) {
+    if (tracks.size() != a.sprites.size() || source >= tracks.size()) {
         throw std::invalid_argument("Invalid sprite track.");
-    if (a.sprites.size()>=10000 ||
-        std::uint64_t(a.frames.size())*(4+24*a.bones.size()+28*(a.sprites.size()+1))>maxPayload/2)
+    }
+    if (a.sprites.size() >= 10000 ||
+        std::uint64_t(a.frames.size()) * (4 + 24 * a.bones.size() + 28 * (a.sprites.size() + 1)) >
+            maxPayload / 2) {
         throw std::invalid_argument("Sprite limit reached.");
-    auto def=a.sprites[source];
-    def.name=def.name.size()<=1019?def.name+" copy":"sprite_"+std::to_string(a.sprites.size()+1);
-    auto keys=tracks[source];
-    const auto id=static_cast<std::uint32_t>(a.sprites.size());
+    }
+    auto def = a.sprites[source];
+    def.name = def.name.size() <= 1019 ? def.name + " copy"
+                                       : "sprite_" + std::to_string(a.sprites.size() + 1);
+    auto keys = tracks[source];
+    const auto id = static_cast<std::uint32_t>(a.sprites.size());
     a.sprites.push_back(std::move(def));
     tracks.push_back(std::move(keys));
     // Copy exact baked samples and visibility, not a lossy reconstruction.
-    for (auto& frame:a.frames) {
-        auto it=std::find_if(frame.sprites.begin(),frame.sprites.end(),
-                             [&](const SpritePose& p){return p.sprite==source;});
-        if (it!=frame.sprites.end()) {
-            auto pose=it->pose;
-            frame.sprites.push_back({id,pose});
+    for (auto& frame : a.frames) {
+        auto it = std::find_if(frame.sprites.begin(), frame.sprites.end(),
+                               [&](const SpritePose& p) { return p.sprite == source; });
+        if (it != frame.sprites.end()) {
+            auto pose = it->pose;
+            frame.sprites.push_back({id, pose});
         }
     }
     return id;
 }
 
-std::uint32_t moveSpriteLayer(Animation& a,std::vector<KeyTrack>& tracks,std::uint32_t sprite,bool forward) {
-    if (tracks.size()!=a.sprites.size() || sprite>=tracks.size())
+std::uint32_t moveSpriteLayer(Animation& a, std::vector<KeyTrack>& tracks, std::uint32_t sprite,
+                              bool forward) {
+    if (tracks.size() != a.sprites.size() || sprite >= tracks.size()) {
         throw std::invalid_argument("Invalid sprite layer.");
-    if ((forward && sprite+1>=tracks.size()) || (!forward && sprite==0)) return sprite;
-    const auto next=forward?sprite+1:sprite-1;
-    std::swap(a.sprites[sprite],a.sprites[next]);
-    std::swap(tracks[sprite],tracks[next]);
+    }
+    if ((forward && sprite + 1 >= tracks.size()) || (!forward && sprite == 0)) {
+        return sprite;
+    }
+    const auto next = forward ? sprite + 1 : sprite - 1;
+    std::swap(a.sprites[sprite], a.sprites[next]);
+    std::swap(tracks[sprite], tracks[next]);
     // Definition order is the editor's global back-to-front layer order.
     // Remap indices then normalize each visible frame, including future visibility changes.
-    for (auto& f:a.frames) {
-        for (auto& p:f.sprites) {
-            if (p.sprite==sprite) p.sprite=next;
-            else if (p.sprite==next) p.sprite=sprite;
+    for (auto& f : a.frames) {
+        for (auto& p : f.sprites) {
+            if (p.sprite == sprite) {
+                p.sprite = next;
+            } else if (p.sprite == next) {
+                p.sprite = sprite;
+            }
         }
-        std::stable_sort(f.sprites.begin(),f.sprites.end(),
-                         [](const SpritePose& p,const SpritePose& q){return p.sprite<q.sprite;});
+        std::stable_sort(
+            f.sprites.begin(), f.sprites.end(),
+            [](const SpritePose& p, const SpritePose& q) { return p.sprite < q.sprite; });
     }
     return next;
 }

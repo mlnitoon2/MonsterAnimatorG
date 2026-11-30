@@ -186,9 +186,29 @@ enum Id {
     HelpUsage,
     AboutApp,
     PrevFrame,
-    NextFrame, SceneTextures, SceneSprites, SceneBones, PanelPose, PanelCurve, PanelRig, PanelMesh,
-    PanelClip, PanelSetup, PanelTitle, SceneTitle, MeshBonesLabel, RangeLabel, ParentLabel,
-    ClipSettingsTitle, AudioSection, AssetSection, ViewSection, ExpressionSection, ToolLabel, ShowSheet, InspectorScroll
+    NextFrame,
+    SceneTextures,
+    SceneSprites,
+    SceneBones,
+    PanelPose,
+    PanelCurve,
+    PanelRig,
+    PanelMesh,
+    PanelClip,
+    PanelSetup,
+    PanelTitle,
+    SceneTitle,
+    MeshBonesLabel,
+    RangeLabel,
+    ParentLabel,
+    ClipSettingsTitle,
+    AudioSection,
+    AssetSection,
+    ViewSection,
+    ExpressionSection,
+    ToolLabel,
+    ShowSheet,
+    InspectorScroll
 };
 struct Sheet {
     std::unique_ptr<Bitmap> bitmap;
@@ -287,18 +307,25 @@ bool boneMode = false, placeMode = false, dragging = false, dirty = false;
 POINT dragStart{}, dragEnd{};
 RECT atlasView{}, rigView{}, graphView{}, dopeView{}, splitter{};
 float splitRatio = 0.27f, previewSpeed = 1;
-int inspectorPage=0,scenePage=1,timelineHeight=232,splitKind=0;
-int inspectorOffset=0,inspectorMax=0;bool layoutBusy=false;
-RECT timelineDivider{},scenePane{},inspectorPane{},timelinePane{};
-bool showSheet=true;
-HFONT uiFont=nullptr,headingFont=nullptr;
-void layout(int w,int h);
+int inspectorPage = 0, scenePage = 1, timelineHeight = 232, splitKind = 0;
+int inspectorOffset = 0, inspectorMax = 0;
+bool layoutBusy = false;
+RECT timelineDivider{}, scenePane{}, inspectorPane{}, timelinePane{};
+bool showSheet = true;
+HFONT uiFont = nullptr, headingFont = nullptr;
+void layout(int w, int h);
 void relayout();
 int dockMode = 0;
 bool splitting = false, recropMode = false, darkTheme = true;
 HBRUSH darkBackground = nullptr, darkInput = nullptr;
 HWND mainWindow = nullptr;
-void relayout(){if(mainWindow){RECT r{};GetClientRect(mainWindow,&r);layout(r.right,r.bottom);}}
+void relayout() {
+    if (mainWindow) {
+        RECT r{};
+        GetClientRect(mainWindow, &r);
+        layout(r.right, r.bottom);
+    }
+}
 bool renameBone = false, playing = false;
 std::vector<mag::KeyTrack> boneKeys, spriteKeys;
 std::chrono::steady_clock::time_point playbackStart;
@@ -381,37 +408,81 @@ COLORREF uiText(bool enabled = true) {
     return darkTheme ? (enabled ? RGB(226, 232, 240) : RGB(110, 120, 134))
                      : GetSysColor(enabled ? COLOR_BTNTEXT : COLOR_GRAYTEXT);
 }
-constexpr UINT controlActive=0x10000,controlPrimary=0x20000,controlTab=0x40000;
-void paintControl(HDC dc,RECT r,const std::wstring& text,UINT state,bool checkbox=false,bool checked=false) {
-    bool disabled=state&ODS_DISABLED,selected=state&ODS_SELECTED,active=state&controlActive,
-        primary=state&controlPrimary,tab=state&controlTab,hover=state&ODS_HOTLIGHT;
-    COLORREF bg=uiBackground(),fg=uiText(!disabled);
-    if(darkTheme) {
-        if(!checkbox) {
-            bg=disabled?RGB(36,40,48):active||primary?RGB(33,111,125):selected?RGB(47,78,90):
-                hover?RGB(58,65,77):tab?RGB(36,40,48):RGB(43,48,58);
-            if((active||primary)&&!disabled)fg=RGB(235,250,252);
+constexpr UINT controlActive = 0x10000, controlPrimary = 0x20000, controlTab = 0x40000;
+void paintControl(HDC dc, RECT r, const std::wstring& text, UINT state, bool checkbox = false,
+                  bool checked = false) {
+    bool disabled = state & ODS_DISABLED, selected = state & ODS_SELECTED,
+         active = state & controlActive, primary = state & controlPrimary, tab = state & controlTab,
+         hover = state & ODS_HOTLIGHT;
+    COLORREF bg = uiBackground(), fg = uiText(!disabled);
+    if (darkTheme) {
+        if (!checkbox) {
+            bg = disabled            ? RGB(36, 40, 48)
+                 : active || primary ? RGB(33, 111, 125)
+                 : selected          ? RGB(47, 78, 90)
+                 : hover             ? RGB(58, 65, 77)
+                 : tab               ? RGB(36, 40, 48)
+                                     : RGB(43, 48, 58);
+            if ((active || primary) && !disabled) {
+                fg = RGB(235, 250, 252);
+            }
         }
-    }else if(!checkbox){bg=active||primary?RGB(207,234,239):selected||hover?RGB(225,231,239):RGB(241,244,248);fg=uiText(!disabled);}
-    HBRUSH brush=CreateSolidBrush(bg);FillRect(dc,&r,brush);DeleteObject(brush);
-    if(!checkbox&&!tab&&!disabled) {
-        brush=CreateSolidBrush(darkTheme?RGB(61,68,81):RGB(206,213,222));FrameRect(dc,&r,brush);DeleteObject(brush);
+    } else if (!checkbox) {
+        bg = active || primary   ? RGB(207, 234, 239)
+             : selected || hover ? RGB(225, 231, 239)
+                                 : RGB(241, 244, 248);
+        fg = uiText(!disabled);
     }
-    if(tab&&active){RECT line{r.left,r.bottom-2,r.right,r.bottom};brush=CreateSolidBrush(RGB(91,211,219));FillRect(dc,&line,brush);DeleteObject(brush);}
-    SetBkMode(dc,TRANSPARENT);SetTextColor(dc,fg);
-    if(checkbox){
-        RECT box{r.left+3,r.top+(r.bottom-r.top-14)/2,r.left+17,r.top+(r.bottom-r.top-14)/2+14};
-        brush=CreateSolidBrush(checked?RGB(56,160,177):RGB(69,78,91));FillRect(dc,&box,brush);DeleteObject(brush);
-        if(checked){SetTextColor(dc,RGB(245,252,255));DrawTextW(dc,L"\u2713",1,&box,DT_CENTER|DT_VCENTER|DT_SINGLELINE);}
-        r.left+=22;SetTextColor(dc,fg);
-    }else InflateRect(&r,-4,0);
-    DrawTextW(dc,text.c_str(),-1,&r,(checkbox?DT_LEFT:DT_CENTER)|DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX);
-    if(state&ODS_FOCUS){InflateRect(&r,-2,-3);DrawFocusRect(dc,&r);}
+    HBRUSH brush = CreateSolidBrush(bg);
+    FillRect(dc, &r, brush);
+    DeleteObject(brush);
+    if (!checkbox && !tab && !disabled) {
+        brush = CreateSolidBrush(darkTheme ? RGB(61, 68, 81) : RGB(206, 213, 222));
+        FrameRect(dc, &r, brush);
+        DeleteObject(brush);
+    }
+    if (tab && active) {
+        RECT line{r.left, r.bottom - 2, r.right, r.bottom};
+        brush = CreateSolidBrush(RGB(91, 211, 219));
+        FillRect(dc, &line, brush);
+        DeleteObject(brush);
+    }
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, fg);
+    if (checkbox) {
+        RECT box{r.left + 3, r.top + (r.bottom - r.top - 14) / 2, r.left + 17,
+                 r.top + (r.bottom - r.top - 14) / 2 + 14};
+        brush = CreateSolidBrush(checked ? RGB(56, 160, 177) : RGB(69, 78, 91));
+        FillRect(dc, &box, brush);
+        DeleteObject(brush);
+        if (checked) {
+            SetTextColor(dc, RGB(245, 252, 255));
+            DrawTextW(dc, L"\u2713", 1, &box, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        }
+        r.left += 22;
+        SetTextColor(dc, fg);
+    } else {
+        InflateRect(&r, -4, 0);
+    }
+    DrawTextW(dc, text.c_str(), -1, &r,
+              (checkbox ? DT_LEFT : DT_CENTER) | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS |
+                  DT_NOPREFIX);
+    if (state & ODS_FOCUS) {
+        InflateRect(&r, -2, -3);
+        DrawFocusRect(dc, &r);
+    }
 }
-LRESULT CALLBACK hoverProc(HWND w,UINT msg,WPARAM wp,LPARAM lp,UINT_PTR,DWORD_PTR) {
-    if(msg==WM_MOUSEMOVE){TRACKMOUSEEVENT t{sizeof(t),TME_LEAVE,w,0};if(TrackMouseEvent(&t))InvalidateRect(w,nullptr,FALSE);}
-    if(msg==WM_MOUSELEAVE||msg==WM_ENABLE)InvalidateRect(w,nullptr,FALSE);
-    return DefSubclassProc(w,msg,wp,lp);
+LRESULT CALLBACK hoverProc(HWND w, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR) {
+    if (msg == WM_MOUSEMOVE) {
+        TRACKMOUSEEVENT t{sizeof(t), TME_LEAVE, w, 0};
+        if (TrackMouseEvent(&t)) {
+            InvalidateRect(w, nullptr, FALSE);
+        }
+    }
+    if (msg == WM_MOUSELEAVE || msg == WM_ENABLE) {
+        InvalidateRect(w, nullptr, FALSE);
+    }
+    return DefSubclassProc(w, msg, wp, lp);
 }
 LRESULT CALLBACK checkProc(HWND w, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR) {
     if (msg == WM_PAINT && darkTheme) {
@@ -438,12 +509,22 @@ LRESULT CALLBACK checkProc(HWND w, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, DWO
 void applyTheme() {
     BOOL dark = darkTheme ? TRUE : FALSE;
     DwmSetWindowAttribute(mainWindow, 20, &dark, sizeof(dark));
-    for(int id=NewFile;id<=InspectorScroll;++id){auto c=GetDlgItem(mainWindow,id);if(c)SetWindowTheme(c,darkTheme?L"DarkMode_Explorer":L"Explorer",nullptr);}
+    for (int id = NewFile; id <= InspectorScroll; ++id) {
+        auto c = GetDlgItem(mainWindow, id);
+        if (c) {
+            SetWindowTheme(c, darkTheme ? L"DarkMode_Explorer" : L"Explorer", nullptr);
+        }
+    }
     RedrawWindow(mainWindow, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
 }
 void repaint() {
-    InvalidateRect(mainWindow,nullptr,FALSE);
-    for(int id:{BoneTool,IKTool,PlaceTool}){auto c=GetDlgItem(mainWindow,id);if(c)InvalidateRect(c,nullptr,FALSE);}
+    InvalidateRect(mainWindow, nullptr, FALSE);
+    for (int id : {BoneTool, IKTool, PlaceTool}) {
+        auto c = GetDlgItem(mainWindow, id);
+        if (c) {
+            InvalidateRect(c, nullptr, FALSE);
+        }
+    }
 }
 HWND add(int id, const wchar_t* cls, const wchar_t* title, DWORD style = 0, DWORD ex = 0) {
     if (lstrcmpiW(cls, L"COMBOBOX") == 0) {
@@ -452,14 +533,23 @@ HWND add(int id, const wchar_t* cls, const wchar_t* title, DWORD style = 0, DWOR
     HWND c = CreateWindowExW(ex, cls, title, WS_CHILD | WS_VISIBLE | style, 0, 0, 1, 1, mainWindow,
                              reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),
                              GetModuleHandleW(nullptr), nullptr);
-    SendMessageW(c, WM_SETFONT, reinterpret_cast<WPARAM>(uiFont?uiFont:GetStockObject(DEFAULT_GUI_FONT)), TRUE);
-    if(lstrcmpiW(cls,L"BUTTON")==0&&(style&BS_TYPEMASK)==BS_OWNERDRAW)SetWindowSubclass(c,hoverProc,2,0);
-    SetWindowTheme(c,darkTheme?L"DarkMode_Explorer":L"Explorer",nullptr);
+    SendMessageW(c, WM_SETFONT,
+                 reinterpret_cast<WPARAM>(uiFont ? uiFont : GetStockObject(DEFAULT_GUI_FONT)),
+                 TRUE);
+    if (lstrcmpiW(cls, L"BUTTON") == 0 && (style & BS_TYPEMASK) == BS_OWNERDRAW) {
+        SetWindowSubclass(c, hoverProc, 2, 0);
+    }
+    SetWindowTheme(c, darkTheme ? L"DarkMode_Explorer" : L"Explorer", nullptr);
     if (lstrcmpiW(cls, L"BUTTON") == 0 && (style & BS_TYPEMASK) == BS_AUTOCHECKBOX) {
         SetWindowSubclass(c, checkProc, 1, 0);
     }
-    if (lstrcmpiW(cls,L"COMBOBOX")==0){SendMessageW(c,CB_SETITEMHEIGHT,0,25);SendMessageW(c,CB_SETITEMHEIGHT,static_cast<WPARAM>(-1),22);}
-    if(lstrcmpiW(cls,L"LISTBOX")==0)SendMessageW(c,LB_SETITEMHEIGHT,0,25);
+    if (lstrcmpiW(cls, L"COMBOBOX") == 0) {
+        SendMessageW(c, CB_SETITEMHEIGHT, 0, 25);
+        SendMessageW(c, CB_SETITEMHEIGHT, static_cast<WPARAM>(-1), 22);
+    }
+    if (lstrcmpiW(cls, L"LISTBOX") == 0) {
+        SendMessageW(c, LB_SETITEMHEIGHT, 0, 25);
+    }
     return c;
 }
 void move(int id, int x, int y, int w, int h) {
@@ -472,12 +562,14 @@ void button(int id, const wchar_t* text) {
     add(id, L"BUTTON", text, WS_TABSTOP | BS_OWNERDRAW);
 }
 void edit(int id, const wchar_t* text, bool numeric = false) {
-    add(id, L"EDIT", text, WS_TABSTOP | ES_AUTOHSCROLL | (numeric ? ES_NUMBER : 0),
-        0);
-    SendDlgItemMessageW(mainWindow,id,EM_SETMARGINS,EC_LEFTMARGIN|EC_RIGHTMARGIN,MAKELPARAM(7,7));
+    add(id, L"EDIT", text, WS_TABSTOP | ES_AUTOHSCROLL | (numeric ? ES_NUMBER : 0), 0);
+    SendDlgItemMessageW(mainWindow, id, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN,
+                        MAKELPARAM(7, 7));
 }
 void list(int id) {
-    add(id, L"LISTBOX", L"", WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | LBS_OWNERDRAWFIXED | LBS_HASSTRINGS,
+    add(id, L"LISTBOX", L"",
+        WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | LBS_OWNERDRAWFIXED |
+            LBS_HASSTRINGS,
         0);
 }
 void listAdd(int id, const std::wstring& s) {
@@ -855,7 +947,9 @@ void savePreferences() {
     put(L"split", std::to_wstring(splitRatio));
     put(L"root", textOf(RootPath));
     put(L"dope", dopeMode ? L"1" : L"0");
-    put(L"workspace_v2",L"1");put(L"timeline_height",std::to_wstring(timelineHeight));put(L"sheet_visible",showSheet?L"1":L"0");
+    put(L"workspace_v2", L"1");
+    put(L"timeline_height", std::to_wstring(timelineHeight));
+    put(L"sheet_visible", showSheet ? L"1" : L"0");
     for (const auto& k : shortcuts) {
         put((L"shortcut_" + std::to_wstring(k.command)).c_str(), std::to_wstring(k.key));
     }
@@ -900,8 +994,17 @@ void loadPreferences() {
         }
     } catch (...) {
     }
-    if(get(L"workspace_v2",L"0")!=L"1"){dopeMode=true;splitRatio=0.27f;dockMode=0;}
-    else {showSheet=get(L"sheet_visible",L"1")==L"1";try{timelineHeight=std::clamp(std::stoi(get(L"timeline_height",L"232")),150,390);}catch(...){}}
+    if (get(L"workspace_v2", L"0") != L"1") {
+        dopeMode = true;
+        splitRatio = 0.27f;
+        dockMode = 0;
+    } else {
+        showSheet = get(L"sheet_visible", L"1") == L"1";
+        try {
+            timelineHeight = std::clamp(std::stoi(get(L"timeline_height", L"232")), 150, 390);
+        } catch (...) {
+        }
+    }
     auto saved = get(L"root", L"");
     std::error_code ec;
     if (!saved.empty() && fs::is_directory(saved, ec)) {
@@ -967,7 +1070,8 @@ void reset() {
     refreshLists();
     refreshSettings();
     refreshClips();
-    status(L"Import a sprite sheet to start.");relayout();
+    status(L"Import a sprite sheet to start.");
+    relayout();
 }
 bool pick(wchar_t (&path)[32768], const wchar_t* filter, const wchar_t* ext, bool save) {
     OPENFILENAMEW f{};
@@ -1073,7 +1177,10 @@ void importSheetPath(const fs::path& input) {
     }
     for (std::size_t i = 0; i < model.atlases.size(); ++i) {
         if (model.atlases[i].path == relative) {
-            atlasIndex = static_cast<int>(i);showSheet=true;scenePage=0;relayout();
+            atlasIndex = static_cast<int>(i);
+            showSheet = true;
+            scenePage = 0;
+            relayout();
             refreshLists();
             repaint();
             return;
@@ -1087,7 +1194,11 @@ void importSheetPath(const fs::path& input) {
     model.atlases.push_back({relative, s.bitmap->GetWidth(), s.bitmap->GetHeight()});
     sheets.push_back(std::move(s));
     atlasIndex = static_cast<int>(sheets.size() - 1);
-    showSheet=true;scenePage=0;relayout();ikMode=false;SendDlgItemMessageW(mainWindow,MeshEdit,CB_SETCURSEL,0,0);
+    showSheet = true;
+    scenePage = 0;
+    relayout();
+    ikMode = false;
+    SendDlgItemMessageW(mainWindow, MeshEdit, CB_SETCURSEL, 0, 0);
     dirty = true;
     boneMode = false;
     placeMode = false;
@@ -1542,7 +1653,10 @@ void createSprite() {
     set(NameField, wide(s.name));
     refreshLists();
     refreshTimeline();
-    scenePage=1;inspectorPage=0;inspectorOffset=0;relayout();
+    scenePage = 1;
+    inspectorPage = 0;
+    inspectorOffset = 0;
+    relayout();
     status(L"Sprite created. Select a bone and use Bind / unbind in Rig.");
 }
 std::vector<Affine> worldBones(const mag::Frame& f) {
@@ -1597,7 +1711,8 @@ void createBone(POINT point) {
     set(NameField, wide(model.bones.back().name));
     refreshLists();
     refreshTimeline();
-    scenePage=2;relayout();
+    scenePage = 2;
+    relayout();
     status(L"Bone created. Select a parent in the hierarchy or choose No parent.");
 }
 void writeKey(mag::Target target, std::optional<mag::Pose> pose) {
@@ -2593,7 +2708,8 @@ bool beginDrag(POINT point) {
         atlasIndex = model.sprites[spriteIndex].atlas;
         set(NameField, wide(model.sprites[spriteIndex].name));
     }
-    scenePage=target->bone?2:1;relayout();
+    scenePage = target->bone ? 2 : 1;
+    relayout();
     refreshLists();
     refreshTimeline();
     SetCapture(mainWindow);
@@ -2685,8 +2801,14 @@ int dopeFrame(POINT p) {
         0, static_cast<int>(model.frames.size() - 1));
 }
 void beginDope(POINT p) {
-    if(p.y<dopeView.top+26){frameIndex=snapFrame(dopeFrame(p));showFrame();return;}
-    if(!dopeRows())return;
+    if (p.y < dopeView.top + 26) {
+        frameIndex = snapFrame(dopeFrame(p));
+        showFrame();
+        return;
+    }
+    if (!dopeRows()) {
+        return;
+    }
     int row = dopeRow(p), frame = dopeFrame(p);
     bool inside = dopeFirstRow >= 0 && row >= std::min(dopeFirstRow, dopeLastRow) &&
                   row <= std::max(dopeFirstRow, dopeLastRow) &&
@@ -2814,8 +2936,7 @@ void drawDope(Graphics& g) {
     g.FillRectangle(&bg, r);
     FontFamily ff(L"Segoe UI");
     Font font(&ff, 13, FontStyleRegular, UnitPixel);
-    g.DrawString(L"TRACKS", -1, &font,
-                 PointF(r.X + 6, r.Y + 5), &text);
+    g.DrawString(L"TRACKS", -1, &font, PointF(r.X + 6, r.Y + 5), &text);
     float left = r.X + 122, width = std::max(1.0f, r.Width - 132),
           denom = std::max(1.0f, float(visibleSpan() - 1));
     auto x = [&](int frame) { return left + (frame - dopeStart) / denom * width; };
@@ -2826,7 +2947,10 @@ void drawDope(Graphics& g) {
             std::to_wstring(dopeStart + 1 + static_cast<int>((visibleSpan() - 1) * i / 10));
         g.DrawString(number.c_str(), -1, &font, PointF(tick - 9, r.Y + 15), &text);
     }
-    if(!dopeRows())g.DrawString(L"Create a sprite or bone to begin animating.",-1,&font,PointF(left+12,r.Y+42),&text);
+    if (!dopeRows()) {
+        g.DrawString(L"Create a sprite or bone to begin animating.", -1, &font,
+                     PointF(left + 12, r.Y + 42), &text);
+    }
     for (int row = dopeScroll; row < dopeRows() && row < dopeScroll + dopeVisible(); ++row) {
         float y = r.Y + 26 + (row - dopeScroll) * 21;
         if (row % 2 == 0) {
@@ -2865,8 +2989,10 @@ void drawDope(Graphics& g) {
             }
         }
     }
-    g.DrawLine(&cursor, x(frameIndex), r.Y+16, x(frameIndex), r.GetBottom());
-    PointF head[]={{x(frameIndex)-5,r.Y+14},{x(frameIndex)+5,r.Y+14},{x(frameIndex),r.Y+22}};g.FillPolygon(&sprite,head,3);
+    g.DrawLine(&cursor, x(frameIndex), r.Y + 16, x(frameIndex), r.GetBottom());
+    PointF head[] = {
+        {x(frameIndex) - 5, r.Y + 14}, {x(frameIndex) + 5, r.Y + 14}, {x(frameIndex), r.Y + 22}};
+    g.FillPolygon(&sprite, head, 3);
     g.Restore(saved);
 }
 void drawGraph(Graphics& g) {
@@ -3168,12 +3294,14 @@ void draw(HDC dc) {
     Graphics g(dc);
     g.SetInterpolationMode(InterpolationModeNearestNeighbor);
     g.SetPixelOffsetMode(PixelOffsetModeHalf);
-    g.Clear(darkTheme?Color(255,29,32,39):Color(255,235,239,244));
-    SolidBrush dark(Color(255,20,23,29));
+    g.Clear(darkTheme ? Color(255, 29, 32, 39) : Color(255, 235, 239, 244));
+    SolidBrush dark(Color(255, 20, 23, 29));
     Pen border(Color(255, 83, 91, 106)), cyan(Color(255, 80, 216, 240), 2),
         yellow(Color(255, 248, 190, 80), 2);
     for (const auto& r : {atlasView, rigView}) {
-        if(r.bottom<=r.top||r.right<=r.left)continue;
+        if (r.bottom <= r.top || r.right <= r.left) {
+            continue;
+        }
         RectF box(float(r.left), float(r.top), float(r.right - r.left), float(r.bottom - r.top));
         g.FillRectangle(&dark, box);
         g.DrawRectangle(&border, box);
@@ -3211,16 +3339,25 @@ void draw(HDC dc) {
         }
         g.Restore(atlasState);
     }
-    auto emptyHint=[&](RECT area,const wchar_t* title,const wchar_t* sub) {
-        if(area.right<=area.left||area.bottom<=area.top)return;
-        FontFamily ff(L"Segoe UI");Font heading(&ff,16,FontStyleBold,UnitPixel),hintFont(&ff,12,FontStyleRegular,UnitPixel);
-        SolidBrush ink(Color(255,211,222,235)),muted(Color(255,146,159,177));
-        StringFormat format;format.SetAlignment(StringAlignmentCenter);format.SetLineAlignment(StringAlignmentCenter);
-        float x=float(area.left),y=float(area.top),w=float(area.right-area.left),h=float(area.bottom-area.top);
-        g.DrawString(title,-1,&heading,RectF(x+8,y+h/2-34,w-16,28),&format,&ink);
-        g.DrawString(sub,-1,&hintFont,RectF(x+12,y+h/2-4,w-24,48),&format,&muted);
+    auto emptyHint = [&](RECT area, const wchar_t* title, const wchar_t* sub) {
+        if (area.right <= area.left || area.bottom <= area.top) {
+            return;
+        }
+        FontFamily ff(L"Segoe UI");
+        Font heading(&ff, 16, FontStyleBold, UnitPixel),
+            hintFont(&ff, 12, FontStyleRegular, UnitPixel);
+        SolidBrush ink(Color(255, 211, 222, 235)), muted(Color(255, 146, 159, 177));
+        StringFormat format;
+        format.SetAlignment(StringAlignmentCenter);
+        format.SetLineAlignment(StringAlignmentCenter);
+        float x = float(area.left), y = float(area.top), w = float(area.right - area.left),
+              h = float(area.bottom - area.top);
+        g.DrawString(title, -1, &heading, RectF(x + 8, y + h / 2 - 34, w - 16, 28), &format, &ink);
+        g.DrawString(sub, -1, &hintFont, RectF(x + 12, y + h / 2 - 4, w - 24, 48), &format, &muted);
     };
-    if(showSheet&&!canCrop())emptyHint(atlasView,L"No sprite sheet",L"Import a PNG or drop one here");
+    if (showSheet && !canCrop()) {
+        emptyHint(atlasView, L"No sprite sheet", L"Import a PNG or drop one here");
+    }
     const auto r = rigRect();
     auto rigState = g.Save();
     g.SetClip(RectF(float(rigView.left), float(rigView.top), float(rigView.right - rigView.left),
@@ -3355,141 +3492,332 @@ void draw(HDC dc) {
     }
     g.Restore(state);
     g.Restore(rigState);
-    if(model.sprites.empty()&&model.bones.empty())emptyHint(rigView,L"Start your monster",L"Import a sheet, crop a sprite, then build a rig.");
-    Pen divider(Color(255,54,62,75));g.DrawLine(&divider,0.0f,78.0f,float(inspectorPane.right+10),78.0f);g.DrawLine(&divider,float(inspectorPane.left-4),84.0f,float(inspectorPane.left-4),float(inspectorPane.bottom));
-    if(inspectorPage==1&&graphView.bottom>graphView.top)drawGraph(g);
-    if(waveView.bottom>waveView.top)drawWave(g);
+    if (model.sprites.empty() && model.bones.empty()) {
+        emptyHint(rigView, L"Start your monster",
+                  L"Import a sheet, crop a sprite, then build a rig.");
+    }
+    Pen divider(Color(255, 54, 62, 75));
+    g.DrawLine(&divider, 0.0f, 78.0f, float(inspectorPane.right + 10), 78.0f);
+    g.DrawLine(&divider, float(inspectorPane.left - 4), 84.0f, float(inspectorPane.left - 4),
+               float(inspectorPane.bottom));
+    if (inspectorPage == 1 && graphView.bottom > graphView.top) {
+        drawGraph(g);
+    }
+    if (waveView.bottom > waveView.top) {
+        drawWave(g);
+    }
     SolidBrush bar(Color(255, 83, 96, 112));
-    g.FillRectangle(&bar, RectF(float(splitter.left),float(splitter.top),float(splitter.right-splitter.left),float(splitter.bottom-splitter.top)));
-    g.FillRectangle(&bar,RectF(float(timelineDivider.left),float(timelineDivider.top),float(timelineDivider.right-timelineDivider.left),float(timelineDivider.bottom-timelineDivider.top)));
+    g.FillRectangle(&bar, RectF(float(splitter.left), float(splitter.top),
+                                float(splitter.right - splitter.left),
+                                float(splitter.bottom - splitter.top)));
+    g.FillRectangle(&bar, RectF(float(timelineDivider.left), float(timelineDivider.top),
+                                float(timelineDivider.right - timelineDivider.left),
+                                float(timelineDivider.bottom - timelineDivider.top)));
 }
-void layout(int w,int h) {
-    if(w<700||h<440||!GetDlgItem(mainWindow,PanelPose))return;
-    if(layoutBusy)return;layoutBusy=true;
-    struct Guard{~Guard(){layoutBusy=false;}} guard;
-    bool visible[InspectorScroll-NewFile+1]{};
-    bool inspectorContent=false;int contentTop=0,contentBottom=h-36;
-    auto p=[&](int id,int x,int y,int width,int height=27) {
-        auto child=GetDlgItem(mainWindow,id);if(!child)return;
-        if(inspectorContent&&(y<contentTop||y+(height>100?28:height)>contentBottom))return;
-        if(id>=NewFile&&id<=InspectorScroll)visible[id-NewFile]=true;
-        SetWindowPos(child,nullptr,x,y,std::max(1,width),std::max(1,height),SWP_NOZORDER|SWP_NOACTIVATE|SWP_SHOWWINDOW);
+void layout(int w, int h) {
+    if (w < 700 || h < 440 || !GetDlgItem(mainWindow, PanelPose)) {
+        return;
+    }
+    if (layoutBusy) {
+        return;
+    }
+    layoutBusy = true;
+    struct Guard {
+        ~Guard() {
+            layoutBusy = false;
+        }
+    } guard;
+    bool visible[InspectorScroll - NewFile + 1]{};
+    bool inspectorContent = false;
+    int contentTop = 0, contentBottom = h - 36;
+    auto p = [&](int id, int x, int y, int width, int height = 27) {
+        auto child = GetDlgItem(mainWindow, id);
+        if (!child) {
+            return;
+        }
+        if (inspectorContent &&
+            (y < contentTop || y + (height > 100 ? 28 : height) > contentBottom)) {
+            return;
+        }
+        if (id >= NewFile && id <= InspectorScroll) {
+            visible[id - NewFile] = true;
+        }
+        SetWindowPos(child, nullptr, x, y, std::max(1, width), std::max(1, height),
+                     SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
     };
-    constexpr int margin=10,top=84;int side=std::clamp(w/5,282,338),right=w-side-8;
-    int timeline=std::clamp(timelineHeight,145,std::max(145,h-top-265));
-    if(!dopeMode)timeline=wave.peaks.empty()?105:139;
-    int bottom=h-timeline-32;
-    int workspace=right-margin-8;
-    int browser=std::clamp(int(workspace*splitRatio),205,std::max(205,workspace-330));
-    int bx=dockMode==1?right-browser-8:margin;
-    int rx=dockMode==1?margin:bx+browser+8;
-    int rw=workspace-browser-8;
-    if(dockMode==2){browser=205;bx=margin;rx=bx+browser+8;rw=workspace-browser-8;}
-    int sheetHeight=showSheet?std::clamp((bottom-top)*52/100,85,std::max(85,bottom-top-103)):0;
-    scenePane={bx,top-4,bx+browser,bottom};
-    inspectorPane={right,top-4,w-margin,h-32};timelinePane={margin,bottom+7,right-8,h-32};
-    atlasView=showSheet?RECT{bx,top+24,bx+browser,top+24+sheetHeight}:RECT{};
-    rigView={rx,top+24,rx+rw,bottom};
-    splitter=dockMode==1?RECT{bx-6,top,bx-2,bottom}:RECT{bx+browser+2,top,bx+browser+6,bottom};
-    timelineDivider={margin,bottom+1,right-8,bottom+5};
+    constexpr int margin = 10, top = 84;
+    int side = std::clamp(w / 5, 282, 338), right = w - side - 8;
+    int timeline = std::clamp(timelineHeight, 145, std::max(145, h - top - 265));
+    if (!dopeMode) {
+        timeline = wave.peaks.empty() ? 105 : 139;
+    }
+    int bottom = h - timeline - 32;
+    int workspace = right - margin - 8;
+    int browser = std::clamp(int(workspace * splitRatio), 205, std::max(205, workspace - 330));
+    int bx = dockMode == 1 ? right - browser - 8 : margin;
+    int rx = dockMode == 1 ? margin : bx + browser + 8;
+    int rw = workspace - browser - 8;
+    if (dockMode == 2) {
+        browser = 205;
+        bx = margin;
+        rx = bx + browser + 8;
+        rw = workspace - browser - 8;
+    }
+    int sheetHeight =
+        showSheet ? std::clamp((bottom - top) * 52 / 100, 85, std::max(85, bottom - top - 103)) : 0;
+    scenePane = {bx, top - 4, bx + browser, bottom};
+    inspectorPane = {right, top - 4, w - margin, h - 32};
+    timelinePane = {margin, bottom + 7, right - 8, h - 32};
+    atlasView = showSheet ? RECT{bx, top + 24, bx + browser, top + 24 + sheetHeight} : RECT{};
+    rigView = {rx, top + 24, rx + rw, bottom};
+    splitter = dockMode == 1 ? RECT{bx - 6, top, bx - 2, bottom}
+                             : RECT{bx + browser + 2, top, bx + browser + 6, bottom};
+    timelineDivider = {margin, bottom + 1, right - 8, bottom + 5};
     // Single primary toolbar, with a compact clip/view strip below.
-    int x=margin;
-    auto tool=[&](int id,int width){p(id,x,8,width,30);x+=width+5;};
-    tool(NewFile,58);tool(ImportBin,78);tool(ExportBin,82);x+=6;
-    tool(ImportSheet,88);tool(CropTool,74);tool(BoneTool,76);tool(PlaceTool,76);tool(IKTool,68);x+=6;
-    tool(Undo,56);tool(Redo,56);tool(ResetZoom,72);tool(ShowSheet,82);
-    p(ToolLabel,margin,46,40,24);p(ClipSelect,54,44,172,240);
-    p(GizmoMode,240,44,102,130);p(SelectionFilter,350,44,115,130);
-    p(PreviewMode,473,44,132,130);p(SpeedSelect,613,44,77,150);
-    p(ClipLabel,700,46,std::max(50,right-710),24);
-    p(RigTitle,rx,top-1,rw,24);
-    p(AtlasTitle,bx,top-1,browser,24);
-    set(AtlasTitle,showSheet?L"SPRITE SHEET":L"SCENE");
-    set(RigTitle,L"CANVAS   /   Wheel: zoom    Middle drag: pan");
-    set(ShowSheet,showSheet?L"Hide sheet":L"Show sheet");
-    int sy=top+26+sheetHeight+(showSheet?8:0),bw=(browser-8)/3;
-    p(SceneTextures,bx,sy,bw,26);p(SceneSprites,bx+bw+4,sy,bw,26);p(SceneBones,bx+2*bw+8,sy,browser-2*bw-8,26);
-    int ly=sy+32,foot=scenePage==0?32:0;
-    int lh=std::max(24,bottom-ly-foot);
-    p(scenePage==0?AtlasList:scenePage==1?SpriteList:BoneList,bx,ly,browser,lh);
-    if(scenePage==0){p(RelinkAtlas,bx,bottom-27,(browser-4)/2,27);p(RefreshAssets,bx+(browser-4)/2+4,bottom-27,browser-(browser-4)/2-4,27);}
-    // Inspector pages. The scene lists remain available on the other side.
-    int ix=right+8,iw=side-34,half=(iw-6)/2,third=(iw-8)/3;
-    p(PanelTitle,ix,top-2,iw,24);
-    const int tabs[]={PanelPose,PanelCurve,PanelRig,PanelMesh,PanelClip,PanelSetup};
-    for(int i=0;i<6;++i)p(tabs[i],ix+(i%3)*(third+4),top+25+(i/3)*29,i%3==2?iw-2*(third+4):third,25);
-    contentTop=top+91;int y=contentTop-inspectorOffset;inspectorContent=true;
-    auto lab=[&](int id,int height=20){p(id,ix,y,iw,height);y+=height+4;};
-    auto one=[&](int id,int height=28){p(id,ix,y,iw,height);y+=height+7;};
-    auto pair=[&](int a,int b,int height=28){p(a,ix,y,half,height);p(b,ix+half+6,y,iw-half-6,height);y+=height+7;};
-    auto combo=[&](int id){p(id,ix,y,iw,180);y+=34;};
-    auto twoFields=[&](int a,int b,int la,int lb){
-        p(la,ix,y,half,19);p(lb,ix+half+6,y,iw-half-6,19);y+=20;pair(a,b);
+    int x = margin;
+    auto tool = [&](int id, int width) {
+        p(id, x, 8, width, 30);
+        x += width + 5;
     };
-    graphView={};
-    switch(inspectorPage){
+    tool(NewFile, 58);
+    tool(ImportBin, 78);
+    tool(ExportBin, 82);
+    x += 6;
+    tool(ImportSheet, 88);
+    tool(CropTool, 74);
+    tool(BoneTool, 76);
+    tool(PlaceTool, 76);
+    tool(IKTool, 68);
+    x += 6;
+    tool(Undo, 56);
+    tool(Redo, 56);
+    tool(ResetZoom, 72);
+    tool(ShowSheet, 82);
+    p(ToolLabel, margin, 46, 40, 24);
+    p(ClipSelect, 54, 44, 172, 240);
+    p(GizmoMode, 240, 44, 102, 130);
+    p(SelectionFilter, 350, 44, 115, 130);
+    p(PreviewMode, 473, 44, 132, 130);
+    p(SpeedSelect, 613, 44, 77, 150);
+    p(ClipLabel, 700, 46, std::max(50, right - 710), 24);
+    p(RigTitle, rx, top - 1, rw, 24);
+    p(AtlasTitle, bx, top - 1, browser, 24);
+    set(AtlasTitle, showSheet ? L"SPRITE SHEET" : L"SCENE");
+    set(RigTitle, L"CANVAS   /   Wheel: zoom    Middle drag: pan");
+    set(ShowSheet, showSheet ? L"Hide sheet" : L"Show sheet");
+    int sy = top + 26 + sheetHeight + (showSheet ? 8 : 0), bw = (browser - 8) / 3;
+    p(SceneTextures, bx, sy, bw, 26);
+    p(SceneSprites, bx + bw + 4, sy, bw, 26);
+    p(SceneBones, bx + 2 * bw + 8, sy, browser - 2 * bw - 8, 26);
+    int ly = sy + 32, foot = scenePage == 0 ? 32 : 0;
+    int lh = std::max(24, bottom - ly - foot);
+    p(scenePage == 0 ? AtlasList : scenePage == 1 ? SpriteList : BoneList, bx, ly, browser, lh);
+    if (scenePage == 0) {
+        p(RelinkAtlas, bx, bottom - 27, (browser - 4) / 2, 27);
+        p(RefreshAssets, bx + (browser - 4) / 2 + 4, bottom - 27, browser - (browser - 4) / 2 - 4,
+          27);
+    }
+    // Inspector pages. The scene lists remain available on the other side.
+    int ix = right + 8, iw = side - 34, half = (iw - 6) / 2, third = (iw - 8) / 3;
+    p(PanelTitle, ix, top - 2, iw, 24);
+    const int tabs[] = {PanelPose, PanelCurve, PanelRig, PanelMesh, PanelClip, PanelSetup};
+    for (int i = 0; i < 6; ++i) {
+        p(tabs[i], ix + (i % 3) * (third + 4), top + 25 + (i / 3) * 29,
+          i % 3 == 2 ? iw - 2 * (third + 4) : third, 25);
+    }
+    contentTop = top + 91;
+    int y = contentTop - inspectorOffset;
+    inspectorContent = true;
+    auto lab = [&](int id, int height = 20) {
+        p(id, ix, y, iw, height);
+        y += height + 4;
+    };
+    auto one = [&](int id, int height = 28) {
+        p(id, ix, y, iw, height);
+        y += height + 7;
+    };
+    auto pair = [&](int a, int b, int height = 28) {
+        p(a, ix, y, half, height);
+        p(b, ix + half + 6, y, iw - half - 6, height);
+        y += height + 7;
+    };
+    auto combo = [&](int id) {
+        p(id, ix, y, iw, 180);
+        y += 34;
+    };
+    auto twoFields = [&](int a, int b, int la, int lb) {
+        p(la, ix, y, half, 19);
+        p(lb, ix + half + 6, y, iw - half - 6, 19);
+        y += 20;
+        pair(a, b);
+    };
+    graphView = {};
+    switch (inspectorPage) {
     case 0: // Pose
-        lab(InspectorLabel,30);p(NameField,ix,y,iw-78,27);p(Rename,ix+iw-72,y,72,27);y+=34;
-        twoFields(PosX,PosY,PosXLabel,PosYLabel);
-        twoFields(Angle,Opacity,AngleLabel,OpacityLabel);
-        twoFields(ScaleX,ScaleY,ScaleXLabel,ScaleYLabel);
-        pair(SetKey,DeleteKey);pair(HideKey,DuplicateSprite);pair(LayerBack,LayerForward);
-        lab(PivotLabel);pair(PivotX,PivotY);one(ApplyPivot);pair(Recrop,TrimExisting);
+        lab(InspectorLabel, 30);
+        p(NameField, ix, y, iw - 78, 27);
+        p(Rename, ix + iw - 72, y, 72, 27);
+        y += 34;
+        twoFields(PosX, PosY, PosXLabel, PosYLabel);
+        twoFields(Angle, Opacity, AngleLabel, OpacityLabel);
+        twoFields(ScaleX, ScaleY, ScaleXLabel, ScaleYLabel);
+        pair(SetKey, DeleteKey);
+        pair(HideKey, DuplicateSprite);
+        pair(LayerBack, LayerForward);
+        lab(PivotLabel);
+        pair(PivotX, PivotY);
+        one(ApplyPivot);
+        pair(Recrop, TrimExisting);
         one(DeleteObjectTool);
         break;
     case 1: // Easing
-        lab(CurveLabel);combo(CurveType);lab(DirectionLabel);combo(CurveDir);
-        lab(BezierLabel);{int f=(iw-9)/4;int ids[]={BezierX1,BezierY1,BezierX2,BezierY2};
-            for(int i=0;i<4;++i)p(ids[i],ix+i*(f+3),y,f,27);y+=34;}
-        one(ApplyCurve);if(y>=contentTop&&y+170<=contentBottom)graphView={ix,y,ix+iw,y+170};
-        y+=179;lab(RangeLabel);pair(RangeFirst,RangeLast);pair(CopyRange,SwapSprite);
+        lab(CurveLabel);
+        combo(CurveType);
+        lab(DirectionLabel);
+        combo(CurveDir);
+        lab(BezierLabel);
+        {
+            int f = (iw - 9) / 4;
+            int ids[] = {BezierX1, BezierY1, BezierX2, BezierY2};
+            for (int i = 0; i < 4; ++i) {
+                p(ids[i], ix + i * (f + 3), y, f, 27);
+            }
+            y += 34;
+        }
+        one(ApplyCurve);
+        if (y >= contentTop && y + 170 <= contentBottom) {
+            graphView = {ix, y, ix + iw, y + 170};
+        }
+        y += 179;
+        lab(RangeLabel);
+        pair(RangeFirst, RangeLast);
+        pair(CopyRange, SwapSprite);
         break;
     case 2: // Rig
-        lab(BindingLabel,42);one(Attach);lab(ParentLabel);pair(ParentField,ReparentTool);
-        pair(LinkRig,SyncRig);pair(IKFlip,IKRelease);lab(LimitLabel);pair(RotationMin,RotationMax);one(LimitApply);
-        lab(ExpressionSection);combo(GroupSelect);one(GroupApply);
+        lab(BindingLabel, 42);
+        one(Attach);
+        lab(ParentLabel);
+        pair(ParentField, ReparentTool);
+        pair(LinkRig, SyncRig);
+        pair(IKFlip, IKRelease);
+        lab(LimitLabel);
+        pair(RotationMin, RotationMax);
+        one(LimitApply);
+        lab(ExpressionSection);
+        combo(GroupSelect);
+        one(GroupApply);
         one(DeleteObjectTool);
         break;
     case 3: // Mesh
-        lab(MeshBonesLabel);pair(MeshFirst,MeshSecond);combo(MeshAxis);pair(MeshBind,MeshClear);
-        combo(MeshEdit);lab(MeshWeightLabel);one(MeshWeight);one(MeshReset);
+        lab(MeshBonesLabel);
+        pair(MeshFirst, MeshSecond);
+        combo(MeshAxis);
+        pair(MeshBind, MeshClear);
+        combo(MeshEdit);
+        lab(MeshWeightLabel);
+        one(MeshWeight);
+        one(MeshReset);
         break;
     case 4: // Clip
-        lab(ClipSettingsTitle);one(ClipName);pair(RenameClip,NewClip);pair(DuplicateClip,RemoveClip);
-        one(ImportClips);pair(MirrorClip,Retarget);twoFields(FrameCount,FPS,FramesLabel,FPSLabel);
-        lab(CanvasLabel);pair(CanvasW,CanvasH);pair(Loop,Apply);
-        pair(ExportPNG,ExportGIF);
+        lab(ClipSettingsTitle);
+        one(ClipName);
+        pair(RenameClip, NewClip);
+        pair(DuplicateClip, RemoveClip);
+        one(ImportClips);
+        pair(MirrorClip, Retarget);
+        twoFields(FrameCount, FPS, FramesLabel, FPSLabel);
+        lab(CanvasLabel);
+        pair(CanvasW, CanvasH);
+        pair(Loop, Apply);
+        pair(ExportPNG, ExportGIF);
         break;
     case 5: // Setup
-        lab(AssetSection);one(RootPath);one(BrowseRoot);combo(RecentSelect);one(OpenRecent);
-        lab(AudioSection);pair(AudioImport,AudioClear);lab(AudioLabel);p(TempoLabel,ix,y,36,27);p(Tempo,ix+39,y,70,27);p(ApplyTempo,ix+115,y,iw-115,27);y+=34;
-        one(BeatSnap);lab(ViewSection);combo(DockSelect);pair(DarkTheme,ShortcutSettings);one(Recover);
+        lab(AssetSection);
+        one(RootPath);
+        one(BrowseRoot);
+        combo(RecentSelect);
+        one(OpenRecent);
+        lab(AudioSection);
+        pair(AudioImport, AudioClear);
+        lab(AudioLabel);
+        p(TempoLabel, ix, y, 36, 27);
+        p(Tempo, ix + 39, y, 70, 27);
+        p(ApplyTempo, ix + 115, y, iw - 115, 27);
+        y += 34;
+        one(BeatSnap);
+        lab(ViewSection);
+        combo(DockSelect);
+        pair(DarkTheme, ShortcutSettings);
+        one(Recover);
         break;
     }
-    inspectorContent=false;
-    inspectorMax=std::max(0,y+inspectorOffset-contentBottom);
-    if(inspectorOffset>inspectorMax){inspectorOffset=inspectorMax;layoutBusy=false;layout(w,h);return;}
-    if(inspectorMax>0){p(InspectorScroll,w-23,contentTop,13,contentBottom-contentTop);SCROLLINFO info{sizeof(info),SIF_RANGE|SIF_PAGE|SIF_POS};info.nMin=0;info.nMax=inspectorMax+contentBottom-contentTop-1;info.nPage=contentBottom-contentTop;info.nPos=inspectorOffset;SetScrollInfo(GetDlgItem(mainWindow,InspectorScroll),SB_CTL,&info,TRUE);}
-    // Playback / timeline: dope sheet is always at the bottom, independently of sheet docking.
-    int tx=margin,ty=bottom+9;
-    auto t=[&](int id,int width){p(id,tx,ty,width,28);tx+=width+4;};
-    t(Play,72);t(Stop,51);t(PrevKey,66);t(NextKey,66);t(DopeToggle,82);t(TimelineFit,65);
-    if(right>1000){t(DopeCopy,90);t(DopePaste,90);}
-
-    p(FrameLabel,right-148,ty+2,138,24);
-    int line=ty+34;
-    p(CopyKey,margin,line,72,24);p(CopyTrack,margin+76,line,80,24);p(PasteKeys,margin+160,line,62,24);
-    p(OnionPrev,margin+230,line,88,24);p(OnionNext,margin+322,line,88,24);p(OnionLabel,margin+414,line+2,32,20);p(OnionStep,margin+448,line,45,24);
-    int content=line+29;int tail=h-36;
-    waveView={};if(!wave.peaks.empty()){waveView={margin,tail-29,right-8,tail};tail-=33;}
-    dopeView={};if(dopeMode)dopeView={margin,content,right-8,std::max(content+26,tail)};
-    else p(Timeline,margin,content,right-margin-8,28);
-    set(DopeToggle,dopeMode?L"Hide tracks":L"Show tracks");
-    p(Status,margin,h-27,w-20,24);
-    for(int id=NewFile;id<=InspectorScroll;++id)if(!visible[id-NewFile]) {
-        auto child=GetDlgItem(mainWindow,id);if(child&&(GetWindowLongPtrW(child,GWL_STYLE)&WS_VISIBLE))ShowWindow(child,SW_HIDE);
+    inspectorContent = false;
+    inspectorMax = std::max(0, y + inspectorOffset - contentBottom);
+    if (inspectorOffset > inspectorMax) {
+        inspectorOffset = inspectorMax;
+        layoutBusy = false;
+        layout(w, h);
+        return;
     }
-    InvalidateRect(mainWindow,nullptr,TRUE);
+    if (inspectorMax > 0) {
+        p(InspectorScroll, w - 23, contentTop, 13, contentBottom - contentTop);
+        SCROLLINFO info{sizeof(info), SIF_RANGE | SIF_PAGE | SIF_POS};
+        info.nMin = 0;
+        info.nMax = inspectorMax + contentBottom - contentTop - 1;
+        info.nPage = contentBottom - contentTop;
+        info.nPos = inspectorOffset;
+        SetScrollInfo(GetDlgItem(mainWindow, InspectorScroll), SB_CTL, &info, TRUE);
+    }
+    // Playback / timeline: dope sheet is always at the bottom, independently of sheet docking.
+    int tx = margin, ty = bottom + 9;
+    auto t = [&](int id, int width) {
+        p(id, tx, ty, width, 28);
+        tx += width + 4;
+    };
+    t(Play, 72);
+    t(Stop, 51);
+    t(PrevKey, 66);
+    t(NextKey, 66);
+    t(DopeToggle, 82);
+    t(TimelineFit, 65);
+    if (right > 1000) {
+        t(DopeCopy, 90);
+        t(DopePaste, 90);
+    }
+
+    p(FrameLabel, right - 148, ty + 2, 138, 24);
+    int line = ty + 34;
+    p(CopyKey, margin, line, 72, 24);
+    p(CopyTrack, margin + 76, line, 80, 24);
+    p(PasteKeys, margin + 160, line, 62, 24);
+    p(OnionPrev, margin + 230, line, 88, 24);
+    p(OnionNext, margin + 322, line, 88, 24);
+    p(OnionLabel, margin + 414, line + 2, 32, 20);
+    p(OnionStep, margin + 448, line, 45, 24);
+    int content = line + 29;
+    int tail = h - 36;
+    waveView = {};
+    if (!wave.peaks.empty()) {
+        waveView = {margin, tail - 29, right - 8, tail};
+        tail -= 33;
+    }
+    dopeView = {};
+    if (dopeMode) {
+        dopeView = {margin, content, right - 8, std::max(content + 26, tail)};
+    } else {
+        p(Timeline, margin, content, right - margin - 8, 28);
+    }
+    set(DopeToggle, dopeMode ? L"Hide tracks" : L"Show tracks");
+    p(Status, margin, h - 27, w - 20, 24);
+    for (int id = NewFile; id <= InspectorScroll; ++id) {
+        if (!visible[id - NewFile]) {
+            auto child = GetDlgItem(mainWindow, id);
+            if (child && (GetWindowLongPtrW(child, GWL_STYLE) & WS_VISIBLE)) {
+                ShowWindow(child, SW_HIDE);
+            }
+        }
+    }
+    InvalidateRect(mainWindow, nullptr, TRUE);
 }
 void autoSave() {
     if (!dirty || playing || dragTarget || dragging || dopeDrag || graphHandle || meshDrag >= 0 ||
@@ -3568,7 +3896,9 @@ void setupMenus() {
                        {DuplicateSprite, L"Duplicate sprite"},
                        {DeleteObjectTool, L"Delete object..."},
                        {0, L""},
-                       {DopeCopy,L"Copy timeline selection"},{DopePaste,L"Paste timeline selection"},{ShortcutSettings, L"Keyboard shortcuts..."}});
+                       {DopeCopy, L"Copy timeline selection"},
+                       {DopePaste, L"Paste timeline selection"},
+                       {ShortcutSettings, L"Keyboard shortcuts..."}});
     section(L"&Animation", {{Play, L"Play / pause"},
                             {Stop, L"Stop"},
                             {PrevFrame, L"Previous frame"},
@@ -3585,7 +3915,14 @@ void setupMenus() {
                          {RefreshAssets, L"Reload textures"}});
     section(L"&View", {{ResetZoom, L"Fit views"},
                        {TimelineFit, L"Fit time"},
-                       {DopeToggle,L"Toggle dope sheet"},{ShowSheet,L"Toggle sprite sheet"},{PanelPose,L"Pose inspector"},{PanelCurve,L"Easing inspector"},{PanelRig,L"Rig inspector"},{PanelMesh,L"Mesh inspector"},{PanelClip,L"Clip settings"},{PanelSetup,L"Setup & audio"},
+                       {DopeToggle, L"Toggle dope sheet"},
+                       {ShowSheet, L"Toggle sprite sheet"},
+                       {PanelPose, L"Pose inspector"},
+                       {PanelCurve, L"Easing inspector"},
+                       {PanelRig, L"Rig inspector"},
+                       {PanelMesh, L"Mesh inspector"},
+                       {PanelClip, L"Clip settings"},
+                       {PanelSetup, L"Setup & audio"},
                        {DarkTheme, L"Toggle dark theme"}});
     section(L"&Help", {{HelpUsage, L"Quick guide"}, {AboutApp, L"About MonsterAnimatorG"}});
     SetMenu(mainWindow, menu);
@@ -3740,13 +4077,32 @@ void configureShortcuts() {
     DialogBoxIndirectParamW(GetModuleHandleW(nullptr), &t.dialog, mainWindow, shortcutDialog, 0);
 }
 void createUI() {
-    button(NewFile,L"New");
-    for(auto [id,title]:{std::pair{SceneTextures,L"Textures"},std::pair{SceneSprites,L"Sprites"},std::pair{SceneBones,L"Bones"},std::pair{PanelPose,L"Pose"},std::pair{PanelCurve,L"Easing"},std::pair{PanelRig,L"Rig"},std::pair{PanelMesh,L"Mesh"},std::pair{PanelClip,L"Clip"},std::pair{PanelSetup,L"Setup"}})button(id,title);
-    add(InspectorScroll,L"SCROLLBAR",L"",SBS_VERT);
-    label(PanelTitle,L"INSPECTOR");label(ToolLabel,L"Clip");label(SceneTitle,L"SCENE");button(ShowSheet,L"Hide sheet");
-    label(MeshBonesLabel,L"Influencing bones (1-based)");label(RangeLabel,L"Key range / swap sprite index");label(ParentLabel,L"Parent bone (0 = root)");
-    label(ClipSettingsTitle,L"CLIP & CANVAS");label(AudioSection,L"REFERENCE AUDIO");label(AssetSection,L"ASSET ROOT & PROJECTS");label(ViewSection,L"WORKSPACE");label(ExpressionSection,L"EXPRESSION GROUP");
-    for(int id:{PanelTitle,SceneTitle,ClipSettingsTitle,AudioSection,AssetSection,ViewSection,ExpressionSection})SendDlgItemMessageW(mainWindow,id,WM_SETFONT,reinterpret_cast<WPARAM>(headingFont),TRUE);
+    button(NewFile, L"New");
+    for (auto [id, title] : {std::pair{SceneTextures, L"Textures"},
+                             std::pair{SceneSprites, L"Sprites"}, std::pair{SceneBones, L"Bones"},
+                             std::pair{PanelPose, L"Pose"}, std::pair{PanelCurve, L"Easing"},
+                             std::pair{PanelRig, L"Rig"}, std::pair{PanelMesh, L"Mesh"},
+                             std::pair{PanelClip, L"Clip"}, std::pair{PanelSetup, L"Setup"}}) {
+        button(id, title);
+    }
+    add(InspectorScroll, L"SCROLLBAR", L"", SBS_VERT);
+    label(PanelTitle, L"INSPECTOR");
+    label(ToolLabel, L"Clip");
+    label(SceneTitle, L"SCENE");
+    button(ShowSheet, L"Hide sheet");
+    label(MeshBonesLabel, L"Influencing bones (1-based)");
+    label(RangeLabel, L"Key range / swap sprite index");
+    label(ParentLabel, L"Parent bone (0 = root)");
+    label(ClipSettingsTitle, L"CLIP & CANVAS");
+    label(AudioSection, L"REFERENCE AUDIO");
+    label(AssetSection, L"ASSET ROOT & PROJECTS");
+    label(ViewSection, L"WORKSPACE");
+    label(ExpressionSection, L"EXPRESSION GROUP");
+    for (int id : {PanelTitle, SceneTitle, ClipSettingsTitle, AudioSection, AssetSection,
+                   ViewSection, ExpressionSection}) {
+        SendDlgItemMessageW(mainWindow, id, WM_SETFONT, reinterpret_cast<WPARAM>(headingFont),
+                            TRUE);
+    }
     button(ImportBin, L"Open BIN");
     button(ExportBin, L"Save BIN");
     button(ImportSheet, L"Import PNG");
@@ -3932,7 +4288,7 @@ void createUI() {
     edit(PivotX, L"0");
     edit(PivotY, L"0");
     button(ApplyPivot, L"Apply pivot");
-    label(Status,L"");
+    label(Status, L"");
     reset();
     setupMenus();
     setupTooltips();
@@ -3971,13 +4327,15 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             auto dc = reinterpret_cast<HDC>(wp);
             auto input = msg == WM_CTLCOLOREDIT || msg == WM_CTLCOLORLISTBOX;
             SetTextColor(dc, uiText(IsWindowEnabled(reinterpret_cast<HWND>(lp)) != FALSE));
-            SetBkColor(dc,input?RGB(37,42,51):uiBackground());
-            if(!input)SetBkMode(dc,TRANSPARENT);
+            SetBkColor(dc, input ? RGB(37, 42, 51) : uiBackground());
+            if (!input) {
+                SetBkMode(dc, TRANSPARENT);
+            }
             return reinterpret_cast<LRESULT>(input ? darkInput : darkBackground);
         }
         case WM_MEASUREITEM: {
             auto item = reinterpret_cast<MEASUREITEMSTRUCT*>(lp);
-            if (item->CtlType == ODT_COMBOBOX||item->CtlType==ODT_LISTBOX) {
+            if (item->CtlType == ODT_COMBOBOX || item->CtlType == ODT_LISTBOX) {
                 item->itemHeight = 25;
                 return TRUE;
             }
@@ -3988,19 +4346,57 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             if (item->CtlType == ODT_BUTTON) {
                 wchar_t title[256]{};
                 GetWindowTextW(item->hwndItem, title, 256);
-                UINT state=item->itemState;int id=GetDlgCtrlID(item->hwndItem);
-                if(id>=SceneTextures&&id<=PanelSetup){state|=controlTab;if((id<=SceneBones&&id-SceneTextures==scenePage)||(id>=PanelPose&&id-PanelPose==inspectorPage))state|=controlActive;}
-                if(id==ExportBin||id==SetKey||id==Play)state|=controlPrimary;
-                if((id==BoneTool&&boneMode)||(id==IKTool&&ikMode)||(id==PlaceTool&&placeMode))state|=controlActive;
-                POINT mouse{};GetCursorPos(&mouse);if(WindowFromPoint(mouse)==item->hwndItem)state|=ODS_HOTLIGHT;
-                SelectObject(item->hDC,uiFont);paintControl(item->hDC,item->rcItem,title,state);
+                UINT state = item->itemState;
+                int id = GetDlgCtrlID(item->hwndItem);
+                if (id >= SceneTextures && id <= PanelSetup) {
+                    state |= controlTab;
+                    if ((id <= SceneBones && id - SceneTextures == scenePage) ||
+                        (id >= PanelPose && id - PanelPose == inspectorPage)) {
+                        state |= controlActive;
+                    }
+                }
+                if (id == ExportBin || id == SetKey || id == Play) {
+                    state |= controlPrimary;
+                }
+                if ((id == BoneTool && boneMode) || (id == IKTool && ikMode) ||
+                    (id == PlaceTool && placeMode)) {
+                    state |= controlActive;
+                }
+                POINT mouse{};
+                GetCursorPos(&mouse);
+                if (WindowFromPoint(mouse) == item->hwndItem) {
+                    state |= ODS_HOTLIGHT;
+                }
+                SelectObject(item->hDC, uiFont);
+                paintControl(item->hDC, item->rcItem, title, state);
                 return TRUE;
             }
-            if(item->CtlType==ODT_LISTBOX){
-                RECT r=item->rcItem;bool selected=(item->itemState&ODS_SELECTED)!=0;
-                HBRUSH bg=CreateSolidBrush(darkTheme?(selected?RGB(35,93,104):RGB(37,42,51)):(selected?RGB(199,231,237):RGB(245,247,250)));FillRect(item->hDC,&r,bg);DeleteObject(bg);
-                std::wstring title;if(item->itemID!=static_cast<UINT>(-1)){auto n=SendMessageW(item->hwndItem,LB_GETTEXTLEN,item->itemID,0);if(n>=0){title.resize(n+1);SendMessageW(item->hwndItem,LB_GETTEXT,item->itemID,reinterpret_cast<LPARAM>(title.data()));title.resize(n);}}
-                SetBkMode(item->hDC,TRANSPARENT);SetTextColor(item->hDC,uiText());SelectObject(item->hDC,uiFont);r.left+=8;r.right-=5;DrawTextW(item->hDC,title.c_str(),-1,&r,DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX);return TRUE;
+            if (item->CtlType == ODT_LISTBOX) {
+                RECT r = item->rcItem;
+                bool selected = (item->itemState & ODS_SELECTED) != 0;
+                HBRUSH bg = CreateSolidBrush(
+                    darkTheme ? (selected ? RGB(35, 93, 104) : RGB(37, 42, 51))
+                              : (selected ? RGB(199, 231, 237) : RGB(245, 247, 250)));
+                FillRect(item->hDC, &r, bg);
+                DeleteObject(bg);
+                std::wstring title;
+                if (item->itemID != static_cast<UINT>(-1)) {
+                    auto n = SendMessageW(item->hwndItem, LB_GETTEXTLEN, item->itemID, 0);
+                    if (n >= 0) {
+                        title.resize(n + 1);
+                        SendMessageW(item->hwndItem, LB_GETTEXT, item->itemID,
+                                     reinterpret_cast<LPARAM>(title.data()));
+                        title.resize(n);
+                    }
+                }
+                SetBkMode(item->hDC, TRANSPARENT);
+                SetTextColor(item->hDC, uiText());
+                SelectObject(item->hDC, uiFont);
+                r.left += 8;
+                r.right -= 5;
+                DrawTextW(item->hDC, title.c_str(), -1, &r,
+                          DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
+                return TRUE;
             }
             if (item->CtlType == ODT_COMBOBOX) {
                 std::wstring title;
@@ -4013,7 +4409,8 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                         title.resize(len);
                     }
                 }
-                SelectObject(item->hDC,uiFont);paintControl(item->hDC,item->rcItem,title,item->itemState);
+                SelectObject(item->hDC, uiFont);
+                paintControl(item->hDC, item->rcItem, title, item->itemState);
                 return TRUE;
             }
             break;
@@ -4038,15 +4435,25 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         }
         case WM_COMMAND: {
             const auto id = LOWORD(wp), code = HIWORD(wp);
-            if(code==BN_CLICKED&&id>=SceneTextures&&id<=PanelSetup){
-                if(id<=SceneBones)scenePage=id-SceneTextures;else {inspectorPage=id-PanelPose;inspectorOffset=0;}
-                relayout();return 0;
+            if (code == BN_CLICKED && id >= SceneTextures && id <= PanelSetup) {
+                if (id <= SceneBones) {
+                    scenePage = id - SceneTextures;
+                } else {
+                    inspectorPage = id - PanelPose;
+                    inspectorOffset = 0;
+                }
+                relayout();
+                return 0;
             }
-            if(id==ShowSheet&&code==BN_CLICKED){showSheet=!showSheet;relayout();return 0;}
+            if (id == ShowSheet && code == BN_CLICKED) {
+                showSheet = !showSheet;
+                relayout();
+                return 0;
+            }
             if (id == DockSelect && code == CBN_SELCHANGE) {
                 dockMode = static_cast<int>(SendDlgItemMessageW(w, DockSelect, CB_GETCURSEL, 0, 0));
                 splitRatio = 0.27f;
-                showSheet=dockMode!=2;
+                showSheet = dockMode != 2;
                 RECT r{};
                 GetClientRect(w, &r);
                 layout(r.right, r.bottom);
@@ -4140,7 +4547,8 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 break;
             case Recrop:
                 if (spriteIndex >= 0) {
-                    showSheet=true;scenePage=1;
+                    showSheet = true;
+                    scenePage = 1;
                     atlasIndex = model.sprites[spriteIndex].atlas;
                     recropMode = true;
                     boneMode = placeMode = ikMode = false;
@@ -4244,7 +4652,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 break;
             case DopeToggle:
                 dopeMode = !dopeMode;
-                set(DopeToggle,dopeMode?L"Hide tracks":L"Show tracks");
+                set(DopeToggle, dopeMode ? L"Hide tracks" : L"Show tracks");
                 {
                     RECT r{};
                     GetClientRect(w, &r);
@@ -4289,7 +4697,10 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 repaint();
                 break;
             case IKTool:
-                scenePage=2;inspectorPage=2;inspectorOffset=0;relayout();
+                scenePage = 2;
+                inspectorPage = 2;
+                inspectorOffset = 0;
+                relayout();
                 SendDlgItemMessageW(w, MeshEdit, CB_SETCURSEL, 0, 0);
                 ikMode = true;
                 boneMode = placeMode = false;
@@ -4388,7 +4799,9 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 }
                 break;
             case CropTool:
-                showSheet=true;scenePage=0;relayout();
+                showSheet = true;
+                scenePage = 0;
+                relayout();
                 recropMode = false;
                 ikMode = false;
                 boneMode = false;
@@ -4396,7 +4809,8 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 status(L"Drag over the sprite sheet to crop a sprite.");
                 break;
             case BoneTool:
-                scenePage=2;relayout();
+                scenePage = 2;
+                relayout();
                 SendDlgItemMessageW(w, MeshEdit, CB_SETCURSEL, 0, 0);
                 ikMode = false;
                 boneMode = true;
@@ -4439,11 +4853,39 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return 0;
         case WM_VSCROLL:
-            if(reinterpret_cast<HWND>(lp)==GetDlgItem(w,InspectorScroll)){
-                SCROLLINFO info{sizeof(info),SIF_TRACKPOS};GetScrollInfo(GetDlgItem(w,InspectorScroll),SB_CTL,&info);
-                int next=inspectorOffset;switch(LOWORD(wp)){case SB_LINEUP:next-=32;break;case SB_LINEDOWN:next+=32;break;case SB_PAGEUP:next-=160;break;case SB_PAGEDOWN:next+=160;break;case SB_THUMBTRACK:case SB_THUMBPOSITION:next=info.nTrackPos;break;case SB_TOP:next=0;break;case SB_BOTTOM:next=inspectorMax;break;}
-                inspectorOffset=std::clamp(next,0,inspectorMax);relayout();return 0;
-            }break;
+            if (reinterpret_cast<HWND>(lp) == GetDlgItem(w, InspectorScroll)) {
+                SCROLLINFO info{sizeof(info), SIF_TRACKPOS};
+                GetScrollInfo(GetDlgItem(w, InspectorScroll), SB_CTL, &info);
+                int next = inspectorOffset;
+                switch (LOWORD(wp)) {
+                case SB_LINEUP:
+                    next -= 32;
+                    break;
+                case SB_LINEDOWN:
+                    next += 32;
+                    break;
+                case SB_PAGEUP:
+                    next -= 160;
+                    break;
+                case SB_PAGEDOWN:
+                    next += 160;
+                    break;
+                case SB_THUMBTRACK:
+                case SB_THUMBPOSITION:
+                    next = info.nTrackPos;
+                    break;
+                case SB_TOP:
+                    next = 0;
+                    break;
+                case SB_BOTTOM:
+                    next = inspectorMax;
+                    break;
+                }
+                inspectorOffset = std::clamp(next, 0, inspectorMax);
+                relayout();
+                return 0;
+            }
+            break;
         case WM_HSCROLL:
             if (reinterpret_cast<HWND>(lp) == GetDlgItem(w, Timeline)) {
                 pausePlayback();
@@ -4456,8 +4898,9 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             SetFocus(w);
             pausePlayback();
             POINT p{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
-            if (PtInRect(&splitter, p)||PtInRect(&timelineDivider,p)) {
-                splitKind=PtInRect(&timelineDivider,p)?2:1;splitting = true;
+            if (PtInRect(&splitter, p) || PtInRect(&timelineDivider, p)) {
+                splitKind = PtInRect(&timelineDivider, p) ? 2 : 1;
+                splitting = true;
                 SetCapture(w);
                 return 0;
             }
@@ -4501,7 +4944,13 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_MOUSEWHEEL: {
             POINT p{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
             ScreenToClient(w, &p);
-            if(PtInRect(&inspectorPane,p)){inspectorOffset=std::clamp(inspectorOffset-GET_WHEEL_DELTA_WPARAM(wp)/WHEEL_DELTA*56,0,inspectorMax);relayout();return 0;}
+            if (PtInRect(&inspectorPane, p)) {
+                inspectorOffset =
+                    std::clamp(inspectorOffset - GET_WHEEL_DELTA_WPARAM(wp) / WHEEL_DELTA * 56, 0,
+                               inspectorMax);
+                relayout();
+                return 0;
+            }
             const bool atlas = PtInRect(&atlasView, p) != FALSE;
             if (dopeMode && PtInRect(&dopeView, p)) {
                 int wheel = GET_WHEEL_DELTA_WPARAM(wp) / WHEEL_DELTA;
@@ -4566,8 +5015,14 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             } else if (splitting) {
                 RECT r{};
                 GetClientRect(w, &r);
-                if(splitKind==2)timelineHeight=std::clamp(int(r.bottom-32-GET_Y_LPARAM(lp)),145,390);
-                else if(dockMode!=2){int workspace=inspectorPane.left-18;float width=dockMode==1?float(inspectorPane.left-GET_X_LPARAM(lp)):float(GET_X_LPARAM(lp)-10);splitRatio=std::clamp(width/std::max(1,workspace),0.20f,0.48f);}
+                if (splitKind == 2) {
+                    timelineHeight = std::clamp(int(r.bottom - 32 - GET_Y_LPARAM(lp)), 145, 390);
+                } else if (dockMode != 2) {
+                    int workspace = inspectorPane.left - 18;
+                    float width = dockMode == 1 ? float(inspectorPane.left - GET_X_LPARAM(lp))
+                                                : float(GET_X_LPARAM(lp) - 10);
+                    splitRatio = std::clamp(width / std::max(1, workspace), 0.20f, 0.48f);
+                }
                 layout(r.right, r.bottom);
             } else if (dopeDrag) {
                 moveDope({GET_X_LPARAM(lp), GET_Y_LPARAM(lp)});
@@ -4645,7 +5100,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             if (mem && bmp) {
                 HGDIOBJ old = SelectObject(mem, bmp);
                 draw(mem);
-                BitBlt(dc,0,0,client.right,client.bottom,mem,0,0,SRCCOPY);
+                BitBlt(dc, 0, 0, client.right, client.bottom, mem, 0, 0, SRCCOPY);
                 SelectObject(mem, old);
             }
             if (bmp) {
@@ -4742,17 +5197,36 @@ int smokeTest(HWND w, const fs::path& fixture) {
         ReleaseDC(w, screen);
     }
     // Geometry regression: the screenshot complaint was a cramped workspace.
-    for(auto size:{std::pair{1120,680},std::pair{1600,815},std::pair{1920,1040}}) {
-        dockMode=0;splitRatio=0.27f;showSheet=true;dopeMode=true;timelineHeight=232;
-        for(int page=0;page<6;++page) {
-            inspectorPage=page;inspectorOffset=0;layout(size.first,size.second);
-            if(rigView.right-rigView.left<325||rigView.bottom-rigView.top<225||
-               atlasView.bottom-atlasView.top<85||dopeView.top<rigView.bottom)return 81;
-            if(!(GetWindowLongPtrW(GetDlgItem(w,PanelPose),GWL_STYLE)&WS_VISIBLE))return 82;
-            if(page==0&&!(GetWindowLongPtrW(GetDlgItem(w,PosX),GWL_STYLE)&WS_VISIBLE))return 83;
-            if(page!=0&&(GetWindowLongPtrW(GetDlgItem(w,PosX),GWL_STYLE)&WS_VISIBLE))return 84;
-            inspectorOffset=inspectorMax;layout(size.first,size.second);
-            for(int id:{PanelPose,PanelCurve,PanelRig,PanelMesh,PanelClip,PanelSetup})if(!(GetWindowLongPtrW(GetDlgItem(w,id),GWL_STYLE)&WS_VISIBLE))return 85;
+    for (auto size : {std::pair{1120, 680}, std::pair{1600, 815}, std::pair{1920, 1040}}) {
+        dockMode = 0;
+        splitRatio = 0.27f;
+        showSheet = true;
+        dopeMode = true;
+        timelineHeight = 232;
+        for (int page = 0; page < 6; ++page) {
+            inspectorPage = page;
+            inspectorOffset = 0;
+            layout(size.first, size.second);
+            if (rigView.right - rigView.left < 325 || rigView.bottom - rigView.top < 225 ||
+                atlasView.bottom - atlasView.top < 85 || dopeView.top < rigView.bottom) {
+                return 81;
+            }
+            if (!(GetWindowLongPtrW(GetDlgItem(w, PanelPose), GWL_STYLE) & WS_VISIBLE)) {
+                return 82;
+            }
+            if (page == 0 && !(GetWindowLongPtrW(GetDlgItem(w, PosX), GWL_STYLE) & WS_VISIBLE)) {
+                return 83;
+            }
+            if (page != 0 && (GetWindowLongPtrW(GetDlgItem(w, PosX), GWL_STYLE) & WS_VISIBLE)) {
+                return 84;
+            }
+            inspectorOffset = inspectorMax;
+            layout(size.first, size.second);
+            for (int id : {PanelPose, PanelCurve, PanelRig, PanelMesh, PanelClip, PanelSetup}) {
+                if (!(GetWindowLongPtrW(GetDlgItem(w, id), GWL_STYLE) & WS_VISIBLE)) {
+                    return 85;
+                }
+            }
         }
     }
     return 0;
@@ -4786,9 +5260,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     wc.lpfnWndProc = proc;
     wc.hInstance = instance;
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    darkBackground=CreateSolidBrush(RGB(29,32,39));darkInput=CreateSolidBrush(RGB(37,42,51));
-    uiFont=CreateFontW(-14,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");
-    headingFont=CreateFontW(-14,0,0,0,FW_SEMIBOLD,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");
+    darkBackground = CreateSolidBrush(RGB(29, 32, 39));
+    darkInput = CreateSolidBrush(RGB(37, 42, 51));
+    uiFont = CreateFontW(-14, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+                         OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH,
+                         L"Segoe UI");
+    headingFont = CreateFontW(-14, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+                              OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                              DEFAULT_PITCH, L"Segoe UI");
     wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
     wc.lpszClassName = L"MonsterAnimatorGWindow";
     if (!RegisterClassW(&wc)) {
@@ -4817,7 +5296,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         closeAudio();
         sheets.clear();
         DeleteObject(darkBackground);
-        DeleteObject(darkInput);DeleteObject(uiFont);DeleteObject(headingFont);
+        DeleteObject(darkInput);
+        DeleteObject(uiFont);
+        DeleteObject(headingFont);
         GdiplusShutdown(token);
         CoUninitialize();
         return code;
@@ -4826,7 +5307,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         LocalFree(args);
     }
     SetTimer(w, autosaveTimer, 60000, nullptr);
-    ShowWindow(w, show==SW_SHOWNORMAL?SW_SHOWMAXIMIZED:show);
+    ShowWindow(w, show == SW_SHOWNORMAL ? SW_SHOWMAXIMIZED : show);
     UpdateWindow(w);
     MSG msg{};
     BOOL result;
@@ -4879,7 +5360,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     closeAudio();
     sheets.clear();
     DeleteObject(darkBackground);
-    DeleteObject(darkInput);DeleteObject(uiFont);DeleteObject(headingFont);
+    DeleteObject(darkInput);
+    DeleteObject(uiFont);
+    DeleteObject(headingFont);
     GdiplusShutdown(token);
     CoUninitialize();
     return result < 0 ? 1 : static_cast<int>(msg.wParam);

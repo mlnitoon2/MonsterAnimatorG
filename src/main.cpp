@@ -19,6 +19,7 @@ using std::min;
 #include <mmsystem.h>
 #include <chrono>
 #include <iterator>
+#include <initializer_list>
 #include <cmath>
 #include <utility>
 #include <cstring>
@@ -219,6 +220,27 @@ std::map<std::uint32_t, mag::KeyTrack> ikTracks;
 std::vector<mag::MeshBinding> meshes;
 int meshDrag=-1,meshVertex=-1;float meshBrush=0.5f;bool meshChanged=false;mag::MeshBinding meshOriginal;
 HWND tooltipWindow=nullptr;
+struct Shortcut {int command;const wchar_t* name;WORD initial,key;};
+constexpr WORD hot(unsigned key,unsigned mods=0){return MAKEWORD(key,mods);}
+Shortcut shortcuts[]={
+    {NewFile,L"New project",hot('N',HOTKEYF_CONTROL),hot('N',HOTKEYF_CONTROL)},
+    {ImportBin,L"Open BIN",hot('O',HOTKEYF_CONTROL),hot('O',HOTKEYF_CONTROL)},
+    {ExportBin,L"Export BIN",hot('S',HOTKEYF_CONTROL),hot('S',HOTKEYF_CONTROL)},
+    {Undo,L"Undo",hot('Z',HOTKEYF_CONTROL),hot('Z',HOTKEYF_CONTROL)},
+    {Redo,L"Redo",hot('Y',HOTKEYF_CONTROL),hot('Y',HOTKEYF_CONTROL)},
+    {CopyKey,L"Copy key",hot('C',HOTKEYF_CONTROL),hot('C',HOTKEYF_CONTROL)},
+    {CopyTrack,L"Copy track",hot('C',HOTKEYF_CONTROL|HOTKEYF_SHIFT),hot('C',HOTKEYF_CONTROL|HOTKEYF_SHIFT)},
+    {PasteKeys,L"Paste keys",hot('V',HOTKEYF_CONTROL),hot('V',HOTKEYF_CONTROL)},
+    {DuplicateSprite,L"Duplicate sprite",hot('D',HOTKEYF_CONTROL),hot('D',HOTKEYF_CONTROL)},
+    {LayerForward,L"Bring forward",hot(VK_UP,HOTKEYF_CONTROL),hot(VK_UP,HOTKEYF_CONTROL)},
+    {LayerBack,L"Send backward",hot(VK_DOWN,HOTKEYF_CONTROL),hot(VK_DOWN,HOTKEYF_CONTROL)},
+    {Play,L"Play / pause",hot(VK_SPACE),hot(VK_SPACE)},
+    {SetKey,L"Set key",hot('K'),hot('K')},
+    {DeleteKey,L"Delete key",hot(VK_DELETE),hot(VK_DELETE)},
+    {ResetZoom,L"Fit views",hot('F'),hot('F')},
+    {PrevFrame,L"Previous frame",hot(VK_LEFT),hot(VK_LEFT)},
+    {NextFrame,L"Next frame",hot(VK_RIGHT),hot(VK_RIGHT)}
+};
 fs::path preferencesPath;
 std::vector<std::wstring> recentProjects;
 bool dopeMode = false, dopeDrag = false;
@@ -800,6 +822,7 @@ void savePreferences() {
     put(L"split", std::to_wstring(splitRatio));
     put(L"root", textOf(RootPath));
     put(L"dope", dopeMode ? L"1" : L"0");
+    for(const auto& k:shortcuts)put((L"shortcut_"+std::to_wstring(k.command)).c_str(),std::to_wstring(k.key));
     for (unsigned i = 0; i < 8; ++i) {
         put((L"recent" + std::to_wstring(i)).c_str(),
             i < recentProjects.size() ? recentProjects[i] : L"");
@@ -814,6 +837,12 @@ void loadPreferences() {
         GetPrivateProfileStringW(L"editor", k, fallback, b, 32768, preferencesPath.c_str());
         return std::wstring(b);
     };
+    for(auto& k:shortcuts) {
+        try{auto n=std::stoi(get((L"shortcut_"+std::to_wstring(k.command)).c_str(),std::to_wstring(k.initial).c_str()));
+            if(n>=0&&n<=65535&&LOBYTE(n)!=VK_ESCAPE)k.key=static_cast<WORD>(n)&0x07ff;}catch(...){}
+    }
+    for(std::size_t i=0;i<std::size(shortcuts);++i)for(std::size_t j=0;j<i;++j)
+        if(shortcuts[i].key&&shortcuts[i].key==shortcuts[j].key)shortcuts[i].key=0;
     darkTheme = get(L"dark", L"1") == L"1";
     dopeMode = get(L"dope", L"0") == L"1";
     try {
@@ -2066,6 +2095,7 @@ void clearSelectedMesh() {
     dirty = true;
     refreshTimeline();
 }
+PointF canvasPoint(POINT point);
 int selectedMesh() {
     if(spriteIndex<0||renameBone)return -1;
     for(int i=0;i<static_cast<int>(meshes.size());++i)if(meshes[i].sprite==model.sprites[spriteIndex].name&&mag::validMesh(model,meshes[i]))return i;
@@ -3288,6 +3318,95 @@ void recoverProject() {
     dirty = true;
     status(L"Recovered unsaved animation project. Export to save.");
 }
+void setupMenus() {
+    HMENU menu=CreateMenu();
+    auto section=[&](const wchar_t* title,std::initializer_list<std::pair<int,const wchar_t*>> items) {
+        auto popup=CreatePopupMenu();
+        for(auto [id,name]:items)if(id)AppendMenuW(popup,MF_STRING,id,name);else AppendMenuW(popup,MF_SEPARATOR,0,nullptr);
+        AppendMenuW(menu,MF_POPUP,reinterpret_cast<UINT_PTR>(popup),title);
+    };
+    section(L"&File",{{NewFile,L"&New project"},{ImportBin,L"&Open BIN..."},{ExportBin,L"&Export BIN..."},{0,L""},{ImportSheet,L"Import &PNG..."},{ImportClips,L"Add BIN clips..."},{AudioImport,L"Import reference WAV..."},{0,L""},{ExportPNG,L"Export PNG sequence..."},{ExportGIF,L"Export animated GIF..."},{Recover,L"Recover project"}});
+    section(L"&Edit",{{Undo,L"Undo"},{Redo,L"Redo"},{0,L""},{CopyKey,L"Copy key"},{CopyTrack,L"Copy track"},{PasteKeys,L"Paste keys"},{DuplicateSprite,L"Duplicate sprite"},{DeleteObjectTool,L"Delete object..."},{0,L""},{ShortcutSettings,L"Keyboard shortcuts..."}});
+    section(L"&Animation",{{Play,L"Play / pause"},{Stop,L"Stop"},{PrevFrame,L"Previous frame"},{NextFrame,L"Next frame"},{SetKey,L"Set key"},{DeleteKey,L"Delete key"},{0,L""},{NewClip,L"New clip"},{DuplicateClip,L"Clone clip"},{MirrorClip,L"Mirror clip"},{Retarget,L"Retarget animation..."}});
+    section(L"&Assets",{{BrowseRoot,L"Choose asset root..."},{RelinkAtlas,L"Relink selected texture..."},{RefreshAssets,L"Reload textures"}});
+    section(L"&View",{{ResetZoom,L"Fit views"},{TimelineFit,L"Fit time"},{DopeToggle,L"Toggle dope sheet"},{DarkTheme,L"Toggle dark theme"}});
+    section(L"&Help",{{HelpUsage,L"Quick guide"},{AboutApp,L"About MonsterAnimatorG"}});
+    SetMenu(mainWindow,menu);
+}
+void setupTooltips() {
+    tooltipWindow=CreateWindowExW(WS_EX_TOPMOST,TOOLTIPS_CLASSW,nullptr,WS_POPUP|TTS_ALWAYSTIP|TTS_NOPREFIX,
+        CW_USEDEFAULT,CW_USEDEFAULT,CW_USEDEFAULT,CW_USEDEFAULT,mainWindow,nullptr,GetModuleHandleW(nullptr),nullptr);
+    if(!tooltipWindow)return;
+    SendMessageW(tooltipWindow,TTM_SETMAXTIPWIDTH,0,350);
+    const std::pair<int,const wchar_t*> tips[]={
+        {ImportBin,L"Open MAG3 through MAG9 BIN projects. All clips are loaded."},
+        {ExportBin,L"Export one compressed BIN for every named clip; no texture or audio bytes."},
+        {RootPath,L"Game asset root containing relative paths such as gfx/monsters/sheet.png."},
+        {ImportSheet,L"Import a PNG under the asset root."},{RelinkAtlas,L"Select a texture path and locate a replacement with matching dimensions."},
+        {CropTool,L"Drag a rectangle on the sprite sheet to create a sprite."},{Recrop,L"Replace the selected sprite crop without changing its animation keys."},
+        {BoneTool,L"Click the rig viewport to create a joint under the selected parent."},{Attach,L"Bind selected sprite to selected bone; choose No parent to unbind."},
+        {MeshFirst,L"First influencing bone index (1-based)."}, {MeshSecond,L"Second influencing bone index (1-based)."},
+        {MeshBind,L"Bind a two-bone strip at the current reference pose."},{MeshEdit,L"Move vertices or paint weights directly in the rig viewport."},
+        {MeshWeight,L"Brush target: 0 = first bone; 1 = second bone."},{MeshReset,L"Reset geometry and weights to the original gradient."},
+        {IKTool,L"Select end joint (two ancestors), then click a world-space target."},{IKRelease,L"Release persistent IK at this frame."},
+        {DopeToggle,L"Drag-select keys. Shift-drag to move; Ctrl-wheel zoom; Shift-wheel pan."},
+        {SelectionFilter,L"Choose whether viewport clicks select sprites, bones, or both."},
+        {AudioImport,L"Session-only PCM WAV. Audio and path are never saved."},{LinkRig,L"Share rig definitions with other linked clips."},
+        {SpeedSelect,L"Preview speed; authored FPS is unchanged."},{ShortcutSettings,L"Change keyboard shortcuts; settings saved locally."},
+        {LimitApply,L"Bake rotation limits into authored keys (not live constraints)."},
+        {Recover,L"Open the latest autosaved recovery BIN."},{ExportPNG,L"Export current clip as transparent numbered PNG frames."},
+        {ExportGIF,L"Export current clip as an animated GIF with limited palette."}};
+    for(auto [id,text]:tips) {
+        auto control=GetDlgItem(mainWindow,id);if(!control)continue;
+        TOOLINFOW info{};info.cbSize=sizeof(info);info.uFlags=TTF_IDISHWND|TTF_SUBCLASS;
+        info.hwnd=mainWindow;info.uId=reinterpret_cast<UINT_PTR>(control);info.lpszText=const_cast<wchar_t*>(text);
+        SendMessageW(tooltipWindow,TTM_ADDTOOLW,0,reinterpret_cast<LPARAM>(&info));
+    }
+}
+INT_PTR CALLBACK shortcutDialog(HWND w,UINT msg,WPARAM wp,LPARAM lp) {
+    constexpr int action=10,key=11,apply=12,reset=13;
+    auto sync=[&]{auto i=SendDlgItemMessageW(w,action,CB_GETCURSEL,0,0);
+        if(i>=0&&i<static_cast<LRESULT>(std::size(shortcuts)))SendDlgItemMessageW(w,key,HKM_SETHOTKEY,shortcuts[i].key,0);};
+    if(msg==WM_INITDIALOG) {
+        SetWindowTextW(w,L"Keyboard shortcuts");
+        auto addControl=[&](const wchar_t* cls,const wchar_t* title,DWORD style,int x,int y,int width,int height,int id){
+            auto child=CreateWindowExW(0,cls,title,WS_CHILD|WS_VISIBLE|style,x,y,width,height,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),GetModuleHandleW(nullptr),nullptr);
+            SendMessageW(child,WM_SETFONT,reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)),TRUE);return child;};
+        addControl(L"STATIC",L"Choose an action, press a new shortcut, then Apply.",0,12,12,370,24,0);
+        addControl(L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_TABSTOP|WS_VSCROLL,12,40,350,250,action);
+        for(const auto& k:shortcuts)SendDlgItemMessageW(w,action,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(k.name));
+        SendDlgItemMessageW(w,action,CB_SETCURSEL,0,0);
+        addControl(HOTKEY_CLASSW,L"",WS_TABSTOP|WS_BORDER,12,78,205,26,key);
+        addControl(L"BUTTON",L"Apply",WS_TABSTOP|BS_PUSHBUTTON,230,78,132,26,apply);
+        addControl(L"STATIC",L"Backspace clears the shortcut. Escape cancels the dialog.",0,12,112,370,24,0);
+        addControl(L"BUTTON",L"Reset all",WS_TABSTOP|BS_PUSHBUTTON,12,145,110,28,reset);
+        addControl(L"BUTTON",L"Close",WS_TABSTOP|BS_DEFPUSHBUTTON,252,145,110,28,IDCANCEL);
+        sync();return TRUE;
+    }
+    if(msg==WM_COMMAND) {
+        if(LOWORD(wp)==action&&HIWORD(wp)==CBN_SELCHANGE){sync();return TRUE;}
+        if(LOWORD(wp)==apply) {
+            auto i=SendDlgItemMessageW(w,action,CB_GETCURSEL,0,0);
+            WORD value=static_cast<WORD>(SendDlgItemMessageW(w,key,HKM_GETHOTKEY,0,0))&0x07ff;
+            if(i<0||i>=static_cast<LRESULT>(std::size(shortcuts)))return TRUE;
+            if(LOBYTE(value)==VK_ESCAPE){MessageBoxW(w,L"Escape is reserved for cancelling gestures.",L"Shortcut",MB_OK);return TRUE;}
+            for(std::size_t j=0;j<std::size(shortcuts);++j)if(j!=static_cast<std::size_t>(i)&&value&&shortcuts[j].key==value){
+                MessageBoxW(w,L"That shortcut is already assigned.",L"Shortcut",MB_OK|MB_ICONWARNING);return TRUE;}
+            shortcuts[i].key=value;savePreferences();sync();return TRUE;
+        }
+        if(LOWORD(wp)==reset){for(auto& k:shortcuts)k.key=k.initial;savePreferences();sync();return TRUE;}
+        if(LOWORD(wp)==IDCANCEL){EndDialog(w,0);return TRUE;}
+    }
+    if(msg==WM_CLOSE){EndDialog(w,0);return TRUE;}
+    return FALSE;
+}
+void configureShortcuts() {
+    // A zero-control dialog template; create native controls at initialization.
+    struct alignas(4) Template {DLGTEMPLATE dialog;WORD menu=0,windowClass=0,title=0;} t{};
+    t.dialog.style=WS_POPUP|WS_CAPTION|WS_SYSMENU|DS_MODALFRAME;t.dialog.cdit=0;
+    t.dialog.x=20;t.dialog.y=20;t.dialog.cx=220;t.dialog.cy=110;
+    DialogBoxIndirectParamW(GetModuleHandleW(nullptr),&t.dialog,mainWindow,shortcutDialog,0);
+}
 void createUI() {
     button(NewFile, L"New");
     button(ImportBin, L"Import BIN");
@@ -3377,7 +3496,7 @@ void createUI() {
     add(LinkRig, L"BUTTON", L"Link rig", WS_TABSTOP | BS_AUTOCHECKBOX);
     button(SyncRig, L"Sync rig");
     button(IKRelease, L"Release IK");
-    button(DopeToggle, L"Dope sheet");
+    button(DopeToggle,dopeMode?(dockMode==2?L"Hide dope":L"Sprite sheet"):L"Dope sheet");
     button(DopeCopy, L"Copy selection");
     button(DopePaste, L"Paste selection");
     add(GizmoMode, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP);
@@ -3467,7 +3586,7 @@ void createUI() {
     edit(PivotY, L"0");
     button(ApplyPivot, L"Apply pivot");
     label(Status, L"");
-    reset();
+    reset();setupMenus();setupTooltips();
 }
 LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     try {
@@ -3632,14 +3751,14 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 loadClipAudio();
                 return 0;
             }
-            if (code != BN_CLICKED) {
-                return 0;
-            }
+            if (code != BN_CLICKED) {return 0;}
+            if(!lp){auto child=GetDlgItem(w,id);if(child&&!IsWindowEnabled(child))return 0;}
             if (id != Play && id != Loop) {
                 pausePlayback();
             }
             switch (id) {
             case DarkTheme:
+                if(!lp)CheckDlgButton(w,DarkTheme,darkTheme?BST_UNCHECKED:BST_CHECKED);
                 darkTheme = IsDlgButtonChecked(w, DarkTheme) == BST_CHECKED;
                 applyTheme();
                 break;
@@ -3664,6 +3783,11 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             case LimitApply:
                 applyRotationLimits();
                 break;
+            case ShortcutSettings:configureShortcuts();break;
+            case HelpUsage:MessageBoxW(w,L"1. Set the asset root; import a PNG and crop sprites.\n2. Create bones, select sprites and bind them.\n3. Set FPS and frames, then author keys and easing.\n4. Use clips, IK, dope sheet and mesh tools as needed.\n5. Export a single BIN for Godot.\n\nMouse wheel zooms; middle drag pans; Alt selects sprites through joints. Shift/Ctrl drag rotates/scales. Hover controls for tips.",L"Quick guide",MB_OK);break;
+            case AboutApp:MessageBoxW(w,L"MonsterAnimatorG 1.0.0\nNative Windows animation studio\nMAG3-MAG9 import / MAG9 export\nExternal texture paths; reference audio never saved.",L"About",MB_OK);break;
+            case PrevFrame:--frameIndex;showFrame();break;
+            case NextFrame:++frameIndex;showFrame();break;
             case MeshReset:resetMeshWeights();break;
             case RelinkAtlas:relinkAtlas();break;
             case RefreshAssets:reloadSheets();break;
@@ -4135,7 +4259,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     SetProcessDPIAware();
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-    INITCOMMONCONTROLSEX cc{sizeof(cc), ICC_BAR_CLASSES};
+    INITCOMMONCONTROLSEX cc{sizeof(cc), ICC_BAR_CLASSES|ICC_HOTKEY_CLASS|ICC_WIN95_CLASSES};
     InitCommonControlsEx(&cc);
     GdiplusStartupInput input;
     ULONG_PTR token = 0;
@@ -4187,77 +4311,19 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             GetClassNameW(GetFocus(), cls, 32);
             bool editing = lstrcmpiW(cls, L"Edit") == 0 || lstrcmpiW(cls, L"ComboBox") == 0 ||
                            lstrcmpiW(cls, L"ComboLBox") == 0;
-            bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0,
-                 shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
-            int command = 0;
-            if (msg.wParam == VK_ESCAPE && (graphHandle || dragTarget || dragging || panning)) {
-                finishCurveDrag(false);
-                finishDrag(false);
-                dragging = panning = false;
-                ReleaseCapture();
-                repaint();
-                continue;
+            if(msg.wParam==VK_ESCAPE&&(meshDrag>=0||graphHandle||dragTarget||dragging||panning||dopeDrag||splitting)) {
+                finishMeshEdit(false);finishCurveDrag(false);finishDrag(false);
+                dragging=panning=dopeDrag=dopeMoving=splitting=false;dopeDelta=0;ReleaseCapture();repaint();continue;
             }
-            if (!editing && !(GetKeyState(VK_MENU) & 0x8000)) {
-                if (ctrl) {
-                    switch (msg.wParam) {
-                    case 'Z':
-                        command = shift ? Redo : Undo;
-                        break;
-                    case 'Y':
-                        command = Redo;
-                        break;
-                    case 'C':
-                        command = shift ? CopyTrack : CopyKey;
-                        break;
-                    case 'V':
-                        command = PasteKeys;
-                        break;
-                    case 'D':
-                        command = DuplicateSprite;
-                        break;
-                    case 'S':
-                        command = ExportBin;
-                        break;
-                    case 'O':
-                        command = ImportBin;
-                        break;
-                    case 'N':
-                        command = NewFile;
-                        break;
-                    case VK_UP:
-                        command = LayerForward;
-                        break;
-                    case VK_DOWN:
-                        command = LayerBack;
-                        break;
-                    }
-                } else {
-                    switch (msg.wParam) {
-                    case VK_SPACE:
-                        command = Play;
-                        break;
-                    case 'K':
-                        command = SetKey;
-                        break;
-                    case VK_DELETE:
-                        command = DeleteKey;
-                        break;
-                    case 'F':
-                        command = ResetZoom;
-                        break;
-                    case VK_LEFT:
-                    case VK_RIGHT:
-                        pausePlayback();
-                        frameIndex += msg.wParam == VK_LEFT ? -1 : 1;
-                        showFrame();
-                        continue;
-                    }
-                }
-                if (command) {
-                    if (IsWindowEnabled(GetDlgItem(w, command))) {
-                        SendMessageW(w, WM_COMMAND, MAKEWPARAM(command, BN_CLICKED), 0);
-                    }
+            unsigned mods=((GetKeyState(VK_CONTROL)&0x8000)?HOTKEYF_CONTROL:0)|((GetKeyState(VK_SHIFT)&0x8000)?HOTKEYF_SHIFT:0)|((GetKeyState(VK_MENU)&0x8000)?HOTKEYF_ALT:0);
+            if(!editing) {
+                WORD value=hot(static_cast<unsigned>(msg.wParam),mods);
+                int command=0;
+                for(const auto& k:shortcuts)if(k.key&&k.key==value){command=k.command;break;}
+                if(!command&&value==hot('Z',HOTKEYF_CONTROL|HOTKEYF_SHIFT))command=Redo;
+                if(command) {
+                    auto child=GetDlgItem(w,command);
+                    if(!child||IsWindowEnabled(child))SendMessageW(w,WM_COMMAND,MAKEWPARAM(command,BN_CLICKED),0);
                     continue;
                 }
             }

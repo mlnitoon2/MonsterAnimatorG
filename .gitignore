@@ -7,3 +7,9 @@ CMakeUserPresets.json
 *.user
 *.pdb
 *.ilk
+
+/godot-runtime/
+/godot.zip
+/tests/godot/.godot/
+/tests/godot/MonsterAnimatorG.gd
+*.gd.uid

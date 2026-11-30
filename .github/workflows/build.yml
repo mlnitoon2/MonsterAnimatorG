@@ -43,17 +43,29 @@ jobs:
         run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DBUILD_TESTING=ON
 
       - name: Build
-        run: cmake --build build --config Release --parallel
+        run: cmake --build build --config Release --parallel --target MonsterAnimatorG mag_tests
 
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure
 
+      - name: Godot binary interoperability
+        shell: pwsh
+        run: |
+          $url = "https://github.com/godotengine/godot/releases/download/4.4.1-stable/Godot_v4.4.1-stable_win64.exe.zip"
+          Invoke-WebRequest $url -OutFile godot.zip
+          Expand-Archive godot.zip -DestinationPath godot-runtime
+          Copy-Item MonsterAnimatorG.gd tests/godot/MonsterAnimatorG.gd
+          $godot = Resolve-Path godot-runtime/Godot_v4.4.1-stable_win64_console.exe
+          $fixture = Resolve-Path build/interop.bin
+          & $godot --headless --path tests/godot --script test.gd -- $fixture
+          if ($LASTEXITCODE -ne 0) { throw "Godot interoperability test failed" }
+
       - name: Package portable application
         shell: pwsh
         run: |
-          cmake --install build --config Release --prefix dist
+          cmake --install build --config Release --prefix dist --component editor
           if ($LASTEXITCODE -ne 0) { throw "Install failed" }
-          Compress-Archive -Path dist/MonsterAnimatorG.exe -DestinationPath MonsterAnimatorG.zip -Force
+          Compress-Archive -Path dist/* -DestinationPath MonsterAnimatorG.zip -Force
 
       - uses: actions/upload-artifact@v4
         with:

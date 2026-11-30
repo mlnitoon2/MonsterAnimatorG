@@ -1,0 +1,315 @@
+class_name MonsterAnimatorG
+extends Node2D
+## Standalone MAG2 player. Example:
+## var animation = MonsterAnimatorG.play("res://monster.bin", $Panel, Vector2(320, 240))
+
+const MAGIC := 0x3247414d
+const VERSION := 2
+const NO_BONE := 0xffffffff
+const MAX_PAYLOAD := 128 * 1024 * 1024
+const MAX_PIXELS := 64 * 1024 * 1024
+
+class Reader:
+	var bytes: PackedByteArray
+	var offset := 0
+	var valid := true
+
+	func _init(data: PackedByteArray) -> void:
+		bytes = data
+
+	func remaining() -> int:
+		return bytes.size() - offset
+
+	func u32() -> int:
+		if remaining() < 4:
+			valid = false
+			return 0
+		var v := bytes.decode_u32(offset)
+		offset += 4
+		return v
+
+	func u64() -> int:
+		if remaining() < 8:
+			valid = false
+			return 0
+		var v := bytes.decode_u64(offset)
+		offset += 8
+		return v
+
+	func f32() -> float:
+		if remaining() < 4:
+			valid = false
+			return 0.0
+		var v := bytes.decode_float(offset)
+		offset += 4
+		if not is_finite(v) or absf(v) > 1000000.0:
+			valid = false
+		return v
+
+	func blob(limit: int) -> PackedByteArray:
+		var n := u32()
+		if not valid or n > limit or n > remaining():
+			valid = false
+			return PackedByteArray()
+		var v := bytes.slice(offset, offset + n)
+		offset += n
+		return v
+
+	func name_string() -> String:
+		return blob(1024).get_string_from_utf8()
+
+	func pose() -> Array:
+		var p := Vector2(f32(), f32())
+		var angle := f32()
+		var s := Vector2(f32(), f32())
+		var alpha := f32()
+		if alpha < 0.0 or alpha > 1.0:
+			valid = false
+		return [Transform2D(angle, s, 0.0, p), alpha]
+
+var builddate: int
+var creationdate: int
+var loop := true
+var fps := 30
+var canvas_size := Vector2.ONE
+var bones: Array = []
+var sprites: Array = []
+var frames: Array = []
+var atlases: Array[Texture2D] = []
+var current_frame := 0
+var playing := false
+var _clock := 0.0
+var _target: Control
+var _requested_size := Vector2.ZERO
+var _world_bones: Array[Transform2D] = []
+var _world_alpha: Array[float] = []
+
+## Returns a player owned by the panel, or null on failure. Zero size fits the panel.
+static func play(bin_path: String, panel: Control, target_size: Vector2 = Vector2.ZERO) -> MonsterAnimatorG:
+	if not is_instance_valid(panel):
+		push_error("MonsterAnimatorG: a valid Panel or Control is required")
+		return null
+	var player := MonsterAnimatorG.new()
+	if not player.load_bin(bin_path):
+		player.free()
+		return null
+	player._target = panel
+	player._requested_size = target_size
+	panel.add_child(player)
+	panel.resized.connect(player._fit)
+	player._fit()
+	player.restart()
+	return player
+
+func _ready() -> void:
+	set_process(playing)
+
+func _fail(reason: String) -> bool:
+	push_error("MonsterAnimatorG: " + reason)
+	return false
+
+static func _png_dimensions(png: PackedByteArray) -> Vector2i:
+	if png.size() < 33 or png.slice(0, 8) != PackedByteArray([137, 80, 78, 71, 13, 10, 26, 10]):
+		return Vector2i.ZERO
+	if png.slice(8, 16) != PackedByteArray([0, 0, 0, 13, 73, 72, 68, 82]):
+		return Vector2i.ZERO
+	var w := 0
+	var h := 0
+	for i in range(4):
+		w = (w << 8) | png[16 + i]
+		h = (h << 8) | png[20 + i]
+	return Vector2i(w, h)
+
+## Load a packed file; use play() for automatically attaching and starting playback.
+func load_bin(bin_path: String) -> bool:
+	var file := FileAccess.open(bin_path, FileAccess.READ)
+	if file == null:
+		return _fail("could not open " + bin_path)
+	if file.get_length() < 16 or file.get_length() > MAX_PAYLOAD + 1024 * 1024:
+		return _fail("invalid file size")
+	return load_bytes(file.get_buffer(file.get_length()))
+
+func load_bytes(data: PackedByteArray) -> bool:
+	var header := Reader.new(data)
+	if header.u32() != MAGIC or header.u32() != VERSION:
+		return _fail("unsupported file signature or version (expected MAG2)")
+	var raw_size := header.u32()
+	var packed_size := header.u32()
+	if not header.valid or raw_size < 48 or raw_size > MAX_PAYLOAD or packed_size != header.remaining():
+		return _fail("invalid compressed size")
+	var raw := data.slice(16).decompress(raw_size, FileAccess.COMPRESSION_DEFLATE)
+	if raw.size() != raw_size:
+		return _fail("zlib decompression failed")
+	var r := Reader.new(raw)
+	var new_builddate := r.u64()
+	var new_creationdate := r.u64()
+	var new_loop := r.u32()
+	var new_fps := r.u32()
+	var w := r.u32()
+	var h := r.u32()
+	var na := r.u32()
+	var nb := r.u32()
+	var ns := r.u32()
+	var nf := r.u32()
+	if not r.valid or new_loop > 1 or new_fps < 1 or new_fps > 240 or w < 1 or h < 1 or w > 8192 or h > 8192 or na > 64 or nb > 1024 or ns > 10000 or nf < 1 or nf > 100000:
+		return _fail("invalid animation metadata")
+	var new_atlases: Array[Texture2D] = []
+	var new_bones: Array = []
+	var new_sprites: Array = []
+	var new_frames: Array = []
+	var pixels := 0
+	for i in range(na):
+		var _atlas_name := r.name_string()
+		var aw := r.u32()
+		var ah := r.u32()
+		var png := r.blob(MAX_PAYLOAD)
+		if not r.valid or aw < 1 or ah < 1 or aw > 8192 or ah > 8192:
+			return _fail("invalid atlas dimensions")
+		pixels += aw * ah
+		if pixels > MAX_PIXELS or _png_dimensions(png) != Vector2i(aw, ah):
+			return _fail("invalid PNG header or atlas too large")
+		var img := Image.new()
+		if img.load_png_from_buffer(png) != OK or img.get_size() != Vector2i(aw, ah):
+			return _fail("invalid embedded PNG")
+		new_atlases.append(ImageTexture.create_from_image(img))
+	for i in range(nb):
+		var bone_name := r.name_string()
+		var parent := r.u32()
+		if not r.valid or (parent != NO_BONE and parent >= i):
+			return _fail("invalid bone hierarchy")
+		new_bones.append({"name": bone_name, "parent": parent})
+	for i in range(ns):
+		var sprite_name := r.name_string()
+		var atlas := r.u32()
+		var bone := r.u32()
+		var x := r.u32()
+		var y := r.u32()
+		var cw := r.u32()
+		var ch := r.u32()
+		var pivot := Vector2(r.f32(), r.f32())
+		if not r.valid or atlas >= na or (bone != NO_BONE and bone >= nb) or cw == 0 or ch == 0:
+			return _fail("invalid sprite")
+		var tex_size := new_atlases[atlas].get_size()
+		if x + cw > tex_size.x or y + ch > tex_size.y:
+			return _fail("sprite crop outside atlas")
+		new_sprites.append({"name": sprite_name, "atlas": atlas, "bone": bone,
+			"crop": Rect2(x, y, cw, ch), "pivot": pivot})
+	if nf * (4 + 24 * nb) > r.remaining():
+		return _fail("truncated frame data")
+	for i in range(nf):
+		var bone_poses: Array = []
+		for j in range(nb):
+			bone_poses.append(r.pose())
+		var count := r.u32()
+		if not r.valid or count > ns or count * 28 > r.remaining():
+			return _fail("invalid visible sprite count")
+		var sprite_poses: Array = []
+		var seen := {}
+		for j in range(count):
+			var id := r.u32()
+			var pose := r.pose()
+			if not r.valid or id >= ns or seen.has(id):
+				return _fail("invalid or duplicate sprite pose")
+			seen[id] = true
+			sprite_poses.append([id, pose])
+		new_frames.append({"bones": bone_poses, "sprites": sprite_poses})
+	if not r.valid or r.remaining() != 0:
+		return _fail("trailing or invalid frame data")
+	pause()
+	builddate = new_builddate
+	creationdate = new_creationdate
+	loop = new_loop == 1
+	fps = new_fps
+	canvas_size = Vector2(w, h)
+	atlases = new_atlases
+	bones = new_bones
+	sprites = new_sprites
+	frames = new_frames
+	_world_bones.resize(nb)
+	_world_alpha.resize(nb)
+	seek(0)
+	_fit()
+	return true
+
+func _fit() -> void:
+	if not is_instance_valid(_target):
+		return
+	var bounds := _requested_size if _requested_size.x > 0 and _requested_size.y > 0 else _target.size
+	var factor := maxf(0.0, minf(bounds.x / canvas_size.x, bounds.y / canvas_size.y))
+	scale = Vector2.ONE * factor
+	position = (_target.size - canvas_size * factor) * 0.5
+	queue_redraw()
+
+func set_target_size(target_size: Vector2) -> void:
+	_requested_size = target_size
+	_fit()
+
+func restart() -> void:
+	seek(0)
+	resume()
+
+func pause() -> void:
+	playing = false
+	set_process(false)
+
+func resume() -> void:
+	playing = not frames.is_empty()
+	set_process(playing)
+
+func stop() -> void:
+	pause()
+	seek(0)
+
+func seek(frame_index: int) -> void:
+	if frames.is_empty():
+		return
+	current_frame = clampi(frame_index, 0, frames.size() - 1)
+	_clock = float(current_frame) / fps
+	queue_redraw()
+
+func _process(delta: float) -> void:
+	if not playing or frames.is_empty():
+		return
+	_clock += delta
+	var duration := float(frames.size()) / fps
+	if loop:
+		_clock = fposmod(_clock, duration)
+	elif _clock >= duration:
+		_clock = duration
+		pause()
+	var next := mini(int(_clock * fps), frames.size() - 1)
+	if next != current_frame:
+		current_frame = next
+		queue_redraw()
+
+func _draw() -> void:
+	if frames.is_empty():
+		return
+	var frame: Dictionary = frames[current_frame]
+	for i in range(bones.size()):
+		var p: Array = frame["bones"][i]
+		var parent: int = bones[i]["parent"]
+		var transform_local: Transform2D = p[0]
+		var alpha: float = p[1]
+		if parent != NO_BONE:
+			transform_local = _world_bones[parent] * transform_local
+			alpha *= _world_alpha[parent]
+		_world_bones[i] = transform_local
+		_world_alpha[i] = alpha
+	for entry in frame["sprites"]:
+		var sprite: Dictionary = sprites[entry[0]]
+		var pose: Array = entry[1]
+		var t: Transform2D = pose[0]
+		var alpha: float = pose[1]
+		var bone: int = sprite["bone"]
+		if bone != NO_BONE:
+			t = _world_bones[bone] * t
+			alpha *= _world_alpha[bone]
+		if alpha <= 0.0:
+			continue
+		var crop: Rect2 = sprite["crop"]
+		var pivot: Vector2 = sprite["pivot"]
+		draw_set_transform_matrix(t)
+		draw_texture_rect_region(atlases[sprite["atlas"]], Rect2(-pivot, crop.size),
+			crop, Color(1.0, 1.0, 1.0, alpha), false, true)
+	draw_set_transform_matrix(Transform2D.IDENTITY)

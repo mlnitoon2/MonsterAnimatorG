@@ -1,0 +1,9 @@
+/build/
+/out/
+/dist/
+/.vs/
+/.idea/
+CMakeUserPresets.json
+*.user
+*.pdb
+*.ilk

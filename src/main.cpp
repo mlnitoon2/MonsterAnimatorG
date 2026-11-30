@@ -3213,12 +3213,12 @@ void draw(HDC dc) {
     }
     auto emptyHint=[&](RECT area,const wchar_t* title,const wchar_t* sub) {
         if(area.right<=area.left||area.bottom<=area.top)return;
-        FontFamily ff(L"Segoe UI");Font heading(&ff,16,FontStyleBold,UnitPixel),small(&ff,12,FontStyleRegular,UnitPixel);
+        FontFamily ff(L"Segoe UI");Font heading(&ff,16,FontStyleBold,UnitPixel),hintFont(&ff,12,FontStyleRegular,UnitPixel);
         SolidBrush ink(Color(255,211,222,235)),muted(Color(255,146,159,177));
         StringFormat format;format.SetAlignment(StringAlignmentCenter);format.SetLineAlignment(StringAlignmentCenter);
         float x=float(area.left),y=float(area.top),w=float(area.right-area.left),h=float(area.bottom-area.top);
         g.DrawString(title,-1,&heading,RectF(x+8,y+h/2-34,w-16,28),&format,&ink);
-        g.DrawString(sub,-1,&small,RectF(x+12,y+h/2-4,w-24,48),&format,&muted);
+        g.DrawString(sub,-1,&hintFont,RectF(x+12,y+h/2-4,w-24,48),&format,&muted);
     };
     if(showSheet&&!canCrop())emptyHint(atlasView,L"No sprite sheet",L"Import a PNG or drop one here");
     const auto r = rigRect();

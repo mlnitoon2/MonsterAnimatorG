@@ -12,8 +12,8 @@
 namespace mag {
 namespace {
 using Bytes = std::vector<std::uint8_t>;
-constexpr std::uint32_t magic = 0x3947414d, maxProject = 256 * 1024 * 1024, maxClips = 128;
-void check(bool ok, const char* message = "Invalid or oversized MAG9 project") {
+constexpr std::uint32_t magic = 0x5847414d, maxProject = 256 * 1024 * 1024, maxClips = 128;
+void check(bool ok, const char* message = "Invalid or oversized MAGX project") {
     if (!ok) {
         throw std::invalid_argument(message);
     }
@@ -110,8 +110,7 @@ std::uint32_t le(std::span<const std::uint8_t> b, std::size_t offset, int n) {
     }
     return v;
 }
-// MAG7 stores each distinct serialized rig once. Clip bodies contain the MAG4
-// 48-byte header and frames/metadata, but omit the atlas, bone and sprite definitions.
+// MAGX stores identical rigs once. Bodies store a header, sparse events and authored keys.
 Bytes compressBlock(std::span<const std::uint8_t> raw, bool fast) {
     check(raw.size() <= maxPayload);
     Writer w;
@@ -146,12 +145,8 @@ Bytes decompressBlock(std::span<const std::uint8_t> packed) {
 struct Parts {
     Bytes rig, body;
 };
-Parts splitAnimation(const Animation& a, bool fast) {
-    auto encoded = encode(a, fast);
-    Writer block;
-    block.u32(le(encoded, 8, 4));
-    block.data.insert(block.data.end(), encoded.begin() + 16, encoded.end());
-    auto raw = decompressBlock(block.data);
+Parts splitAnimation(const Animation& a) {
+    auto raw=encodePayload(a);
     check(raw.size() >= 48);
     std::size_t end = 48;
     auto skip = [&](std::size_t count, std::size_t tail) {
@@ -176,14 +171,7 @@ Animation joinAnimation(std::span<const std::uint8_t> rig, std::span<const std::
     Bytes raw(body.begin(), body.begin() + 48);
     raw.insert(raw.end(), rig.begin(), rig.end());
     raw.insert(raw.end(), body.begin() + 48, body.end());
-    auto packed = compressBlock(raw, true);
-    Writer out;
-    out.u32(0x3447414d);
-    out.u32(4);
-    out.u32(static_cast<std::uint32_t>(raw.size()));
-    out.u32(static_cast<std::uint32_t>(packed.size() - 4));
-    out.data.insert(out.data.end(), packed.begin() + 4, packed.end());
-    return decode(out.data);
+    return decodePayload(raw);
 }
 } // namespace
 
@@ -213,14 +201,14 @@ std::vector<std::uint8_t> encodeProject(const Project& p, bool fast) {
     check(!p.clips.empty() && p.clips.size() <= maxClips && p.active < p.clips.size());
     Writer w;
     w.u32(magic);
-    w.u32(9);
+    w.u32(10);
     w.u32(p.active);
     w.u32(static_cast<std::uint32_t>(p.clips.size()));
     std::vector<Bytes> rigs, bodies;
     std::vector<std::uint32_t> rigIndices;
     std::uint64_t rawTotal = 0;
     for (const auto& c : p.clips) {
-        auto parts = splitAnimation(c.animation, fast);
+        auto parts = splitAnimation(c.animation);
         rawTotal += parts.rig.size() + parts.body.size();
         check(rawTotal <= maxProject);
         auto it = std::find(rigs.begin(), rigs.end(), parts.rig);
@@ -245,25 +233,26 @@ std::vector<std::uint8_t> encodeProject(const Project& p, bool fast) {
         w.u32(std::bit_cast<std::uint32_t>(c.bpm));
         w.u32(rigIndices[clipIndex]);
         w.blob(bodies[clipIndex++]);
-        w.u32(c.sharedRig ? 1 : 0);
+        Writer meta;
+        meta.u32(c.sharedRig ? 1 : 0);
         check(c.ik.size() <= c.animation.bones.size());
-        w.u32(static_cast<std::uint32_t>(c.ik.size()));
+        meta.u32(static_cast<std::uint32_t>(c.ik.size()));
         for (const auto& [tip, keys] : c.ik) {
             check(tip < c.animation.bones.size() && c.animation.bones[tip].parent != noBone &&
                   c.animation.bones[c.animation.bones[tip].parent].parent != noBone &&
                   !keys.empty() && keys.size() <= c.animation.frames.size());
-            w.u32(tip);
-            w.u32(static_cast<std::uint32_t>(keys.size()));
+            meta.u32(tip);
+            meta.u32(static_cast<std::uint32_t>(keys.size()));
             for (const auto& [frame, pose] : keys) {
                 check(frame < c.animation.frames.size());
-                w.u32(static_cast<std::uint32_t>(frame));
-                w.u32(pose ? 1 : 0);
+                meta.u32(static_cast<std::uint32_t>(frame));
+                meta.u32(pose ? 1 : 0);
                 if (pose) {
                     check(std::isfinite(pose->x) && std::isfinite(pose->y) &&
                           std::abs(pose->x) <= 1000000 && std::abs(pose->y) <= 1000000);
-                    w.u32(std::bit_cast<std::uint32_t>(pose->x));
-                    w.u32(std::bit_cast<std::uint32_t>(pose->y));
-                    w.u32(pose->opacity > 0.5f ? 1 : 0);
+                    meta.u32(std::bit_cast<std::uint32_t>(pose->x));
+                    meta.u32(std::bit_cast<std::uint32_t>(pose->y));
+                    meta.u32(pose->opacity > 0.5f ? 1 : 0);
                 }
                 auto curve = keys.curve(frame);
                 check(static_cast<unsigned>(curve.ease) <= 12 &&
@@ -271,63 +260,57 @@ std::vector<std::uint8_t> encodeProject(const Project& p, bool fast) {
                       curve.x1 <= 1 && curve.x2 >= 0 && curve.x2 <= 1 && std::isfinite(curve.y1) &&
                       std::isfinite(curve.y2) && std::abs(curve.y1) <= 10 &&
                       std::abs(curve.y2) <= 10);
-                w.u32(static_cast<std::uint32_t>(curve.ease));
-                w.u32(static_cast<std::uint32_t>(curve.direction));
+                meta.u32(static_cast<std::uint32_t>(curve.ease));
+                meta.u32(static_cast<std::uint32_t>(curve.direction));
                 for (float v : {curve.x1, curve.y1, curve.x2, curve.y2}) {
-                    w.u32(std::bit_cast<std::uint32_t>(v));
+                    meta.u32(std::bit_cast<std::uint32_t>(v));
                 }
             }
         }
         check(c.meshes.size() <= c.animation.sprites.size());
-        w.u32(static_cast<std::uint32_t>(c.meshes.size()));
+        meta.u32(static_cast<std::uint32_t>(c.meshes.size()));
         std::vector<std::string> meshNames;
         for (const auto& m : c.meshes) {
             check(validMesh(c.animation, m) &&
                       std::find(meshNames.begin(), meshNames.end(), m.sprite) == meshNames.end(),
                   "Invalid mesh binding");
             meshNames.push_back(m.sprite);
-            w.str(m.sprite);
-            w.str(m.firstBone);
-            w.str(m.secondBone);
-            w.str(m.parent);
-            w.u32(m.divisions);
-            w.u32(m.vertical ? 1 : 0);
+            meta.str(m.sprite);
+            meta.str(m.firstBone);
+            meta.str(m.secondBone);
+            meta.str(m.parent);
+            meta.u32(m.divisions);
+            meta.u32(m.vertical ? 1 : 0);
             for (auto v : m.first) {
-                w.u32(std::bit_cast<std::uint32_t>(v));
+                meta.u32(std::bit_cast<std::uint32_t>(v));
             }
             for (auto v : m.second) {
-                w.u32(std::bit_cast<std::uint32_t>(v));
+                meta.u32(std::bit_cast<std::uint32_t>(v));
             }
             auto vertices = m;
             initializeMeshVertices(vertices);
-            w.u32(static_cast<std::uint32_t>(vertices.vertices.size()));
+            meta.u32(static_cast<std::uint32_t>(vertices.vertices.size()));
             for (const auto& v : vertices.vertices) {
                 for (float n : {v.offsetX, v.offsetY, v.weight}) {
-                    w.u32(std::bit_cast<std::uint32_t>(n));
+                    meta.u32(std::bit_cast<std::uint32_t>(n));
                 }
             }
         }
+        rawTotal+=meta.data.size();check(rawTotal<=maxProject);
+        w.blob(compressBlock(meta.data,fast));
     }
     return std::move(w.data);
 }
-Project decodeProject(std::span<const std::uint8_t> b, std::string legacyName) {
+Project decodeProject(std::span<const std::uint8_t> b) {
     check(b.size() >= 4 && b.size() <= maxProject);
     Reader r{b};
-    const auto signature = r.u32();
-    if (signature != magic && signature != 0x3547414d && signature != 0x3647414d &&
-        signature != 0x3747414d && signature != 0x3847414d) {
-        return {{{validName(legacyName) ? legacyName : "idle", decode(b)}}, 0};
-    }
-    const auto version = r.u32();
-    check((signature == magic && version == 9) || (signature == 0x3847414d && version == 8) ||
-          (signature == 0x3747414d && version == 7) || (signature == 0x3647414d && version == 6) ||
-          (signature == 0x3547414d && version == 5));
+    check(r.u32()==magic && r.u32()==10,"Unsupported BIN format. This editor accepts MAGX only.");
     Project p;
     p.active = r.u32();
     auto count = r.u32();
     check(count > 0 && count <= maxClips && p.active < count);
     std::vector<Bytes> rigs;
-    if (version >= 7) {
+    {
         auto n = r.u32();
         check(n > 0 && n <= count);
         std::uint64_t rigTotal = 0;
@@ -343,49 +326,36 @@ Project decodeProject(std::span<const std::uint8_t> b, std::string legacyName) {
     for (unsigned i = 0; i < count; ++i) {
         auto name = r.str();
         float bpm = std::bit_cast<float>(r.u32());
-        if (version == 5) {
-            (void)r.str(); // Legacy audio path intentionally discarded.
-        }
         check(validName(name) && uniqueClipName(p, name) == name && std::isfinite(bpm) &&
               bpm >= 20 && bpm <= 400);
-        Animation animation;
-        if (version >= 7) {
-            auto rig = r.u32();
-            check(rig < rigs.size());
-            auto block = r.blob(maxPayload + 1024 * 1024);
-            check(block.size() >= 4);
-            rawTotal += rigs[rig].size() + le(block, 0, 4);
-            check(rawTotal <= maxProject);
-            auto body = decompressBlock(block);
-            animation = joinAnimation(rigs[rig], body);
-        } else {
-            auto bytes = r.blob(maxPayload + 1024 * 1024);
-            check(bytes.size() >= 16);
-            rawTotal += le(bytes, 8, 4);
-            check(rawTotal <= maxProject);
-            animation = decode(bytes);
-        }
-        Clip clip{std::move(name), std::move(animation), bpm};
-        if (version >= 6) {
-            auto shared = r.u32();
+        auto rig=r.u32();check(rig<rigs.size());
+        auto block=r.blob(maxPayload+1024*1024);check(block.size()>=4);
+        rawTotal+=rigs[rig].size()+le(block,0,4);check(rawTotal<=maxProject);
+        auto body=decompressBlock(block);
+        Clip clip{std::move(name),joinAnimation(rigs[rig],body),bpm};
+        auto packedMetadata=r.blob(maxPayload+1024*1024);
+        check(packedMetadata.size()>=4);rawTotal+=le(packedMetadata,0,4);check(rawTotal<=maxProject);
+        auto metadata=decompressBlock(packedMetadata);Reader reader{metadata};
+        {
+            auto shared = reader.u32();
             check(shared <= 1);
             clip.sharedRig = shared != 0;
-            auto count = r.u32();
+            auto count = reader.u32();
             check(count <= clip.animation.bones.size());
             for (unsigned j = 0; j < count; ++j) {
-                auto tip = r.u32(), n = r.u32();
+                auto tip = reader.u32(), n = reader.u32();
                 check(tip < clip.animation.bones.size() && !clip.ik.contains(tip) && n > 0 &&
                       n <= clip.animation.frames.size());
                 KeyTrack keys;
                 for (unsigned k = 0; k < n; ++k) {
-                    auto frame = r.u32(), visible = r.u32();
+                    auto frame = reader.u32(), visible = reader.u32();
                     check(frame < clip.animation.frames.size() && visible <= 1 &&
                           (keys.empty() || frame > keys.rbegin()->first));
                     if (visible) {
                         Pose target;
-                        target.x = std::bit_cast<float>(r.u32());
-                        target.y = std::bit_cast<float>(r.u32());
-                        auto flip = r.u32();
+                        target.x = std::bit_cast<float>(reader.u32());
+                        target.y = std::bit_cast<float>(reader.u32());
+                        auto flip = reader.u32();
                         check(flip <= 1);
                         target.opacity = float(flip);
                         keys[frame] = target;
@@ -393,63 +363,59 @@ Project decodeProject(std::span<const std::uint8_t> b, std::string legacyName) {
                         keys[frame] = std::nullopt;
                     }
                     Curve curve;
-                    curve.ease = static_cast<Ease>(r.u32());
-                    curve.direction = static_cast<Direction>(r.u32());
-                    curve.x1 = std::bit_cast<float>(r.u32());
-                    curve.y1 = std::bit_cast<float>(r.u32());
-                    curve.x2 = std::bit_cast<float>(r.u32());
-                    curve.y2 = std::bit_cast<float>(r.u32());
+                    curve.ease = static_cast<Ease>(reader.u32());
+                    curve.direction = static_cast<Direction>(reader.u32());
+                    curve.x1 = std::bit_cast<float>(reader.u32());
+                    curve.y1 = std::bit_cast<float>(reader.u32());
+                    curve.x2 = std::bit_cast<float>(reader.u32());
+                    curve.y2 = std::bit_cast<float>(reader.u32());
                     keys.curves[frame] = curve;
                 }
                 clip.ik.emplace(tip, std::move(keys));
             }
         }
-        if (version >= 8) {
-            auto count = r.u32();
+        {
+            auto count = reader.u32();
             check(count <= clip.animation.sprites.size());
             for (unsigned j = 0; j < count; ++j) {
                 MeshBinding m;
-                m.sprite = r.str();
-                m.firstBone = r.str();
-                m.secondBone = r.str();
-                m.parent = r.str();
-                m.divisions = r.u32();
-                auto vertical = r.u32();
+                m.sprite = reader.str();
+                m.firstBone = reader.str();
+                m.secondBone = reader.str();
+                m.parent = reader.str();
+                m.divisions = reader.u32();
+                auto vertical = reader.u32();
                 check(vertical <= 1);
                 m.vertical = vertical != 0;
                 for (auto& v : m.first) {
-                    v = std::bit_cast<float>(r.u32());
+                    v = std::bit_cast<float>(reader.u32());
                 }
                 for (auto& v : m.second) {
-                    v = std::bit_cast<float>(r.u32());
+                    v = std::bit_cast<float>(reader.u32());
                 }
-                if (version >= 9) {
-                    auto n = r.u32();
+                {
+                    auto n = reader.u32();
                     check(m.divisions >= 2 && m.divisions <= 32 && n == (m.divisions + 1) * 2);
                     m.vertices.resize(n);
                     for (auto& v : m.vertices) {
-                        v.offsetX = std::bit_cast<float>(r.u32());
-                        v.offsetY = std::bit_cast<float>(r.u32());
-                        v.weight = std::bit_cast<float>(r.u32());
+                        v.offsetX = std::bit_cast<float>(reader.u32());
+                        v.offsetY = std::bit_cast<float>(reader.u32());
+                        v.weight = std::bit_cast<float>(reader.u32());
                     }
-                } else {
-                    initializeMeshVertices(m);
                 }
                 check(validMesh(clip.animation, m), "Invalid mesh binding");
                 clip.meshes.push_back(std::move(m));
             }
         }
+        check(reader.pos==metadata.size());
         p.clips.push_back(std::move(clip));
     }
     check(r.pos == b.size());
-    if (version >= 6) {
-        (void)encodeProject(p, true); // Validate editor metadata as well.
-    }
+    (void)encodeProject(p,true); // Validate editor metadata as well.
     return p;
 }
 Project importProject(const std::filesystem::path& path) {
-    auto name = path.stem().u8string();
-    return decodeProject(readFile(path, maxProject), std::string(name.begin(), name.end()));
+    return decodeProject(readFile(path,maxProject));
 }
 void exportProject(const std::filesystem::path& path, const Project& p) {
     auto copy = p;

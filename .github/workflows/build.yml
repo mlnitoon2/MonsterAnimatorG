@@ -62,7 +62,7 @@ jobs:
         shell: pwsh
         run: |
           $exe = Resolve-Path build/Release/MonsterAnimatorG.exe
-          $fixture = Resolve-Path build/interop.bin.mag9.bin
+          $fixture = Resolve-Path build/interop.bin.magx.bin
           $process = Start-Process -FilePath $exe -ArgumentList @('--smoke-test', ('"' + $fixture + '"')) -PassThru -Wait
           if ($process.ExitCode -ne 0) { throw "Editor smoke test failed: $($process.ExitCode)" }
 
@@ -81,8 +81,8 @@ jobs:
           Copy-Item MonsterAnimatorG.gd tests/godot/MonsterAnimatorG.gd
           $godot = Resolve-Path godot-runtime/Godot_v4.4.1-stable_win64_console.exe
           $fixture = Resolve-Path build/interop.bin
-          & $godot --headless --path tests/godot --editor --import
-          if ($LASTEXITCODE -ne 0) { throw "Godot import failed" }
+          # A standalone preload must work before Godot registers any global script classes.
+          if (Test-Path tests/godot/.godot) { Remove-Item tests/godot/.godot -Recurse -Force }
           $output = & $godot --headless --path tests/godot --quit-after 300 --script test.gd -- $fixture 2>&1
           $output | Write-Host
           if ($LASTEXITCODE -ne 0 -or ($output -join "`n") -notmatch "MAG_INTEROP_OK" -or ($output -join "`n") -match "SCRIPT ERROR|Parse Error") { throw "Godot interoperability test failed" }

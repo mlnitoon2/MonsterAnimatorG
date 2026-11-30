@@ -36,7 +36,7 @@ func _run() -> void:
 		return
 	player.seek(1)
 	await process_frame
-	if player.current_frame != 1:
+	if player.current_frame != 1 or player.frames[1]["sprites"][0][0] != 1 or player.frames[1]["sprites"][0][1][0].origin != Vector2(4,5):
 		quit(6)
 		return
 	player.restart()
@@ -45,7 +45,7 @@ func _run() -> void:
 		quit(7)
 		return
 	player.stop()
-	var multi = Player.play(args[0] + ".mag9.bin", panel, Vector2(100, 80), asset_root, "singing")
+	var multi = Player.play(args[0] + ".magx.bin", panel, Vector2(100, 80), asset_root, "singing")
 	if multi == null:
 		quit(9)
 		return
@@ -88,14 +88,6 @@ func _run() -> void:
 	multi._process(0.2)
 	if not multi._fade_source.is_empty():
 		quit(15)
-		return
-	var old = Player.play(args[0] + ".legacy.bin", panel, Vector2(100, 80), asset_root)
-	if old == null or old.current_clip != "idle":
-		quit(16)
-		return
-	var mag8 = Player.play(args[0] + ".mag8.bin", panel, Vector2(100, 80), asset_root, "singing")
-	if mag8 == null or mag8.meshes[1]["vertices"][0].z != 0.0 or mag8.meshes[1]["vertices"][-1].z != 1.0:
-		quit(20)
 		return
 	panel.queue_free()
 	await process_frame

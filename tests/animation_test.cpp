@@ -219,8 +219,7 @@ int main(int argc, char** argv) {
         mag::encodeProject(reopened) != bundle) {
         return 31;
     }
-    if (mag::decodeProject(data, "legacy").clips[0].name != "legacy" ||
-        mag::uniqueClipName(combined, "idle") != "idle_2") {
+    if (mag::uniqueClipName(combined, "idle") != "idle_2") {
         return 32;
     }
     auto badBundle = bundle;
@@ -250,32 +249,25 @@ int main(int argc, char** argv) {
         std::abs(far.middle.rotation) > 0.001f) {
         return 36;
     }
-    // Verify legacy MAG5 audio metadata is discarded when upgraded to MAG6.
-    std::vector<std::uint8_t> legacy;
-    auto put = [&](std::uint32_t n) {
-        for (int i = 0; i < 4; ++i) {
-            legacy.push_back(static_cast<std::uint8_t>(n >> (8 * i)));
-        }
-    };
-    auto str = [&](const std::string& s) {
-        put(static_cast<std::uint32_t>(s.size()));
-        legacy.insert(legacy.end(), s.begin(), s.end());
-    };
-    put(0x3547414d);
-    put(5);
-    put(0);
-    put(1);
-    str("idle");
-    put(0x42f00000);
-    str("gfx/song.wav");
-    put(static_cast<std::uint32_t>(data.size()));
-    legacy.insert(legacy.end(), data.begin(), data.end());
-    auto migrated = mag::encodeProject(mag::decodeProject(legacy));
-    const std::string unwanted = "gfx/song.wav";
-    if (std::search(migrated.begin(), migrated.end(), unwanted.begin(), unwanted.end()) !=
-        migrated.end()) {
-        return 39;
+    // Every previous project signature, and the internal payload wrapper, is rejected.
+    for(unsigned version=1;version<=9;++version){
+        auto old=bundle;old[3]=static_cast<std::uint8_t>('0'+version);old[4]=static_cast<std::uint8_t>(version);
+        try{mag::decodeProject(old);return 39;}catch(const std::invalid_argument&){}
     }
+    try{mag::decodeProject(data);return 43;}catch(const std::invalid_argument&){}
+    // Static frames occupy no event bytes; a long hold retains full sample count.
+    auto held=a;held.boneKeys.clear();held.spriteKeys.clear();held.frames.assign(1000,a.frames[0]);
+    auto heldBytes=mag::encodePayload(held);auto heldDecoded=mag::decodePayload(heldBytes);
+    if(heldBytes.size()>512||heldDecoded.frames.size()!=1000)return 66;
+    // Exact signed zeros, channel changes, disappearing sprites and draw-order changes.
+    auto motion=held;motion.frames.resize(120);
+    for(unsigned i=0;i<motion.frames.size();++i){
+        auto& f=motion.frames[i];f.bones[0].x=float(i)*0.125f;f.bones[0].rotation=i%2?-0.0f:0.0f;
+        if(i%3==0)f.sprites.clear();else if(i%3==1)f.sprites={{1,{float(i),-2,0.3f,1,1,0.75f}},{0,{}}};else f.sprites={{0,{}},{1,{float(i),-2,0.3f,1,1,0.75f}}};
+    }
+    auto motionBytes=mag::encodePayload(motion);auto exact=mag::decodePayload(motionBytes);
+    if(mag::encodePayload(exact)!=motionBytes||!std::signbit(exact.frames[1].bones[0].rotation)||exact.frames[1].sprites[0].sprite!=1||!exact.frames[3].sprites.empty())return 67;
+    if(motionBytes.size()>=120*(4+24*2+28*2))return 79;
     arm.frames.resize(11, arm.frames.front());
     for (std::uint32_t i = 0; i < arm.bones.size(); ++i) {
         arm.boneKeys.push_back(mag::captureTrack(arm, {true, i}));
@@ -450,22 +442,6 @@ int main(int argc, char** argv) {
             mag::encodeProject(loaded) != projectBytes) {
             return 65;
         }
-        auto old8 = projectBytes;
-        old8.resize(old8.size() - 4 - 18 * 12);
-        old8[3] = '8';
-        old8[4] = 8;
-        auto migrated8 = mag::decodeProject(old8);
-        if (migrated8.clips[1].meshes[0].vertices[0].weight != 0 ||
-            migrated8.clips[1].meshes[0].vertices.back().weight != 1) {
-            return 66;
-        }
-        std::ofstream legacyMesh(fixture.string() + ".mag8.bin", std::ios::binary);
-        legacyMesh.write(reinterpret_cast<const char*>(old8.data()),
-                         static_cast<std::streamsize>(old8.size()));
-        legacyMesh.close();
-        if (!legacyMesh) {
-            return 67;
-        }
         auto corrupt = runtime;
         corrupt.clips[1].meshes[0].vertices[0].weight = -1;
         try {
@@ -494,14 +470,7 @@ int main(int argc, char** argv) {
         if (mag::decodeProject(projectBytes).clips[1].animation.fps != 48) {
             return 51;
         }
-        std::ofstream oldFile(fixture.string() + ".legacy.bin", std::ios::binary);
-        oldFile.write(reinterpret_cast<const char*>(legacy.data()),
-                      static_cast<std::streamsize>(legacy.size()));
-        oldFile.close();
-        if (!oldFile) {
-            return 43;
-        }
-        std::ofstream projectFile(fixture.string() + ".mag9.bin", std::ios::binary);
+        std::ofstream projectFile(fixture.string() + ".magx.bin", std::ios::binary);
         projectFile.write(reinterpret_cast<const char*>(projectBytes.data()),
                           static_cast<std::streamsize>(projectBytes.size()));
         projectFile.close();
@@ -522,9 +491,9 @@ int main(int argc, char** argv) {
             std::abs(wave.duration - 0.0005) > 0.0000001) {
             return 38;
         }
-        std::ofstream file(argv[1], std::ios::binary);
-        file.write(reinterpret_cast<const char*>(data.data()),
-                   static_cast<std::streamsize>(data.size()));
+        auto single=mag::encodeProject(mag::Project{{{"idle",a}},0});
+        std::ofstream file(argv[1],std::ios::binary);
+        file.write(reinterpret_cast<const char*>(single.data()),static_cast<std::streamsize>(single.size()));
         if (!file) {
             return 6;
         }

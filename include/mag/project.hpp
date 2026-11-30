@@ -31,13 +31,11 @@ struct Project {
     std::vector<Clip> clips;
     std::uint32_t active = 0;
 };
-// MAG9: header (magic, version, active, clips), count of distinct rigs, compressed
-// rig blocks, then named clips with BPM, rig index, compressed animation body,
-// shared-rig flag and IK tracks. Each block is length-prefixed and starts with
-// its raw u32 size. Each clip then has mesh bindings with per-vertex offsets and weights. MAG5-MAG8
-// accepted.
+// MAGX (10): magic, version, active, clip count, shared compressed rig blocks.
+// Each clip stores name, BPM, rig index, compressed sparse animation body and
+// compressed IK/mesh metadata. Only MAGX is supported. No audio or texture bytes.
 std::vector<std::uint8_t> encodeProject(const Project& project, bool fast = false);
-Project decodeProject(std::span<const std::uint8_t> bytes, std::string legacyName = "idle");
+Project decodeProject(std::span<const std::uint8_t> bytes);
 Project importProject(const std::filesystem::path& path);
 void exportProject(const std::filesystem::path& path, const Project& project);
 std::string uniqueClipName(const Project& project, std::string name);

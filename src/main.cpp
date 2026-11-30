@@ -1529,7 +1529,7 @@ void exportBin() {
     }
     addRecent(path);
     dirty = false;
-    status(L"Exported MAG9: all clips, keys, IK and painted meshes; no audio.");
+    status(L"Exported MAGX: all clips, keys, IK and painted meshes; no audio.");
 }
 RectF fitted(const RECT& r, float w, float h) {
     const float s = std::min(float(r.right - r.left) / w, float(r.bottom - r.top) / h);
@@ -3937,7 +3937,7 @@ void setupTooltips() {
     }
     SendMessageW(tooltipWindow, TTM_SETMAXTIPWIDTH, 0, 350);
     const std::pair<int, const wchar_t*> tips[] = {
-        {ImportBin, L"Open MAG3 through MAG9 BIN projects. All clips are loaded."},
+        {ImportBin, L"Open current MAGX BIN projects. Older formats are unsupported."},
         {ExportBin, L"Export one compressed BIN for every named clip; no texture or audio bytes."},
         {RootPath, L"Game asset root containing relative paths such as gfx/monsters/sheet.png."},
         {ImportSheet, L"Import a PNG under the asset root."},
@@ -4581,8 +4581,8 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             case AboutApp:
                 MessageBoxW(
                     w,
-                    L"MonsterAnimatorG 1.1.0\nNative Windows animation studio\nMAG3-MAG9 import / "
-                    L"MAG9 export\nExternal texture paths; reference audio never saved.",
+                    L"MonsterAnimatorG 1.2.0\nNative Windows animation studio\nMAGX only / "
+                    L"MAGX export\nExternal texture paths; reference audio never saved.",
                     L"About", MB_OK);
                 break;
             case PrevFrame:
@@ -5275,7 +5275,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         CoUninitialize();
         return 1;
     }
-    HWND w = CreateWindowExW(0, wc.lpszClassName, L"MonsterAnimatorG 1.1 - Animation Studio",
+    HWND w = CreateWindowExW(0, wc.lpszClassName, L"MonsterAnimatorG 1.2 - Animation Studio",
                              WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT,
                              1440, 880, nullptr, nullptr, instance, nullptr);
     if (!w) {

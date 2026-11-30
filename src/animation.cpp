@@ -1,6 +1,7 @@
 #include "mag/animation.hpp"
 #include <zlib.h>
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <chrono>
 #include <cmath>
@@ -12,7 +13,7 @@
 namespace mag {
 namespace {
 using Bytes = std::vector<std::uint8_t>;
-constexpr std::uint32_t magic = 0x3447414d;
+constexpr std::uint32_t magic = 0x4147414d;
 constexpr std::uint32_t maxFrames = 100000, maxSprites = 10000, maxBones = 1024, maxAtlases = 64,
                         maxName = 1024;
 static_assert(sizeof(float) == 4 && std::numeric_limits<float>::is_iec559);
@@ -26,6 +27,8 @@ struct Writer {
     void room(std::size_t count) {
         check(count <= maxPayload - data.size());
     }
+    void u8(std::uint8_t v){room(1);data.push_back(v);}
+    void var(std::uint32_t v){while(v>=128){u8(static_cast<std::uint8_t>(v)|128);v>>=7;}u8(static_cast<std::uint8_t>(v));}
     void u32(std::uint32_t v) {
         room(4);
         for (unsigned i = 0; i < 32; i += 8) {
@@ -63,6 +66,8 @@ struct Reader {
     std::size_t left() const {
         return bytes.size() - pos;
     }
+    std::uint8_t u8(){check(left()>=1);return bytes[pos++];}
+    std::uint32_t var(){std::uint32_t v=0;for(unsigned i=0;i<5;++i){auto b=u8();check(i!=4||b<=15);v|=std::uint32_t(b&127)<<(7*i);if(!(b&128)){check(i==0||b!=0);return v;}}check(false);return 0;}
     std::uint32_t u32() {
         check(left() >= 4);
         std::uint32_t v = 0;
@@ -100,6 +105,25 @@ void limits(const Animation& a) {
     check(a.fps > 0 && a.fps <= 240 && a.width > 0 && a.height > 0 && a.width <= 8192 &&
           a.height <= 8192 && a.atlases.size() <= maxAtlases && a.bones.size() <= maxBones &&
           a.sprites.size() <= maxSprites && !a.frames.empty() && a.frames.size() <= maxFrames);
+}
+using Words=std::array<std::uint32_t,6>;
+Words words(const Pose& p){
+    Words out{};unsigned i=0;
+    for(float v:{p.x,p.y,p.rotation,p.scaleX,p.scaleY,p.opacity}){
+        check(std::isfinite(v)&&std::abs(v)<=1000000);out[i++]=std::bit_cast<std::uint32_t>(v);
+    }
+    check(p.opacity>=0&&p.opacity<=1);return out;
+}
+Pose fromWords(const Words& w){return {std::bit_cast<float>(w[0]),std::bit_cast<float>(w[1]),std::bit_cast<float>(w[2]),std::bit_cast<float>(w[3]),std::bit_cast<float>(w[4]),std::bit_cast<float>(w[5])};}
+void delta(Writer& w,const Words& before,const Words& after){
+    unsigned mask=0;for(unsigned i=0;i<6;++i)if(before[i]!=after[i])mask|=1u<<i;
+    check(mask!=0);w.u8(static_cast<std::uint8_t>(mask));
+    for(unsigned i=0;i<6;++i)if(mask&(1u<<i))w.var(before[i]^after[i]);
+}
+void delta(Reader& r,Words& value){
+    auto mask=r.u8();check(mask>0&&mask<64);
+    for(unsigned i=0;i<6;++i)if(mask&(1u<<i)){auto x=r.var();check(x!=0);value[i]^=x;}
+    (void)words(fromWords(value));
 }
 Bytes payload(const Animation& a) {
     limits(a);
@@ -144,21 +168,37 @@ Bytes payload(const Animation& a) {
         w.f32(s.pivotX);
         w.f32(s.pivotY);
     }
+    // Initial state: identity bones/sprites and no visible sprites. A frame with
+    // no change needs no record. Draw order is independent of channel state.
+    std::vector<Words> boneState(a.bones.size(),words(Pose{})),spriteState(a.sprites.size(),words(Pose{}));
+    std::vector<std::uint32_t> order;
     std::vector<bool> seen(a.sprites.size());
-    for (const auto& frame : a.frames) {
-        check(frame.bones.size() == a.bones.size() && frame.sprites.size() <= a.sprites.size());
-        for (const auto& p : frame.bones) {
-            w.pose(p);
+    Writer events;std::uint32_t eventCount=0,previous=0;
+    std::uint64_t expanded=0;
+    for(std::uint32_t i=0;i<a.frames.size();++i){
+        const auto& f=a.frames[i];
+        check(f.bones.size()==a.bones.size()&&f.sprites.size()<=a.sprites.size());
+        expanded+=4+24*f.bones.size()+28*f.sprites.size();check(expanded<=maxPayload);
+        Writer bones,sprites;std::uint32_t nb=0,ns=0;
+        for(std::uint32_t j=0;j<f.bones.size();++j){
+            auto next=words(f.bones[j]);if(next==boneState[j])continue;
+            bones.var(j);delta(bones,boneState[j],next);boneState[j]=next;++nb;
         }
-        w.u32(static_cast<std::uint32_t>(frame.sprites.size()));
-        std::fill(seen.begin(), seen.end(), false);
-        for (const auto& s : frame.sprites) {
-            check(s.sprite < a.sprites.size() && !seen[s.sprite]);
-            seen[s.sprite] = true;
-            w.u32(s.sprite);
-            w.pose(s.pose);
+        std::fill(seen.begin(),seen.end(),false);std::vector<std::uint32_t> nextOrder;
+        for(const auto& s:f.sprites){
+            check(s.sprite<a.sprites.size()&&!seen[s.sprite]);seen[s.sprite]=true;nextOrder.push_back(s.sprite);
+            auto next=words(s.pose);if(next==spriteState[s.sprite])continue;
+            sprites.var(s.sprite);delta(sprites,spriteState[s.sprite],next);spriteState[s.sprite]=next;++ns;
         }
+        bool changed=nextOrder!=order;
+        if(!nb&&!ns&&!changed)continue;
+        events.var(i-previous);previous=i;++eventCount;
+        events.var(nb);events.room(bones.data.size());events.data.insert(events.data.end(),bones.data.begin(),bones.data.end());
+        events.u8(changed?1:0);
+        if(changed){events.var(static_cast<std::uint32_t>(nextOrder.size()));for(auto id:nextOrder)events.var(id);order=std::move(nextOrder);}
+        events.var(ns);events.room(sprites.data.size());events.data.insert(events.data.end(),sprites.data.begin(),sprites.data.end());
     }
+    w.u32(eventCount);w.room(events.data.size());w.data.insert(w.data.end(),events.data.begin(),events.data.end());
     Writer meta;
     if (!a.boneKeys.empty() || !a.spriteKeys.empty()) {
         check(a.boneKeys.size() == a.bones.size() && a.spriteKeys.size() == a.sprites.size());
@@ -202,6 +242,7 @@ std::uint64_t now() {
 }
 } // namespace
 
+std::vector<std::uint8_t> encodePayload(const Animation& a){return payload(a);}
 std::vector<std::uint8_t> encode(const Animation& a, bool fast) {
     const auto raw = payload(a);
     uLongf size = compressBound(static_cast<uLong>(raw.size()));
@@ -222,8 +263,7 @@ std::vector<std::uint8_t> encode(const Animation& a, bool fast) {
 Animation decode(std::span<const std::uint8_t> bytes) {
     Reader header{bytes};
     const auto signature = header.u32(), version = header.u32();
-    check((signature == magic && version == formatVersion) ||
-          (signature == 0x3347414d && version == 3));
+    check(signature == magic && version == formatVersion);
     const auto rawSize = header.u32(), packedSize = header.u32();
     check(rawSize >= 48 && rawSize <= maxPayload && packedSize == header.left() &&
           packedSize <= compressBound(rawSize));
@@ -232,6 +272,10 @@ Animation decode(std::span<const std::uint8_t> bytes) {
     uLong in = packedSize;
     check(uncompress2(raw.data(), &out, bytes.data() + 16, &in) == Z_OK && out == rawSize &&
           in == packedSize);
+    return decodePayload(raw);
+}
+Animation decodePayload(std::span<const std::uint8_t> raw){
+    check(raw.size()>=48&&raw.size()<=maxPayload);
     Reader r{raw};
     Animation a;
     a.builddate = r.u64();
@@ -264,20 +308,38 @@ Animation decode(std::span<const std::uint8_t> bytes) {
         s.pivotY = r.f32();
         a.sprites.push_back(std::move(s));
     }
-    check(nf <= r.left() / (4 + 24 * nb));
-    for (std::uint32_t i = 0; i < nf; ++i) {
-        Frame f;
-        for (std::uint32_t j = 0; j < nb; ++j) {
-            f.bones.push_back(r.pose());
+    check(std::uint64_t(nf)*(4+24ull*nb)<=maxPayload);
+    auto count=r.u32();check(count<=nf);
+    std::vector<Words> boneState(nb,words(Pose{})),spriteState(ns,words(Pose{}));
+    std::vector<std::uint32_t> order;
+    std::vector<bool> seen(std::max(nb,ns));
+    std::uint32_t eventFrame=0;
+    std::uint64_t expanded=0;
+    auto append=[&](std::uint32_t until){
+        while(a.frames.size()<until){
+            expanded+=4+24ull*nb+28ull*order.size();check(expanded<=maxPayload);
+            Frame f;f.bones.reserve(nb);f.sprites.reserve(order.size());
+            for(const auto& v:boneState)f.bones.push_back(fromWords(v));
+            for(auto id:order)f.sprites.push_back({id,fromWords(spriteState[id])});
+            a.frames.push_back(std::move(f));
         }
-        const auto n = r.u32();
-        check(n <= ns && n <= r.left() / 28);
-        for (std::uint32_t j = 0; j < n; ++j) {
-            f.sprites.push_back({r.u32(), r.pose()});
+    };
+    for(std::uint32_t i=0;i<count;++i){
+        auto gap=r.var();check((i==0||gap>0)&&gap<nf-eventFrame);eventFrame+=gap;append(eventFrame);
+        auto changes=r.var();check(changes<=nb);
+        std::fill(seen.begin(),seen.end(),false);
+        for(std::uint32_t j=0;j<changes;++j){auto id=r.var();check(id<nb&&!seen[id]);seen[id]=true;delta(r,boneState[id]);}
+        auto changed=r.u8();check(changed<=1);
+        if(changed){
+            auto n=r.var();check(n<=ns);order.clear();std::fill(seen.begin(),seen.end(),false);
+            for(std::uint32_t j=0;j<n;++j){auto id=r.var();check(id<ns&&!seen[id]);seen[id]=true;order.push_back(id);}
         }
-        a.frames.push_back(std::move(f));
+        auto sprites=r.var();check(sprites<=ns);std::fill(seen.begin(),seen.end(),false);
+        for(std::uint32_t j=0;j<sprites;++j){auto id=r.var();check(id<ns&&!seen[id]);seen[id]=true;delta(r,spriteState[id]);}
+        check(changes||changed||sprites);
     }
-    if (version == 4) {
+    append(nf);
+    {
         auto bytes = r.blob(maxPayload);
         if (!bytes.empty()) {
             Reader m{bytes};
@@ -336,20 +398,6 @@ bool validAssetPath(const std::string& path) {
         start = end + 1;
     }
 }
-Animation importBin(const std::filesystem::path& path) {
-    std::ifstream file(path, std::ios::binary | std::ios::ate);
-    const auto len = file.tellg();
-    if (!file || len < 16 || len > static_cast<std::streamoff>(maxPayload + 1024 * 1024)) {
-        throw std::runtime_error("Invalid BIN size");
-    }
-    Bytes data(static_cast<std::size_t>(len));
-    file.seekg(0);
-    if (!file.read(reinterpret_cast<char*>(data.data()),
-                   static_cast<std::streamsize>(data.size()))) {
-        throw std::runtime_error("Could not read BIN");
-    }
-    return decode(data);
-}
 void initialize(Animation& a) {
     if (!a.creationdate) {
         a.creationdate = now();
@@ -407,20 +455,5 @@ Animation spriteSheet(Atlas atlas, std::uint32_t cw, std::uint32_t ch, std::uint
         a.frames.push_back({{Pose{}}, {{i, Pose{}}}});
     }
     return a;
-}
-void exportBin(const std::filesystem::path& path, const Animation& animation) {
-    auto a = animation;
-    a.builddate = now();
-    if (!a.creationdate) {
-        a.creationdate = a.builddate;
-    }
-    const auto bytes = encode(a);
-    std::ofstream out(path, std::ios::binary | std::ios::trunc);
-    out.write(reinterpret_cast<const char*>(bytes.data()),
-              static_cast<std::streamsize>(bytes.size()));
-    out.close();
-    if (!out) {
-        throw std::runtime_error("Could not write animation file");
-    }
 }
 } // namespace mag

@@ -1,10 +1,10 @@
 class_name MonsterAnimatorG
 extends Node2D
-## Standalone MAG3/MAG4/MAG5/MAG6/MAG7/MAG8/MAG9 player. Example:
+## Standalone MAGX (10) player. Example:
 ## var animation = MonsterAnimatorG.play("res://monster.bin", $Panel, Vector2(320, 240))
 
-const MAGIC := 0x3447414d
-const VERSION := 4
+const MAGIC := 0x5847414d
+const VERSION := 10
 const NO_BONE := 0xffffffff
 const MAX_PAYLOAD := 128 * 1024 * 1024
 
@@ -18,6 +18,29 @@ class Reader:
 
 	func remaining() -> int:
 		return bytes.size() - offset
+
+	func u8() -> int:
+		if remaining() < 1:
+			valid = false
+			return 0
+		var v := int(bytes[offset])
+		offset += 1
+		return v
+
+	func varuint() -> int:
+		var value := 0
+		for i in range(5):
+			var b := u8()
+			if not valid or (i == 4 and b > 15):
+				valid = false
+				return 0
+			value |= (b & 127) << (i * 7)
+			if b < 128:
+				if i > 0 and b == 0:
+					valid = false
+				return value
+		valid = false
+		return 0
 
 	func u32() -> int:
 		if remaining() < 4:
@@ -95,11 +118,11 @@ var _world_bones: Array[Transform2D] = []
 var _world_alpha: Array[float] = []
 
 ## Returns a player owned by the panel, or null on failure. Zero size fits the panel.
-static func play(bin_path: String, panel: Control, target_size: Vector2 = Vector2.ZERO, asset_root: String = "res://", clip_name: String = "") -> MonsterAnimatorG:
+static func play(bin_path: String, panel: Control, target_size: Vector2 = Vector2.ZERO, asset_root: String = "res://", clip_name: String = "") -> Node2D:
 	if not is_instance_valid(panel):
 		push_error("MonsterAnimatorG: a valid Panel or Control is required")
 		return null
-	var player := MonsterAnimatorG.new()
+	var player = new()
 	if not player.load_bin(bin_path, asset_root, clip_name):
 		player.free()
 		return null
@@ -148,131 +171,106 @@ func load_bin(bin_path: String, asset_root: String = "res://", clip_name: String
 	return load_bytes(file.get_buffer(file.get_length()), asset_root, clip_name)
 
 func load_bytes(data: PackedByteArray, asset_root: String = "res://", clip_name: String = "") -> bool:
-	if data.size() < 4:
-		return _fail("truncated animation")
-	var magic := data.decode_u32(0)
-	if magic != 0x3547414d and magic != 0x3647414d and magic != 0x3747414d and magic != 0x3847414d and magic != 0x3947414d:
-		if not clip_name.is_empty() and clip_name != "idle":
-			return _fail("legacy BIN has only the idle clip")
-		if not _load_single(data, asset_root):
-			return false
-		_clip_data = []
-		clip_names = PackedStringArray(["idle"])
-		current_clip = "idle"
-		bpm = 120.0
-		_fade_source.clear()
-		_asset_root = asset_root
-		return true
-	if data.size() > 256 * 1024 * 1024:
-		return _fail("project too large")
+	if data.size() < 20 or data.size() > 256 * 1024 * 1024:
+		return _fail("invalid project size")
 	var r := Reader.new(data)
-	r.u32()
-	var version := r.u32()
-	if not ((magic == 0x3547414d and version == 5) or (magic == 0x3647414d and version == 6) or (magic == 0x3747414d and version == 7) or (magic == 0x3847414d and version == 8) or (magic == 0x3947414d and version == 9)):
-		return _fail("unsupported project version")
+	if r.u32() != MAGIC or r.u32() != VERSION:
+		return _fail("unsupported BIN format; MAGX required")
 	var active := r.u32()
 	var count := r.u32()
 	if not r.valid or count < 1 or count > 128 or active >= count:
 		return _fail("invalid clip directory")
 	var rig_blocks: Array[PackedByteArray] = []
-	if version >= 7:
-		var rig_count := r.u32()
-		if not r.valid or rig_count < 1 or rig_count > count:
-			return _fail("invalid rig directory")
-		for i in range(rig_count):
-			var block := r.blob(MAX_PAYLOAD + 1024 * 1024)
-			if not r.valid or block.size() < 4 or block.decode_u32(0) > MAX_PAYLOAD:
-				return _fail("invalid rig block")
-			rig_blocks.append(block)
+	var rig_count := r.u32()
+	if not r.valid or rig_count < 1 or rig_count > count:
+		return _fail("invalid rig directory")
+	for i in range(rig_count):
+		var block := r.blob(MAX_PAYLOAD + 1024 * 1024)
+		if not r.valid or block.size() < 4 or block.decode_u32(0) > MAX_PAYLOAD:
+			return _fail("invalid rig block")
+		rig_blocks.append(block)
 	var entries: Array[Dictionary] = []
 	var names := PackedStringArray()
 	var total := 0
 	for i in range(count):
 		var name := r.name_string()
 		var tempo := r.f32()
-		if version == 5:
-			r.name_string() # Discard the obsolete audio reference.
-		var rig_id := r.u32() if version >= 7 else -1
+		var rig_id := r.u32()
 		var payload := r.blob(MAX_PAYLOAD + 1024 * 1024)
-		if not r.valid or name.is_empty() or names.has(name) or tempo < 20 or tempo > 400:
+		if not r.valid or name.is_empty() or names.has(name) or tempo < 20 or tempo > 400 or rig_id >= rig_blocks.size() or payload.size() < 4 or payload.decode_u32(0) < 48:
 			return _fail("invalid clip entry")
-		var entry := {"name":name,"bpm":tempo,"data":payload}
-		if version >= 7:
-			if rig_id < 0 or rig_id >= rig_blocks.size() or payload.size() < 4 or payload.decode_u32(0) < 48:
-				return _fail("invalid clip block")
-			var rig := rig_blocks[rig_id]
-			var raw_length := payload.decode_u32(0) + rig.decode_u32(0)
-			if raw_length > MAX_PAYLOAD:
-				return _fail("clip data too large")
-			total += raw_length
-			entry["rig"] = rig
-		else:
-			if payload.size() < 16 or payload.decode_u32(0) != 0x3447414d or payload.decode_u32(4) != 4:
-				return _fail("invalid clip payload")
-			total += payload.decode_u32(8)
+		var rig := rig_blocks[rig_id]
+		var raw_length := payload.decode_u32(0) + rig.decode_u32(0)
+		if raw_length > MAX_PAYLOAD:
+			return _fail("clip data too large")
+		var metadata := r.blob(MAX_PAYLOAD + 1024 * 1024)
+		if not r.valid or metadata.size() < 4 or metadata.decode_u32(0) < 12 or metadata.decode_u32(0) > MAX_PAYLOAD:
+			return _fail("invalid clip metadata")
+		total += raw_length + metadata.decode_u32(0)
 		if total > 256 * 1024 * 1024:
 			return _fail("project data too large")
+		var entry := {"name":name,"bpm":tempo,"data":payload,"rig":rig}
 		names.append(name)
 		entries.append(entry)
-		if version >= 6:
-			var shared := r.u32()
-			var tracks := r.u32()
-			if not r.valid or shared > 1 or tracks > 1024:
-				return _fail("invalid IK metadata")
-			for j in range(tracks):
-				r.u32() # tip
-				var keys := r.u32()
-				if not r.valid or keys < 1 or keys > 100000:
-					return _fail("invalid IK track")
-				for k in range(keys):
-					r.u32() # frame
-					var visible := r.u32()
-					if not r.valid or visible > 1:
-						return _fail("invalid IK key")
-					if visible == 1:
-						r.f32()
-						r.f32()
-						if r.u32() > 1:
-							return _fail("invalid IK bend")
-					var easing := r.u32()
-					var direction := r.u32()
-					var x1 := r.f32()
-					var y1 := r.f32()
-					var x2 := r.f32()
-					var y2 := r.f32()
-					if not r.valid or easing > 12 or direction > 3 or x1 < 0 or x1 > 1 or x2 < 0 or x2 > 1 or absf(y1) > 10 or absf(y2) > 10:
-						return _fail("invalid IK curve")
-		if version >= 8:
-			var mesh_count := r.u32()
-			if mesh_count > 10000:
-				return _fail("too many meshes")
-			var mesh_data := {}
-			for j in range(mesh_count):
-				var sprite_name := r.name_string()
-				var first := r.name_string()
-				var second := r.name_string()
-				var parent := r.name_string()
-				var divisions := r.u32()
-				var vertical := r.u32()
-				var a := Transform2D(Vector2(r.f32(), r.f32()), Vector2(r.f32(), r.f32()), Vector2(r.f32(), r.f32()))
-				var b := Transform2D(Vector2(r.f32(), r.f32()), Vector2(r.f32(), r.f32()), Vector2(r.f32(), r.f32()))
-				if not r.valid or sprite_name.is_empty() or mesh_data.has(sprite_name) or first == second or divisions < 2 or divisions > 32 or vertical > 1:
-					return _fail("invalid mesh")
-				var vertices: Array[Vector3] = []
-				if version >= 9:
-					var vertex_count := r.u32()
-					if vertex_count != (divisions + 1) * 2:
-						return _fail("invalid mesh vertex count")
-					for v in range(vertex_count):
-						var vertex := Vector3(r.f32(), r.f32(), r.f32())
-						if not r.valid or absf(vertex.x) > 2 or absf(vertex.y) > 2 or vertex.z < 0 or vertex.z > 1:
-							return _fail("invalid mesh vertex")
-						vertices.append(vertex)
-				else:
-					for v in range((divisions + 1) * 2):
-						vertices.append(Vector3(0, 0, float(floori(float(v) / 2.0)) / divisions))
-				mesh_data[sprite_name] = {"first":first,"second":second,"parent":parent,"divisions":divisions,"vertical":vertical == 1,"a":a,"b":b,"vertices":vertices}
-			entry["meshes"] = mesh_data
+		var meta_raw := metadata.slice(4).decompress(metadata.decode_u32(0), FileAccess.COMPRESSION_DEFLATE)
+		if meta_raw.size() != metadata.decode_u32(0):
+			return _fail("invalid compressed metadata")
+		var m := Reader.new(meta_raw)
+		var shared := m.u32()
+		var tracks := m.u32()
+		if not m.valid or shared > 1 or tracks > 1024:
+			return _fail("invalid IK metadata")
+		for j in range(tracks):
+			m.u32() # tip
+			var keys := m.u32()
+			if not m.valid or keys < 1 or keys > 100000:
+				return _fail("invalid IK track")
+			for k in range(keys):
+				m.u32() # frame
+				var visible := m.u32()
+				if not m.valid or visible > 1:
+					return _fail("invalid IK key")
+				if visible == 1:
+					m.f32()
+					m.f32()
+					if m.u32() > 1:
+						return _fail("invalid IK bend")
+				var easing := m.u32()
+				var direction := m.u32()
+				var x1 := m.f32()
+				var y1 := m.f32()
+				var x2 := m.f32()
+				var y2 := m.f32()
+				if not m.valid or easing > 12 or direction > 3 or x1 < 0 or x1 > 1 or x2 < 0 or x2 > 1 or absf(y1) > 10 or absf(y2) > 10:
+					return _fail("invalid IK curve")
+		var mesh_count := m.u32()
+		if mesh_count > 10000:
+			return _fail("too many meshes")
+		var mesh_data := {}
+		for j in range(mesh_count):
+			var sprite_name := m.name_string()
+			var first := m.name_string()
+			var second := m.name_string()
+			var parent := m.name_string()
+			var divisions := m.u32()
+			var vertical := m.u32()
+			var a := Transform2D(Vector2(m.f32(), m.f32()), Vector2(m.f32(), m.f32()), Vector2(m.f32(), m.f32()))
+			var b := Transform2D(Vector2(m.f32(), m.f32()), Vector2(m.f32(), m.f32()), Vector2(m.f32(), m.f32()))
+			if not m.valid or sprite_name.is_empty() or mesh_data.has(sprite_name) or first == second or divisions < 2 or divisions > 32 or vertical > 1:
+				return _fail("invalid mesh")
+			var vertices: Array[Vector3] = []
+			var vertex_count := m.u32()
+			if vertex_count != (divisions + 1) * 2:
+				return _fail("invalid mesh vertex count")
+			for v in range(vertex_count):
+				var vertex := Vector3(m.f32(), m.f32(), m.f32())
+				if not m.valid or absf(vertex.x) > 2 or absf(vertex.y) > 2 or vertex.z < 0 or vertex.z > 1:
+					return _fail("invalid mesh vertex")
+				vertices.append(vertex)
+			mesh_data[sprite_name] = {"first":first,"second":second,"parent":parent,"divisions":divisions,"vertical":vertical == 1,"a":a,"b":b,"vertices":vertices}
+		entry["meshes"] = mesh_data
+		if not m.valid or m.remaining() != 0:
+			return _fail("invalid metadata length")
 	if not r.valid or r.remaining() != 0:
 		return _fail("trailing clip data")
 	var index := active if clip_name.is_empty() else names.find(clip_name)
@@ -347,8 +345,6 @@ func _named_index(items: Array, target_name: String) -> int:
 	return found
 
 func _load_entry_frames(entry: Dictionary, asset_root: String) -> bool:
-	if not entry.has("rig"):
-		return _load_single(entry["data"], asset_root)
 	var body_block: PackedByteArray = entry["data"]
 	var rig_block: PackedByteArray = entry["rig"]
 	var body_size := body_block.decode_u32(0)
@@ -362,24 +358,31 @@ func _load_entry_frames(entry: Dictionary, asset_root: String) -> bool:
 	var raw := body.slice(0, 48)
 	raw.append_array(rig)
 	raw.append_array(body.slice(48))
-	return _load_raw(raw, 4, asset_root)
+	return _load_raw(raw, asset_root)
 
-func _load_single(data: PackedByteArray, asset_root: String) -> bool:
-	var header := Reader.new(data)
-	var signature := header.u32()
-	var version := header.u32()
-	if not ((signature == MAGIC and version == VERSION) or (signature == 0x3347414d and version == 3)):
-		return _fail("unsupported file signature or version")
-	var raw_size := header.u32()
-	var packed_size := header.u32()
-	if not header.valid or raw_size < 48 or raw_size > MAX_PAYLOAD or packed_size != header.remaining():
-		return _fail("invalid compressed size")
-	var raw := data.slice(16).decompress(raw_size, FileAccess.COMPRESSION_DEFLATE)
-	if raw.size() != raw_size:
-		return _fail("zlib decompression failed")
-	return _load_raw(raw, version, asset_root)
+static func _read_delta(r: Reader, previous: PackedInt64Array) -> Array:
+	var mask := r.u8()
+	if mask == 0 or mask >= 64:
+		r.valid = false
+		return []
+	var words := previous.duplicate()
+	var raw := PackedByteArray()
+	raw.resize(24)
+	for i in range(6):
+		if mask & (1 << i):
+			var diff := r.varuint()
+			if diff == 0:
+				r.valid = false
+				return []
+			words[i] ^= diff
+		raw.encode_u32(i * 4, words[i])
+	var reader := Reader.new(raw)
+	var pose := reader.pose()
+	if not reader.valid:
+		r.valid = false
+	return [words, pose]
 
-func _load_raw(raw: PackedByteArray, version: int, asset_root: String) -> bool:
+func _load_raw(raw: PackedByteArray, asset_root: String) -> bool:
 	var r := Reader.new(raw)
 	var new_builddate := r.u64()
 	var new_creationdate := r.u64()
@@ -431,31 +434,93 @@ func _load_raw(raw: PackedByteArray, version: int, asset_root: String) -> bool:
 			return _fail("sprite crop outside atlas")
 		new_sprites.append({"name": sprite_name, "atlas": atlas, "bone": bone,
 			"crop": Rect2(x, y, cw, ch), "pivot": pivot})
-	if nf * (4 + 24 * nb) > r.remaining():
-		return _fail("truncated frame data")
-	for i in range(nf):
-		var bone_poses: Array = []
-		for j in range(nb):
-			bone_poses.append(r.pose())
-		var count := r.u32()
-		if not r.valid or count > ns or count * 28 > r.remaining():
-			return _fail("invalid visible sprite count")
-		var sprite_poses: Array = []
+	if nf * (4 + 24 * nb) > MAX_PAYLOAD:
+		return _fail("expanded frame data too large")
+	var event_count := r.u32()
+	if event_count > nf:
+		return _fail("invalid event count")
+	var identity := PackedInt64Array([0, 0, 0, 0x3f800000, 0x3f800000, 0x3f800000])
+	var bone_words: Array[PackedInt64Array] = []
+	var sprite_words: Array[PackedInt64Array] = []
+	var bone_poses: Array = []
+	var sprite_poses: Array = []
+	for i in range(nb):
+		bone_words.append(identity)
+		bone_poses.append([Transform2D.IDENTITY, 1.0])
+	for i in range(ns):
+		sprite_words.append(identity)
+		sprite_poses.append([Transform2D.IDENTITY, 1.0])
+	var order := PackedInt32Array()
+	var event_frame := 0
+	var expanded := 0
+	for event in range(event_count + 1):
+		var next_frame := nf
+		if event < event_count:
+			var gap := r.varuint()
+			if not r.valid or (event > 0 and gap == 0) or gap >= nf - event_frame:
+				return _fail("invalid frame gap")
+			event_frame += gap
+			next_frame = event_frame
+		var visible: Array = []
+		for id in order:
+			visible.append([id, sprite_poses[id]])
+		var sample := {"bones":bone_poses.duplicate(), "sprites":visible}
+		var run := next_frame - new_frames.size()
+		expanded += run * (4 + 24 * nb + 28 * order.size())
+		if expanded > MAX_PAYLOAD:
+			return _fail("expanded frame data too large")
+		for i in range(run):
+			new_frames.append(sample)
+		if event == event_count:
+			break
+		var changes := r.varuint()
+		if changes > nb:
+			return _fail("invalid bone event count")
 		var seen := {}
-		for j in range(count):
-			var id := r.u32()
-			var pose := r.pose()
-			if not r.valid or id >= ns or seen.has(id):
-				return _fail("invalid or duplicate sprite pose")
+		for j in range(changes):
+			var id := r.varuint()
+			if not r.valid or id >= nb or seen.has(id):
+				return _fail("invalid bone event")
 			seen[id] = true
-			sprite_poses.append([id, pose])
-		new_frames.append({"bones": bone_poses, "sprites": sprite_poses})
-	if version == 4:
-		# Editor-only sparse keys and easing; runtime draws the baked frames.
-		var metadata_size := r.u32()
-		if not r.valid or metadata_size != r.remaining():
-			return _fail("invalid editor metadata size")
-		r.offset += metadata_size
+			var value := _read_delta(r, bone_words[id])
+			if not r.valid:
+				return _fail("invalid bone channels")
+			bone_words[id] = value[0]
+			bone_poses[id] = value[1]
+		var changed := r.u8()
+		if changed > 1:
+			return _fail("invalid draw order flag")
+		if changed == 1:
+			order = PackedInt32Array()
+			var n := r.varuint()
+			if n > ns:
+				return _fail("invalid draw order length")
+			seen.clear()
+			for j in range(n):
+				var id := r.varuint()
+				if not r.valid or id >= ns or seen.has(id):
+					return _fail("invalid draw order")
+				seen[id] = true
+				order.append(id)
+		var sprite_changes := r.varuint()
+		if sprite_changes > ns or (changes == 0 and changed == 0 and sprite_changes == 0):
+			return _fail("invalid sprite event count")
+		seen.clear()
+		for j in range(sprite_changes):
+			var id := r.varuint()
+			if not r.valid or id >= ns or seen.has(id):
+				return _fail("invalid sprite event")
+			seen[id] = true
+			var value := _read_delta(r, sprite_words[id])
+			if not r.valid:
+				return _fail("invalid sprite channels")
+			sprite_words[id] = value[0]
+			sprite_poses[id] = value[1]
+	# Authored keys are editor-only; the sampled poses above already include IK.
+	var metadata_size := r.u32()
+	if not r.valid or metadata_size != r.remaining():
+		return _fail("invalid editor metadata size")
+	r.offset += metadata_size
 	if not r.valid or r.remaining() != 0:
 		return _fail("trailing or invalid frame data")
 	pause()

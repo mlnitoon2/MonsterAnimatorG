@@ -10,7 +10,7 @@
 namespace mag {
 
 inline constexpr std::uint32_t noBone = 0xffffffffu;
-inline constexpr std::uint32_t formatVersion = 4;
+inline constexpr std::uint32_t formatVersion = 10;
 inline constexpr std::uint32_t maxPayload = 128u * 1024u * 1024u;
 
 struct Pose {
@@ -81,27 +81,21 @@ struct Animation {
     std::vector<KeyTrack> boneKeys, spriteKeys; // Optional editor metadata.
 };
 
-// MAG4 container (MAG3 accepted on read): magic, u32 version, u32 raw size, u32 compressed size,
-// zlib stream. Payload: u64 builddate, u64 creationdate, u32 loop, fps, width, height,
-// atlas/bone/sprite/frame counts (u32), followed by the arrays in that order.
-// Strings/blobs: u32 byte length followed by bytes; strings are UTF-8.
-// Atlas: relative path, width, height. No image bytes. Bone: name, parent index (noBone for root).
-// Sprite: name, atlas index, bone index, crop x/y/width/height, pivot x/y (f32).
-// Frame: one Pose per bone, u32 visible sprite count, then sprite index and Pose.
-// Pose: x, y, rotation (clockwise radians), scaleX, scaleY, opacity (six f32).
-// After frames: u32 metadata byte length, then bone/sprite track counts,
-// each track: u32 key count; keys: u32 frame, u32 visible, optional Pose,
-// u32 easing, u32 direction, f32 x1/y1/x2/y2. Zero metadata means baked-only.
-// All numbers are little-endian; coordinates are pixels, Y points down.
+// Internal animation payload shared by the current MAGX project codec.
+// Header and rig definitions precede sparse frame events. Each event records
+// a frame gap, changed bone channels, optional draw-order change and changed
+// sprite channels. Pose deltas are bitwise XOR of IEEE float words, encoded
+// as unsigned LEB128; original editor keys follow in a length-prefixed block.
+std::vector<std::uint8_t> encodePayload(const Animation& animation);
+Animation decodePayload(std::span<const std::uint8_t> bytes);
+// Internal compressed payload helpers, not a standalone import format.
 std::vector<std::uint8_t> encode(const Animation& animation, bool fast = false);
 Animation decode(std::span<const std::uint8_t> bytes);
 bool validAssetPath(const std::string& path);
-Animation importBin(const std::filesystem::path& path);
 void initialize(Animation& animation);
 Crop trimCrop(Crop crop, std::span<const std::uint8_t> bgra, std::uint32_t width,
               std::uint32_t height);
 Animation spriteSheet(Atlas atlas, std::uint32_t cellWidth, std::uint32_t cellHeight,
                       std::uint32_t fps, std::uint32_t count, bool loop);
-void exportBin(const std::filesystem::path& path, const Animation& animation);
 
 } // namespace mag

@@ -402,32 +402,29 @@ std::uint32_t duplicateSprite(Animation& a, std::vector<KeyTrack>& tracks, std::
     return id;
 }
 
-std::uint32_t moveSpriteLayer(Animation& a, std::vector<KeyTrack>& tracks, std::uint32_t sprite,
-                              bool forward) {
-    if (tracks.size() != a.sprites.size() || sprite >= tracks.size()) {
+std::uint32_t moveSpriteToLayer(Animation& a,std::vector<KeyTrack>& tracks,std::uint32_t sprite,std::uint32_t destination) {
+    if(tracks.size()!=a.sprites.size()||sprite>=tracks.size()||destination>=tracks.size())
         throw std::invalid_argument("Invalid sprite layer.");
-    }
-    if ((forward && sprite + 1 >= tracks.size()) || (!forward && sprite == 0)) {
-        return sprite;
-    }
-    const auto next = forward ? sprite + 1 : sprite - 1;
-    std::swap(a.sprites[sprite], a.sprites[next]);
-    std::swap(tracks[sprite], tracks[next]);
-    // Definition order is the editor's global back-to-front layer order.
-    // Remap indices then normalize each visible frame, including future visibility changes.
-    for (auto& f : a.frames) {
-        for (auto& p : f.sprites) {
-            if (p.sprite == sprite) {
-                p.sprite = next;
-            } else if (p.sprite == next) {
-                p.sprite = sprite;
-            }
+    if(sprite==destination)return sprite;
+    auto move=[&](auto& items){
+        if(sprite<destination)std::rotate(items.begin()+sprite,items.begin()+sprite+1,items.begin()+destination+1);
+        else std::rotate(items.begin()+destination,items.begin()+sprite,items.begin()+sprite+1);
+    };
+    move(a.sprites);move(tracks);
+    for(auto& f:a.frames){
+        for(auto& p:f.sprites){
+            if(p.sprite==sprite)p.sprite=destination;
+            else if(sprite<destination&&p.sprite>sprite&&p.sprite<=destination)--p.sprite;
+            else if(destination<sprite&&p.sprite>=destination&&p.sprite<sprite)++p.sprite;
         }
-        std::stable_sort(
-            f.sprites.begin(), f.sprites.end(),
-            [](const SpritePose& p, const SpritePose& q) { return p.sprite < q.sprite; });
+        std::stable_sort(f.sprites.begin(),f.sprites.end(),[](const SpritePose& p,const SpritePose& q){return p.sprite<q.sprite;});
     }
-    return next;
+    return destination;
+}
+std::uint32_t moveSpriteLayer(Animation& a,std::vector<KeyTrack>& tracks,std::uint32_t sprite,bool forward){
+    if(tracks.size()!=a.sprites.size()||sprite>=tracks.size())throw std::invalid_argument("Invalid sprite layer.");
+    if((forward&&sprite+1>=tracks.size())||(!forward&&sprite==0))return sprite;
+    return moveSpriteToLayer(a,tracks,sprite,forward?sprite+1:sprite-1);
 }
 
 void replaceCrop(Animation& a, std::uint32_t sprite, Crop crop) {

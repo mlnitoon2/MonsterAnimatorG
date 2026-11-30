@@ -214,7 +214,8 @@ enum Id {
     ApplyStage,
     SceneDuplicate,
     FlipHorizontal,
-    FlipVertical
+    FlipVertical,
+    LayerFront, LayerBottom
 };
 struct Sheet {
     std::unique_ptr<Bitmap> bitmap;
@@ -287,7 +288,10 @@ Shortcut shortcuts[] = {
     {LayerBack, L"Send backward", hot(VK_DOWN, HOTKEYF_CONTROL), hot(VK_DOWN, HOTKEYF_CONTROL)},
     {Play, L"Play / pause", hot(VK_SPACE), hot(VK_SPACE)},
     {SetKey, L"Set key", hot('K'), hot('K')},
-    {DeleteKey, L"Delete key", hot(VK_DELETE), hot(VK_DELETE)},
+    {DeleteObjectTool,L"Delete selected object",hot(VK_DELETE),hot(VK_DELETE)},
+    {DeleteKey,L"Delete key",hot(VK_DELETE,HOTKEYF_SHIFT),hot(VK_DELETE,HOTKEYF_SHIFT)},
+    {LayerFront,L"Bring to front",hot(VK_UP,HOTKEYF_CONTROL|HOTKEYF_SHIFT),hot(VK_UP,HOTKEYF_CONTROL|HOTKEYF_SHIFT)},
+    {LayerBottom,L"Send to back",hot(VK_DOWN,HOTKEYF_CONTROL|HOTKEYF_SHIFT),hot(VK_DOWN,HOTKEYF_CONTROL|HOTKEYF_SHIFT)},
     {ResetZoom, L"Fit views", hot('F'), hot('F')},
     {PrevFrame, L"Previous frame", hot(VK_LEFT), hot(VK_LEFT)},
     {NextFrame, L"Next frame", hot(VK_RIGHT), hot(VK_RIGHT)}};
@@ -520,7 +524,7 @@ LRESULT CALLBACK checkProc(HWND w, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, DWO
 void applyTheme() {
     BOOL dark = darkTheme ? TRUE : FALSE;
     DwmSetWindowAttribute(mainWindow, 20, &dark, sizeof(dark));
-    for (int id = NewFile; id <= FlipVertical; ++id) {
+    for (int id = NewFile; id <= LayerBottom; ++id) {
         auto c = GetDlgItem(mainWindow, id);
         if (c) {
             SetWindowTheme(c, darkTheme ? L"DarkMode_Explorer" : L"Explorer", nullptr);
@@ -620,7 +624,8 @@ void refreshLists() {
         }
         listAdd(AtlasList, name);
     }
-    for (const auto& s : model.sprites) {
+    for (auto it=model.sprites.rbegin();it!=model.sprites.rend();++it) {
+        const auto& s=*it;
         listAdd(SpriteList,
                 wide(s.name) +
                     (s.bone == mag::noBone ? L"" : L"  ->  " + wide(model.bones[s.bone].name)));
@@ -634,7 +639,8 @@ void refreshLists() {
         listAdd(BoneList, std::wstring(depth * 2, L' ') + wide(b.name));
     }
     SendDlgItemMessageW(mainWindow, AtlasList, LB_SETCURSEL, atlasIndex, 0);
-    SendDlgItemMessageW(mainWindow, SpriteList, LB_SETCURSEL, spriteIndex, 0);
+    SendDlgItemMessageW(mainWindow, SpriteList, LB_SETCURSEL,
+                        spriteIndex<0?-1:static_cast<int>(model.sprites.size())-1-spriteIndex,0);
     SendDlgItemMessageW(mainWindow, BoneList, LB_SETCURSEL, boneIndex + 1, 0);
 }
 std::optional<mag::Target> selectedTarget() {
@@ -853,11 +859,12 @@ void refreshInspector() {
             target.has_value() && !playing &&
                 (id != PasteKeys || (!keyClipboard.empty() && clipboardBone == target->bone)));
     }
-    for (int id : {DuplicateSprite, SceneDuplicate, LayerBack, LayerForward}) {
+    EnableWindow(GetDlgItem(mainWindow,DeleteObjectTool),target.has_value()&&!playing);
+    for (int id : {DuplicateSprite, SceneDuplicate, LayerBack, LayerForward,LayerFront,LayerBottom}) {
         EnableWindow(
             GetDlgItem(mainWindow, id),
-            spriteIndex >= 0 && !renameBone && !playing && (id != LayerBack || spriteIndex > 0) &&
-                (id != LayerForward || spriteIndex + 1 < static_cast<int>(model.sprites.size())));
+            spriteIndex >= 0 && !renameBone && !playing && ((id!=LayerBack&&id!=LayerBottom)||spriteIndex>0)&&
+                ((id!=LayerForward&&id!=LayerFront)||spriteIndex+1<static_cast<int>(model.sprites.size())));
     }
 }
 void refreshTicks() {
@@ -995,6 +1002,7 @@ void savePreferences() {
     WritePrivateProfileStringW(L"editor", L"root", nullptr, preferencesPath.c_str());
     put(L"dope", dopeMode ? L"1" : L"0");
     put(L"workspace_v2", L"1");
+    put(L"object_delete_shortcut",L"1");
     put(L"timeline_height", std::to_wstring(timelineHeight));
     put(L"sheet_visible", showSheet ? L"1" : L"0");
     for (const auto& k : shortcuts) {
@@ -1024,6 +1032,8 @@ void loadPreferences() {
         } catch (...) {
         }
     }
+    if(get(L"object_delete_shortcut",L"0")!=L"1")for(auto& k:shortcuts)
+        if(k.command==DeleteKey&&k.key==hot(VK_DELETE))k.key=k.initial;
     for (std::size_t i = 0; i < std::size(shortcuts); ++i) {
         for (std::size_t j = 0; j < i; ++j) {
             if (shortcuts[i].key && shortcuts[i].key == shortcuts[j].key) {
@@ -2337,23 +2347,20 @@ void duplicateSelected() {
     status(L"Sprite duplicated with crop, bone, pivot, keys and mesh. Drag the selected copy to "
            L"move it.");
 }
-void reorderSelected(bool forward) {
-    if (spriteIndex < 0 || (forward && spriteIndex + 1 >= static_cast<int>(model.sprites.size())) ||
-        (!forward && spriteIndex == 0)) {
-        return;
-    }
+void reorderSelected(bool forward,bool extreme=false) {
+    if(spriteIndex<0||renameBone)return;
+    int destination=extreme?(forward?static_cast<int>(model.sprites.size())-1:0):spriteIndex+(forward?1:-1);
+    if(destination<0||destination>=static_cast<int>(model.sprites.size())||destination==spriteIndex)return;
     remember();
-    spriteIndex = static_cast<int>(
-        mag::moveSpriteLayer(model, spriteKeys, static_cast<std::uint32_t>(spriteIndex), forward));
-    renameBone = false;
-    atlasIndex = model.sprites[spriteIndex].atlas;
-    set(NameField, wide(model.sprites[spriteIndex].name));
-    dirty = true;
-    refreshLists();
-    refreshTimeline();
-    status(forward ? L"Sprite moved forward across all frames."
-                   : L"Sprite moved backward across all frames.");
+    spriteIndex=static_cast<int>(mag::moveSpriteToLayer(model,spriteKeys,static_cast<std::uint32_t>(spriteIndex),static_cast<std::uint32_t>(destination)));
+    renameBone=false;atlasIndex=model.sprites[spriteIndex].atlas;
+    set(NameField,wide(model.sprites[spriteIndex].name));
+    // Dope-sheet clipboard and row selections refer to old sprite indices.
+    dopeClipboard.clear();dopeFirstRow=dopeLastRow=-1;
+    dirty=true;refreshLists();refreshTimeline();
+    status(L"Layer "+std::to_wstring(model.sprites.size()-spriteIndex)+L" of "+std::to_wstring(model.sprites.size())+L" (1 = front). Order updated across all frames.");
 }
+
 void setPivot() {
     const auto target = selectedTarget();
     if (!target || target->bone) {
@@ -2733,10 +2740,8 @@ void applyStructure(bool reparent) {
     if (reparent && !target->bone) {
         throw std::runtime_error("Select a bone to reparent.");
     }
-    if (!reparent &&
-        MessageBoxW(mainWindow,
-                    target->bone ? L"Delete this bone, descendants and all their bound sprites?"
-                                 : L"Delete this sprite and its animation keys?",
+    if (!reparent && target->bone &&
+        MessageBoxW(mainWindow,L"Delete this bone, descendants and all their bound sprites?",
                     L"Delete rig object", MB_YESNO | MB_ICONWARNING) != IDYES) {
         return;
     }
@@ -2755,10 +2760,16 @@ void applyStructure(bool reparent) {
         mag::deleteSprite(clip, target->index);
     }
     mag::syncSharedRig(next, next.active);
+    auto oldFrame=frameIndex;
     remember();
-    project = std::move(next);
+    project=std::move(next);
     activateClip(project.active);
-    dirty = true;
+    if(!reparent){
+        frameIndex=oldFrame;
+        // Leave selection empty after deletion so holding Delete cannot erase neighbors.
+        refreshTimeline();
+    }
+    dirty=true;
     status(reparent ? L"Bone reparented; local animation keys retained."
                     : L"Rig object deleted; undo is available.");
 }
@@ -3975,7 +3986,7 @@ void layout(int w, int h) {
             layoutBusy = false;
         }
     } guard;
-    bool visible[FlipVertical - NewFile + 1]{};
+    bool visible[LayerBottom - NewFile + 1]{};
     bool inspectorContent = false;
     int contentTop = 0, contentBottom = h - 36;
     auto p = [&](int id, int x, int y, int width, int height = 27) {
@@ -3987,7 +3998,7 @@ void layout(int w, int h) {
             (y < contentTop || y + (height > 100 ? 28 : height) > contentBottom)) {
             return;
         }
-        if (id >= NewFile && id <= FlipVertical) {
+        if (id >= NewFile && id <= LayerBottom) {
             visible[id - NewFile] = true;
         }
         SetWindowPos(child, nullptr, x, y, std::max(1, width), std::max(1, height),
@@ -4011,8 +4022,8 @@ void layout(int w, int h) {
         rx = bx + browser + 8;
         rw = workspace - browser - 8;
     }
-    int sheetHeight =
-        showSheet ? std::clamp((bottom - top) * 52 / 100, 85, std::max(85, bottom - top - 103)) : 0;
+    int sceneReserve=scenePage==1?200:103;
+    int sheetHeight=showSheet?std::clamp((bottom-top)*52/100,85,std::max(85,bottom-top-sceneReserve)):0;
     scenePane = {bx, top - 4, bx + browser, bottom};
     inspectorPane = {right, top - 4, w - margin, h - 32};
     timelinePane = {margin, bottom + 7, right - 8, h - 32};
@@ -4060,7 +4071,7 @@ void layout(int w, int h) {
     p(SceneTextures, bx, sy, bw, 26);
     p(SceneSprites, bx + bw + 4, sy, bw, 26);
     p(SceneBones, bx + 2 * bw + 8, sy, browser - 2 * bw - 8, 26);
-    int ly = sy + 32, foot = scenePage <= 1 ? 32 : 0;
+    int ly = sy + 32, foot = scenePage==1?94:scenePage==0?32:0;
     int lh = std::max(24, bottom - ly - foot);
     p(scenePage == 0 ? AtlasList : scenePage == 1 ? SpriteList : BoneList, bx, ly, browser, lh);
     if (scenePage == 0) {
@@ -4068,7 +4079,10 @@ void layout(int w, int h) {
         p(RefreshAssets, bx + (browser - 4) / 2 + 4, bottom - 27, browser - (browser - 4) / 2 - 4,
           27);
     } else if (scenePage == 1) {
-        p(SceneDuplicate, bx, bottom - 27, browser, 27);
+        int half=(browser-4)/2;
+        p(LayerFront,bx,bottom-89,half,27);p(LayerBottom,bx+half+4,bottom-89,browser-half-4,27);
+        p(LayerForward,bx,bottom-58,half,27);p(LayerBack,bx+half+4,bottom-58,browser-half-4,27);
+        p(SceneDuplicate,bx,bottom-27,browser,27);
     }
     // Inspector pages. The scene lists remain available on the other side.
     int ix = right + 8, iw = side - 34, half = (iw - 6) / 2, third = (iw - 8) / 3;
@@ -4117,7 +4131,6 @@ void layout(int w, int h) {
         pair(FlipHorizontal, FlipVertical);
         pair(SetKey, DeleteKey);
         pair(HideKey, DuplicateSprite);
-        pair(LayerBack, LayerForward);
         lab(PivotLabel);
         pair(PivotX, PivotY);
         one(ApplyPivot);
@@ -4259,7 +4272,7 @@ void layout(int w, int h) {
     }
     set(DopeToggle, dopeMode ? L"Hide tracks" : L"Show tracks");
     p(Status, margin, h - 27, w - 20, 24);
-    for (int id = NewFile; id <= FlipVertical; ++id) {
+    for (int id = NewFile; id <= LayerBottom; ++id) {
         if (!visible[id - NewFile]) {
             auto child = GetDlgItem(mainWindow, id);
             if (child && (GetWindowLongPtrW(child, GWL_STYLE) & WS_VISIBLE)) {
@@ -4350,7 +4363,9 @@ void setupMenus() {
                        {DuplicateSprite, L"Duplicate sprite"},
                        {FlipHorizontal, L"Flip sprite horizontally"},
                        {FlipVertical, L"Flip sprite vertically"},
-                       {DeleteObjectTool, L"Delete object..."},
+                       {LayerForward,L"Bring forward\tCtrl+Up"},{LayerBack,L"Send backward\tCtrl+Down"},
+                       {LayerFront,L"Bring to front"},{LayerBottom,L"Send to back"},
+                       {DeleteObjectTool,L"Delete object\tDel"},
                        {0, L""},
                        {DopeCopy, L"Copy timeline selection"},
                        {DopePaste, L"Paste timeline selection"},
@@ -4360,7 +4375,7 @@ void setupMenus() {
                             {PrevFrame, L"Previous frame"},
                             {NextFrame, L"Next frame"},
                             {SetKey, L"Set key"},
-                            {DeleteKey, L"Delete key"},
+                            {DeleteKey, L"Delete key\tShift+Del"},
                             {0, L""},
                             {NewClip, L"New clip"},
                             {DuplicateClip, L"Clone clip"},
@@ -4405,6 +4420,13 @@ void setupTooltips() {
         {Recrop, L"Replace the selected sprite crop without changing its animation keys."},
         {BoneTool, L"Click the rig viewport to create a joint under the selected parent."},
         {Attach, L"Bind selected sprite to selected bone; choose No parent to unbind."},
+        {SpriteList,L"Sprites are sorted front to back. Select one and use the layer buttons below."},
+        {LayerFront,L"Move selected sprite to the front of all other sprites."},
+        {LayerBottom,L"Move selected sprite behind all other sprites."},
+        {LayerForward,L"Move sprite one layer forward (Ctrl+Up)."},
+        {LayerBack,L"Move sprite one layer backward (Ctrl+Down)."},
+        {DeleteObjectTool,L"Delete selected sprite or bone (Delete). Use Undo to restore."},
+        {DeleteKey,L"Delete current animation key (Shift+Delete)."},
         {MeshFirst, L"First influencing bone index (1-based)."},
         {MeshSecond, L"Second influencing bone index (1-based)."},
         {MeshBind, L"Bind a two-bone strip at the current reference pose."},
@@ -4709,8 +4731,8 @@ void createUI() {
     button(SceneDuplicate, L"Duplicate sprite  (Ctrl+D)");
     button(FlipHorizontal, L"Flip horizontal");
     button(FlipVertical, L"Flip vertical");
-    button(LayerBack, L"Send backward");
-    button(LayerForward, L"Bring forward");
+    button(LayerBack,L"Down");button(LayerForward,L"Up");
+    button(LayerFront,L"To front");button(LayerBottom,L"To back");
     add(OnionPrev, L"BUTTON", L"Prev ghost", WS_TABSTOP | BS_AUTOCHECKBOX);
     add(OnionNext, L"BUTTON", L"Next ghost", WS_TABSTOP | BS_AUTOCHECKBOX);
     label(OnionLabel, L"Step");
@@ -4965,7 +4987,8 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                     atlasIndex = selection(AtlasList);
                 }
                 if (id == SpriteList) {
-                    spriteIndex = selection(SpriteList);
+                    auto row=selection(SpriteList);
+                    spriteIndex=row<0?-1:static_cast<int>(model.sprites.size())-1-row;
                     renameBone = false;
                     if (spriteIndex >= 0) {
                         auto& s = model.sprites[spriteIndex];
@@ -5190,6 +5213,8 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             case SceneDuplicate:
                 duplicateSelected();
                 break;
+            case LayerFront:reorderSelected(true,true);break;
+            case LayerBottom:reorderSelected(false,true);break;
             case LayerBack:
                 reorderSelected(false);
                 break;
@@ -5774,6 +5799,18 @@ int smokeTest(HWND w, const fs::path& fixture) {
     if (model.sprites.size() != 2 || meshes.size() != 1) {
         return 102;
     }
+    spriteIndex=1;renameBone=false;frameIndex=1;
+    auto nameBefore=model.sprites[1].name;
+    reorderSelected(false,true);
+    if(spriteIndex!=0||model.sprites[0].name!=nameBefore||selection(SpriteList)!=1)return 113;
+    reorderSelected(true,true);
+    if(spriteIndex!=1||model.sprites[1].name!=nameBefore||selection(SpriteList)!=0)return 114;
+    // Exercise the same command dispatched by the Delete shortcut.
+    refreshTimeline();
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(DeleteObjectTool,BN_CLICKED),0);
+    if(model.sprites.size()!=1||!meshes.empty()||spriteIndex!=-1)return 115;
+    restoreHistory(false);
+    if(model.sprites.size()!=2||meshes.size()!=1)return 116;
     spriteIndex = 1;
     renameBone = false;
     SendDlgItemMessageW(w, MeshEdit, CB_SETCURSEL, 1, 0);
@@ -5977,6 +6014,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
                     command = Redo;
                 }
                 if (command) {
+                    if(command==DeleteObjectTool&&(msg.lParam&(1LL<<30)))continue;
                     auto child = GetDlgItem(w, command);
                     if (!child || IsWindowEnabled(child)) {
                         SendMessageW(w, WM_COMMAND, MAKEWPARAM(command, BN_CLICKED), 0);

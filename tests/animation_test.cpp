@@ -202,6 +202,11 @@ int main(int argc, char** argv) {
         repeatTracks[2].size() != hidden.size() || repeatTracks[2].at(20)) {
         return 103;
     }
+    auto originalTop=repeat.sprites[2].name;
+    if(mag::moveSpriteToLayer(repeat,repeatTracks,2,0)!=0||repeat.sprites[0].name!=originalTop||
+       repeat.frames[0].sprites.front().sprite!=0||repeatTracks[0].at(20))return 117;
+    if(mag::moveSpriteToLayer(repeat,repeatTracks,0,2)!=2||repeat.sprites[2].name!=originalTop||
+       repeat.frames[0].sprites.back().sprite!=2||repeatTracks[2].at(20))return 118;
     editing.sprites[1].name = "copy";
     if (mag::moveSpriteLayer(editing, tracks, 1, false) != 0 || editing.sprites[0].name != "copy" ||
         editing.frames[0].sprites[0].sprite != 0) {

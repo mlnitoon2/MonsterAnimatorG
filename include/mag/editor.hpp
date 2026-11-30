@@ -31,6 +31,8 @@ void pasteKeys(Animation& a, Target target, KeyTrack& track, const KeyTrack& cop
 std::uint32_t duplicateSprite(Animation& a, std::vector<KeyTrack>& tracks, std::uint32_t source);
 std::uint32_t moveSpriteLayer(Animation& a, std::vector<KeyTrack>& tracks, std::uint32_t sprite,
                               bool forward);
+std::uint32_t moveSpriteToLayer(Animation& a, std::vector<KeyTrack>& tracks,
+                                std::uint32_t sprite,std::uint32_t destination);
 
 // Preserve the sprite's atlas-space pivot when changing its crop.
 void replaceCrop(Animation& a, std::uint32_t sprite, Crop crop);

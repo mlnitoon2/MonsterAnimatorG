@@ -57,6 +57,9 @@ func _run() -> void:
 	if multi.clip_names != PackedStringArray(["idle", "singing"]) or multi.current_clip != "singing" or multi.fps != 48 or multi.bpm != 96.0 or not multi.loop:
 		quit(10)
 		return
+	if multi.atlas_paths[0] != "gfx/monsters/1_sheet.png" or multi.atlases.size() != 1:
+		quit(23)
+		return
 	if multi.meshes.size() != 1 or not multi.meshes.has(1):
 		quit(18)
 		return

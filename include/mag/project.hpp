@@ -30,10 +30,13 @@ struct Clip {
 struct Project {
     std::vector<Clip> clips;
     std::uint32_t active = 0;
+    // Editor-only UTF-8 source filenames, keyed by relative runtime atlas path.
+    std::map<std::string, std::string> textureSources;
 };
 // MAGX (10): magic, version, active, clip count, shared compressed rig blocks.
 // Each clip stores name, BPM, rig index, compressed sparse animation body and
-// compressed IK/mesh metadata. Only MAGX is supported. No audio or texture bytes.
+// compressed IK/mesh metadata, optionally followed by a compressed SRC1 source
+// path directory. Only MAGX is supported. No audio or texture bytes.
 std::vector<std::uint8_t> encodeProject(const Project& project, bool fast = false);
 Project decodeProject(std::span<const std::uint8_t> bytes);
 Project importProject(const std::filesystem::path& path);

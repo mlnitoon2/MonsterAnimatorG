@@ -274,6 +274,13 @@ func load_bytes(data: PackedByteArray, asset_root: String = "res://", clip_name:
 		entry["meshes"] = mesh_data
 		if not m.valid or m.remaining() != 0:
 			return _fail("invalid metadata length")
+	# SRC1 is editor-only. Never use absolute source paths to load game textures.
+	if r.remaining() > 0:
+		if r.u32() != 0x31435253:
+			return _fail("unknown project metadata")
+		var sources := r.blob(17 * 1024 * 1024)
+		if not r.valid or sources.size() < 4 or sources.decode_u32(0) > 16 * 1024 * 1024 or total + sources.decode_u32(0) > 256 * 1024 * 1024:
+			return _fail("invalid editor source metadata")
 	if not r.valid or r.remaining() != 0:
 		return _fail("trailing clip data")
 	var index := active if clip_name.is_empty() else names.find(clip_name)

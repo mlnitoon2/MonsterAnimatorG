@@ -474,8 +474,14 @@ int main(int argc, char** argv) {
         flipped.spriteKeys[1][1] = flipped.frames[1].sprites[0].pose;
         runtime.clips[1].meshes.push_back(mag::bindMesh(a, 1, 1, 0, 1, false, 8));
         runtime.clips[1].meshes[0].vertices[0] = {0.15f, -0.1f, 0.35f};
+        runtime.textureSources["gfx/monsters/1_sheet.png"]="C:/not-installed/example/monsters/1_sheet.png";
         auto projectBytes = mag::encodeProject(runtime);
         auto loaded = mag::decodeProject(projectBytes);
+        if(loaded.textureSources!=runtime.textureSources)return 110;
+        auto withoutSources=runtime;withoutSources.textureSources.clear();
+        if(!mag::decodeProject(mag::encodeProject(withoutSources)).textureSources.empty())return 111;
+        auto invalidSource=runtime;invalidSource.textureSources.begin()->second=std::string("bad\0path",8);
+        try{mag::encodeProject(invalidSource);return 112;}catch(const std::invalid_argument&){}
         if (loaded.clips[1].meshes.size() != 1 || loaded.clips[1].meshes[0].divisions != 8 ||
             loaded.clips[1].meshes[0].vertical) {
             return 61;

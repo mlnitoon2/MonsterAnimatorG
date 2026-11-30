@@ -477,6 +477,8 @@ int main(int argc, char** argv) {
     if (argc > 1) {
         auto fixture = std::filesystem::path(argv[1]);
         auto shadow=a;shadow.sprites[0].bone=mag::noBone;
+        shadow.frames[1].sprites.push_back(shadow.frames[0].sprites[0]);
+        shadow.spriteKeys[0]=mag::captureTrack(shadow,{false,0});
         shadow.boneKeys[0][1]=mag::Pose{12,30,0.8f,2,2,0.5f};
         mag::bakeTrack(shadow,{true,0},shadow.boneKeys[0]);
         auto originalShadow=mag::poseAt(shadow,{false,0},1).value();

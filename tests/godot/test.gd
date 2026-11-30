@@ -39,6 +39,10 @@ func _run() -> void:
 	if player.current_frame != 1 or player.frames[1]["sprites"][0][0] != 1 or player.frames[1]["sprites"][0][1][0].origin != Vector2(4,5):
 		quit(6)
 		return
+	var horizontal: Transform2D = player.frames[1]["sprites"][0][1][0]
+	if not horizontal.x.is_equal_approx(Vector2(cos(0.2), sin(0.2)) * -2.0) or not horizontal.y.is_equal_approx(Vector2(-sin(0.2), cos(0.2))):
+		quit(21)
+		return
 	player.restart()
 	player.pause()
 	if player.current_frame != 0:
@@ -61,6 +65,10 @@ func _run() -> void:
 		quit(19)
 		return
 	multi.seek(1)
+	var vertical: Transform2D = multi.frames[1]["sprites"][0][1][0]
+	if not vertical.x.is_equal_approx(Vector2(cos(0.2), sin(0.2)) * 2.0) or not vertical.y.is_equal_approx(Vector2(sin(0.2), -cos(0.2))):
+		quit(22)
+		return
 	await process_frame
 	if not multi.play_clip("idle"):
 		quit(11)

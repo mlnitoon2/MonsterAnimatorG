@@ -212,7 +212,9 @@ enum Id {
     ShowSheet,
     InspectorScroll,
     ApplyStage,
-    SceneDuplicate
+    SceneDuplicate,
+    FlipHorizontal,
+    FlipVertical
 };
 struct Sheet {
     std::unique_ptr<Bitmap> bitmap;
@@ -518,7 +520,7 @@ LRESULT CALLBACK checkProc(HWND w, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, DWO
 void applyTheme() {
     BOOL dark = darkTheme ? TRUE : FALSE;
     DwmSetWindowAttribute(mainWindow, 20, &dark, sizeof(dark));
-    for (int id = NewFile; id <= SceneDuplicate; ++id) {
+    for (int id = NewFile; id <= FlipVertical; ++id) {
         auto c = GetDlgItem(mainWindow, id);
         if (c) {
             SetWindowTheme(c, darkTheme ? L"DarkMode_Explorer" : L"Explorer", nullptr);
@@ -755,6 +757,7 @@ void refreshInspector() {
         EnableWindow(GetDlgItem(mainWindow, id), target.has_value() && !playing);
     }
     EnableWindow(GetDlgItem(mainWindow, HideKey), target && !target->bone && !playing);
+    for(int id:{FlipHorizontal,FlipVertical})EnableWindow(GetDlgItem(mainWindow,id),target&&!target->bone&&pose.has_value()&&!playing);
     set(PosX, decimal(p.x));
     set(PosY, decimal(p.y));
     set(Angle, decimal(p.rotation * 180 / pi));
@@ -1893,6 +1896,15 @@ void writeKey(mag::Target target, std::optional<mag::Pose> pose) {
     mag::bakeTrack(model, target, keys);
     dirty = true;
     refreshTimeline();
+}
+void flipSelected(bool horizontal) {
+    auto target=selectedTarget();
+    if(!target||target->bone)return;
+    auto pose=mag::poseAt(model,*target,frameIndex);
+    if(!pose){status(L"Show the sprite at this frame before flipping it.");return;}
+    if(horizontal)pose->scaleX=-pose->scaleX;else pose->scaleY=-pose->scaleY;
+    writeKey(*target,*pose);
+    status(horizontal?L"Sprite flipped horizontally at the current frame.":L"Sprite flipped vertically at the current frame.");
 }
 float fieldFloat(int id, float lower, float upper) {
     auto str = textOf(id);
@@ -3881,7 +3893,7 @@ void layout(int w, int h) {
             layoutBusy = false;
         }
     } guard;
-    bool visible[SceneDuplicate - NewFile + 1]{};
+    bool visible[FlipVertical - NewFile + 1]{};
     bool inspectorContent = false;
     int contentTop = 0, contentBottom = h - 36;
     auto p = [&](int id, int x, int y, int width, int height = 27) {
@@ -3893,7 +3905,7 @@ void layout(int w, int h) {
             (y < contentTop || y + (height > 100 ? 28 : height) > contentBottom)) {
             return;
         }
-        if (id >= NewFile && id <= SceneDuplicate) {
+        if (id >= NewFile && id <= FlipVertical) {
             visible[id - NewFile] = true;
         }
         SetWindowPos(child, nullptr, x, y, std::max(1, width), std::max(1, height),
@@ -4020,6 +4032,7 @@ void layout(int w, int h) {
         twoFields(PosX, PosY, PosXLabel, PosYLabel);
         twoFields(Angle, Opacity, AngleLabel, OpacityLabel);
         twoFields(ScaleX, ScaleY, ScaleXLabel, ScaleYLabel);
+        pair(FlipHorizontal,FlipVertical);
         pair(SetKey, DeleteKey);
         pair(HideKey, DuplicateSprite);
         pair(LayerBack, LayerForward);
@@ -4164,7 +4177,7 @@ void layout(int w, int h) {
     }
     set(DopeToggle, dopeMode ? L"Hide tracks" : L"Show tracks");
     p(Status, margin, h - 27, w - 20, 24);
-    for (int id = NewFile; id <= SceneDuplicate; ++id) {
+    for (int id = NewFile; id <= FlipVertical; ++id) {
         if (!visible[id - NewFile]) {
             auto child = GetDlgItem(mainWindow, id);
             if (child && (GetWindowLongPtrW(child, GWL_STYLE) & WS_VISIBLE)) {
@@ -4250,6 +4263,7 @@ void setupMenus() {
                        {CopyTrack, L"Copy track"},
                        {PasteKeys, L"Paste keys"},
                        {DuplicateSprite, L"Duplicate sprite"},
+                       {FlipHorizontal,L"Flip sprite horizontally"},{FlipVertical,L"Flip sprite vertically"},
                        {DeleteObjectTool, L"Delete object..."},
                        {0, L""},
                        {DopeCopy, L"Copy timeline selection"},
@@ -4606,6 +4620,7 @@ void createUI() {
     button(PasteKeys, L"Paste");
     button(DuplicateSprite, L"Duplicate sprite");
     button(SceneDuplicate, L"Duplicate sprite  (Ctrl+D)");
+    button(FlipHorizontal,L"Flip horizontal");button(FlipVertical,L"Flip vertical");
     button(LayerBack, L"Send backward");
     button(LayerForward, L"Bring forward");
     add(OnionPrev, L"BUTTON", L"Prev ghost", WS_TABSTOP | BS_AUTOCHECKBOX);
@@ -5077,6 +5092,8 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             case PasteKeys:
                 pasteSelection();
                 break;
+            case FlipHorizontal:flipSelected(true);break;
+            case FlipVertical:flipSelected(false);break;
             case DuplicateSprite:
             case SceneDuplicate:
                 duplicateSelected();
@@ -5614,6 +5631,14 @@ int smokeTest(HWND w, const fs::path& fixture) {
     }
     spriteIndex = 1;
     renameBone = false;
+    frameIndex=1;
+    auto originalPose=mag::poseAt(model,{false,1},1).value();
+    flipSelected(true);auto flipped=mag::poseAt(model,{false,1},1).value();
+    if(flipped.scaleX!=-originalPose.scaleX||flipped.scaleY!=originalPose.scaleY||flipped.x!=originalPose.x||flipped.y!=originalPose.y)return 104;
+    flipSelected(false);flipped=mag::poseAt(model,{false,1},1).value();
+    if(flipped.scaleY!=-originalPose.scaleY||flipped.scaleX!=-originalPose.scaleX)return 105;
+    restoreHistory(false);restoreHistory(false);spriteIndex=1;renameBone=false;frameIndex=1;
+    if(mag::poseAt(model,{false,1},1)->scaleX!=originalPose.scaleX||mag::poseAt(model,{false,1},1)->scaleY!=originalPose.scaleY)return 106;
     auto originalName = model.sprites[1].name;
     auto originalKeys = spriteKeys[1];
     duplicateSelected();

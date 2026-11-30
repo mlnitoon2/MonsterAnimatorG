@@ -17,7 +17,7 @@ int main(int argc, char** argv) {
         frame.bones.push_back({2, 3, 0.1f, 1, 1, 0.5f});
     }
     a.sprites[1].bone = 1;
-    a.frames[1].sprites[0].pose = {4, 5, 0.2f, 2, 1, 0.75f};
+    a.frames[1].sprites[0].pose = {4, 5, 0.2f, -2, 1, 0.75f};
     for (std::uint32_t i = 0; i < a.bones.size(); ++i) {
         a.boneKeys.push_back(mag::captureTrack(a, {true, i}));
     }
@@ -29,7 +29,7 @@ int main(int argc, char** argv) {
     const auto b = mag::decode(data);
     if (b.builddate != a.builddate || b.creationdate != a.creationdate || b.loop ||
         b.frames.size() != 2 || b.bones[1].parent != 0 || b.sprites[1].crop.x != 1 ||
-        b.frames[1].sprites[0].pose.x != 4 || b.atlases[0].path != "gfx/monsters/1_sheet.png" ||
+        b.frames[1].sprites[0].pose.x != 4 || b.frames[1].sprites[0].pose.scaleX != -2 || b.atlases[0].path != "gfx/monsters/1_sheet.png" ||
         mag::encode(b) != data) {
         return 1;
     }
@@ -468,6 +468,9 @@ int main(int argc, char** argv) {
         mag::Project runtime{{{"idle", a, 120, {}}, {"singing", a, 96, {}}}, 0};
         runtime.clips[1].animation.fps = 48;
         runtime.clips[1].animation.loop = true;
+        auto& flipped=runtime.clips[1].animation;
+        flipped.frames[1].sprites[0].pose.scaleX=2;flipped.frames[1].sprites[0].pose.scaleY=-1;
+        flipped.spriteKeys[1][1]=flipped.frames[1].sprites[0].pose;
         runtime.clips[1].meshes.push_back(mag::bindMesh(a, 1, 1, 0, 1, false, 8));
         runtime.clips[1].meshes[0].vertices[0] = {0.15f, -0.1f, 0.35f};
         auto projectBytes = mag::encodeProject(runtime);

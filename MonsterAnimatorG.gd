@@ -87,7 +87,10 @@ class Reader:
 		var alpha := f32()
 		if alpha < 0.0 or alpha > 1.0:
 			valid = false
-		return [Transform2D(angle, s, 0.0, p), alpha]
+		# Explicit signed local axes match the editor, including reflections.
+		var c := cos(angle)
+		var sn := sin(angle)
+		return [Transform2D(Vector2(c, sn) * s.x, Vector2(-sn, c) * s.y, p), alpha]
 
 var clip_names: PackedStringArray = []
 var current_clip: String = ""
@@ -664,6 +667,8 @@ func _draw_sample(frame: Dictionary, rig_bones: Array, rig_sprites: Array, rig_a
 			for i in range(n):
 				for ids in [[i*2,i*2+1,i*2+2],[i*2+1,i*2+3,i*2+2]]:
 					var triangle := PackedVector2Array([points[ids[0]],points[ids[1]],points[ids[2]]])
+					if absf((triangle[1] - triangle[0]).cross(triangle[2] - triangle[0])) < 0.0000001:
+						continue # A scale tween can cross zero during a flip.
 					var coords := PackedVector2Array([uvs[ids[0]],uvs[ids[1]],uvs[ids[2]]])
 					draw_polygon(triangle, PackedColorArray([Color(1,1,1,alpha)]), coords, texture)
 			continue

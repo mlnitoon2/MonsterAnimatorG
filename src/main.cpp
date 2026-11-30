@@ -3,6 +3,7 @@
 #include <commctrl.h>
 #include <shlobj.h>
 #include <algorithm>
+#include <array>
 using std::max;
 using std::min;
 #include <gdiplus.h>
@@ -340,6 +341,10 @@ std::vector<std::vector<std::uint8_t>> undoStack, redoStack;
 std::optional<mag::Target> dragTarget;
 mag::Pose dragOriginal, dragPreview;
 PointF dragLocal;
+Affine dragParent;
+PointF dragHandleLocal{},dragAnchorLocal{};
+int dragAxisX=0,dragAxisY=0;
+float dragLastAngle=0,dragAngleSum=0;
 bool panning = false, panAtlas = false;
 POINT panLast{};
 mag::KeyTrack keyClipboard;
@@ -467,7 +472,7 @@ void paintControl(HDC dc, RECT r, const std::wstring& text, UINT state, bool che
     DrawTextW(dc, text.c_str(), -1, &r,
               (checkbox ? DT_LEFT : DT_CENTER) | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS |
                   DT_NOPREFIX);
-    if (state & ODS_FOCUS) {
+    if ((state & ODS_FOCUS) && !tab) {
         InflateRect(&r, -2, -3);
         DrawFocusRect(dc, &r);
     }
@@ -516,6 +521,17 @@ void applyTheme() {
         }
     }
     RedrawWindow(mainWindow, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+}
+bool isWorkspaceTab(int id){return id>=SceneTextures&&id<=PanelSetup;}
+bool isActiveTab(int id){
+    if(id>=SceneTextures&&id<=SceneBones)return id==SceneTextures+scenePage;
+    if(id>=PanelPose&&id<=PanelSetup)return id==PanelPose+inspectorPage;
+    return false;
+}
+void refreshTabPaint(){
+    for(int id=SceneTextures;id<=PanelSetup;++id){
+        auto c=GetDlgItem(mainWindow,id);if(c)RedrawWindow(c,nullptr,nullptr,RDW_INVALIDATE|RDW_UPDATENOW);
+    }
 }
 void repaint() {
     InvalidateRect(mainWindow, nullptr, FALSE);
@@ -2610,29 +2626,106 @@ bool hitMesh(const mag::Frame& frame, const mag::SpritePose& entry, const mag::M
     }
     return false;
 }
+// A single geometry function is used for both drawing and hit-testing.
+struct TransformBox {
+    mag::Target target;
+    Affine parent,poseWorld;
+    std::array<PointF,8> handles,localHandles;
+    PointF center,rotation,pivot;
+};
+std::optional<TransformBox> transformBox(const mag::Frame& frame,const RectF& r) {
+    if(playing||boneMode||ikMode||SendDlgItemMessageW(mainWindow,MeshEdit,CB_GETCURSEL,0,0)>0)return {};
+    auto preview=SendDlgItemMessageW(mainWindow,PreviewMode,CB_GETCURSEL,0,0);
+    auto target=selectedTarget();if(!target||preview==1||(preview==2&&!target->bone)||r.Width<=0)return {};
+    auto world=worldBones(frame);mag::Pose pose;std::uint32_t parent=mag::noBone;
+    float left,top,right,bottom;
+    if(target->bone){
+        if(target->index>=model.bones.size())return {};
+        pose=frame.bones[target->index];parent=model.bones[target->index].parent;
+        left=top=-1;right=bottom=1;
+    }else{
+        if(target->index>=model.sprites.size())return {};
+        const mag::SpritePose* entry=nullptr;
+        for(const auto& p:frame.sprites)if(p.sprite==target->index){entry=&p;break;}
+        if(!entry)return {};
+        const auto& s=model.sprites[target->index];pose=entry->pose;parent=s.bone;
+        left=-s.pivotX;top=-s.pivotY;right=left+s.crop.width;bottom=top+s.crop.height;
+    }
+    TransformBox box{};box.target=*target;box.parent=parent==mag::noBone?Affine{}:world[parent];
+    box.poseWorld=compose(box.parent,transform(pose));
+    float scale=r.Width/model.width;
+    float ax=std::hypot(box.poseWorld.a,box.poseWorld.b)*scale,ay=std::hypot(box.poseWorld.c,box.poseWorld.d)*scale;
+    if(ax<1e-5f||ay<1e-5f)return {};
+    float cx=(left+right)/2,cy=(top+bottom)/2;
+    float hw=std::max((right-left)/2,(target->bone?27.0f:18.0f)/ax);
+    float hh=std::max((bottom-top)/2,(target->bone?27.0f:18.0f)/ay);
+    left=cx-hw;right=cx+hw;top=cy-hh;bottom=cy+hh;
+    box.localHandles={PointF(left,top),PointF(cx,top),PointF(right,top),PointF(right,cy),
+        PointF(right,bottom),PointF(cx,bottom),PointF(left,bottom),PointF(left,cy)};
+    auto screen=[&](PointF p){auto q=box.poseWorld.apply(p.X,p.Y);return PointF(r.X+q.X*scale,r.Y+q.Y*scale);};
+    for(unsigned i=0;i<8;++i)box.handles[i]=screen(box.localHandles[i]);
+    box.center=screen({cx,cy});box.pivot=screen({0,0});
+    auto mid=box.handles[1];float dx=mid.X-box.center.X,dy=mid.Y-box.center.Y;
+    float length=std::max(1.0f,std::hypot(dx,dy));box.rotation={mid.X+dx/length*24,mid.Y+dy/length*24};
+    return box;
+}
+int hitTransform(const TransformBox& box,POINT point){
+    auto distance=[&](PointF p){return std::hypot(point.x-p.X,point.y-p.Y);};
+    if(distance(box.rotation)<=9)return 9;
+    int best=-1;float nearest=8;
+    for(int i=0;i<8;++i){float d=distance(box.handles[i]);if(d<nearest){nearest=d;best=i;}}
+    if(best>=0)return best;
+    if(distance(box.center)<=8)return 8;
+    return -1;
+}
+mag::Pose resizePose(const mag::Pose& original,PointF handle,PointF anchor,int axisX,int axisY,PointF delta,bool uniform){
+    auto out=original;float co=std::cos(original.rotation),si=std::sin(original.rotation);
+    float dx=co*delta.X+si*delta.Y,dy=-si*delta.X+co*delta.Y;
+    float spanX=handle.X-anchor.X,spanY=handle.Y-anchor.Y;
+    float sx=original.scaleX,sy=original.scaleY;
+    if(axisX&&std::abs(spanX)>1e-6f)sx+=dx/spanX;
+    if(axisY&&std::abs(spanY)>1e-6f)sy+=dy/spanY;
+    if(uniform){
+        float vx=axisX?spanX*original.scaleX:0,vy=axisY?spanY*original.scaleY:0;
+        float f=std::clamp(1+(dx*vx+dy*vy)/std::max(1e-8f,vx*vx+vy*vy),0.001f,100.0f);
+        sx=original.scaleX*f;sy=original.scaleY*f;
+    }
+    auto limit=[](float value,float start){return std::copysign(std::clamp(value*std::copysign(1.0f,start),0.001f,1000.0f),start);};
+    out.scaleX=axisX||uniform?limit(sx,original.scaleX):original.scaleX;
+    out.scaleY=axisY||uniform?limit(sy,original.scaleY):original.scaleY;
+    auto fixed=transform(original).apply(anchor.X,anchor.Y),after=transform(out).apply(anchor.X,anchor.Y);
+    out.x+=fixed.X-after.X;out.y+=fixed.Y-after.Y;return out;
+}
+void drawTransformBox(Graphics& g,const TransformBox& box){
+    auto saved=g.Save();g.ResetTransform();g.SetSmoothingMode(SmoothingModeAntiAlias);
+    Pen outline(Color(255,90,218,231),1.5f),edge(Color(255,17,30,39),1.5f);
+    SolidBrush fill(Color(255,232,246,249)),accent(Color(255,79,206,221)),dark(Color(255,25,42,52));
+    PointF corners[]={box.handles[0],box.handles[2],box.handles[4],box.handles[6]};
+    g.DrawPolygon(&outline,corners,4);g.DrawLine(&outline,box.handles[1],box.rotation);
+    for(unsigned i=0;i<8;++i){auto p=box.handles[i];g.FillRectangle(i%2?&accent:&fill,p.X-4.5f,p.Y-4.5f,9.0f,9.0f);g.DrawRectangle(&edge,p.X-4.5f,p.Y-4.5f,9.0f,9.0f);}
+    auto p=box.rotation;g.FillEllipse(&accent,p.X-7,p.Y-7,14.0f,14.0f);g.DrawEllipse(&edge,p.X-7,p.Y-7,14.0f,14.0f);
+    Pen glyph(Color(255,20,45,55),1.7f);g.DrawArc(&glyph,p.X-4,p.Y-4,8.0f,8.0f,35.0f,285.0f);
+    PointF arrow[]={PointF(p.X+4,p.Y-3),PointF(p.X+1,p.Y-4),PointF(p.X+3,p.Y)};g.FillPolygon(&dark,arrow,3);
+    p=box.center;g.FillRectangle(&accent,p.X-6,p.Y-6,12.0f,12.0f);g.DrawRectangle(&edge,p.X-6,p.Y-6,12.0f,12.0f);
+    g.DrawLine(&glyph,p.X-4,p.Y,p.X+4,p.Y);g.DrawLine(&glyph,p.X,p.Y-4,p.X,p.Y+4);
+    if(std::hypot(box.pivot.X-p.X,box.pivot.Y-p.Y)>10){
+        p=box.pivot;Pen pivotPen(Color(255,248,190,80),1.5f);g.DrawEllipse(&pivotPen,p.X-4,p.Y-4,8.0f,8.0f);
+        g.DrawLine(&pivotPen,p.X-7,p.Y,p.X+7,p.Y);g.DrawLine(&pivotPen,p.X,p.Y-7,p.X,p.Y+7);
+    }
+    g.Restore(saved);
+}
 bool beginDrag(POINT point) {
     auto r = rigRect();
-    if (!contains(r, point)) {
-        return false;
-    }
-    auto v = canvasPoint(point);
+    if(!PtInRect(&rigView,point))return false;
+    auto v=canvasPoint(point);
     auto filter = SendDlgItemMessageW(mainWindow, SelectionFilter, CB_GETCURSEL, 0, 0);
     const auto frame = previewFrame(frameIndex);
     auto world = worldBones(frame);
     std::optional<mag::Target> target;
-    int handleMode = 0;
-    if (filter != 1 && renameBone && boneIndex >= 0 && !(GetKeyState(VK_MENU) & 0x8000)) {
-        auto joint = world.at(boneIndex);
-        float x = r.X + joint.x * r.Width / model.width,
-              y = r.Y + joint.y * r.Height / model.height;
-        float dx = point.x - x, dy = point.y - y;
-        if (std::hypot(dx - 30, dy) < 8 || std::hypot(dx, dy + 30) < 8) {
-            target = mag::Target{true, static_cast<std::uint32_t>(boneIndex)};
-            handleMode = 2;
-        } else if (std::abs(std::hypot(dx, dy) - 23) < 6) {
-            target = mag::Target{true, static_cast<std::uint32_t>(boneIndex)};
-            handleMode = 1;
-        }
+    int handleMode=0;auto box=transformBox(frame,r);int hit=-1;
+    if(box && !(GetKeyState(VK_MENU)&0x8000) && (box->target.bone?filter!=1:filter!=2)){
+        hit=hitTransform(*box,point);
+        if(hit>=0){target=box->target;handleMode=hit==9?1:hit==8?3:4;}
     }
     // Joint handles take precedence over sprites; Alt selects sprite through joints.
     if (!target && filter != 1 && !(GetKeyState(VK_MENU) & 0x8000)) {
@@ -2690,8 +2783,16 @@ bool beginDrag(POINT point) {
     if (!pose) {
         return false;
     }
-    dragLocal = localPoint(*target, point);
-    dragOriginal = dragPreview = *pose;
+    auto parent=target->bone?model.bones[target->index].parent:model.sprites[target->index].bone;
+    dragParent=parent==mag::noBone?Affine{}:world[parent];
+    dragLocal=dragParent.inverse(v.X,v.Y);
+    dragOriginal=dragPreview=*pose;
+    dragAxisX=dragAxisY=0;dragAngleSum=0;
+    dragLastAngle=std::atan2(dragLocal.Y-pose->y,dragLocal.X-pose->x);
+    if(handleMode==4){
+        dragHandleLocal=box->localHandles[hit];dragAnchorLocal=box->localHandles[(hit+4)%8];
+        dragAxisX=hit!=1&&hit!=5;dragAxisY=hit!=3&&hit!=7;
+    }
     auto mode = SendDlgItemMessageW(mainWindow, GizmoMode, CB_GETCURSEL, 0, 0);
     dragTransform = handleMode                         ? handleMode
                     : (GetKeyState(VK_SHIFT) & 0x8000) ? 1
@@ -2719,12 +2820,15 @@ void moveDrag(POINT point) {
     if (!dragTarget) {
         return;
     }
-    auto local = localPoint(*dragTarget, point);
-    dragPreview = dragOriginal;
+    auto v=canvasPoint(point);auto local=dragParent.inverse(v.X,v.Y);
+    dragPreview=dragOriginal;
     if (dragTransform == 1) {
-        auto a = std::atan2(dragLocal.Y - dragOriginal.y, dragLocal.X - dragOriginal.x);
-        auto b = std::atan2(local.Y - dragOriginal.y, local.X - dragOriginal.x);
-        dragPreview.rotation += std::remainder(b - a, 2 * pi);
+        auto angle=std::atan2(local.Y-dragOriginal.y,local.X-dragOriginal.x);
+        dragAngleSum+=std::remainder(angle-dragLastAngle,2*pi);dragLastAngle=angle;
+        dragPreview.rotation+=dragAngleSum;
+        if(GetKeyState(VK_SHIFT)&0x8000)dragPreview.rotation=std::round(dragPreview.rotation/(pi/12))*(pi/12);
+    } else if(dragTransform==4){
+        dragPreview=resizePose(dragOriginal,dragHandleLocal,dragAnchorLocal,dragAxisX,dragAxisY,{local.X-dragLocal.X,local.Y-dragLocal.Y},(GetKeyState(VK_SHIFT)&0x8000)!=0);
     } else if (dragTransform == 2) {
         auto a = std::hypot(dragLocal.X - dragOriginal.x, dragLocal.Y - dragOriginal.y);
         auto b = std::hypot(local.X - dragOriginal.x, local.Y - dragOriginal.y);
@@ -3375,7 +3479,7 @@ void draw(HDC dc) {
     auto state = g.Save();
     g.SetClip(r, CombineModeIntersect);
     auto renderFrame = [&](const mag::Frame& sample, float strength, float red, float green,
-                           float blue, bool outline) {
+                           float blue, bool /*outline*/) {
         const auto sampleWorld = worldBones(sample);
         std::vector<float> alpha;
         for (std::size_t i = 0; i < model.bones.size(); ++i) {
@@ -3412,21 +3516,7 @@ void draw(HDC dc) {
                             float(s.crop.x), float(s.crop.y), float(s.crop.width),
                             float(s.crop.height), UnitPixel, &attr);
             }
-            if (outline && !renameBone && entry.sprite == static_cast<std::uint32_t>(spriteIndex)) {
-                auto p1 = t.apply(-s.pivotX, -s.pivotY),
-                     p2 = t.apply(s.crop.width - s.pivotX, -s.pivotY),
-                     p3 = t.apply(s.crop.width - s.pivotX, s.crop.height - s.pivotY),
-                     p4 = t.apply(-s.pivotX, s.crop.height - s.pivotY);
-                g.ResetTransform();
-                PointF corners[] = {{r.X + p1.X * scale, r.Y + p1.Y * scale},
-                                    {r.X + p2.X * scale, r.Y + p2.Y * scale},
-                                    {r.X + p3.X * scale, r.Y + p3.Y * scale},
-                                    {r.X + p4.X * scale, r.Y + p4.Y * scale}};
-                g.DrawPolygon(&yellow, corners, 4);
-                const float px = r.X + t.x * scale, py = r.Y + t.y * scale;
-                g.DrawLine(&yellow, px - 6, py, px + 6, py);
-                g.DrawLine(&yellow, px, py - 6, px, py + 6);
-            }
+
         }
         g.ResetTransform();
     };
@@ -3478,19 +3568,14 @@ void draw(HDC dc) {
             }
             g.FillEllipse(i == static_cast<std::size_t>(boneIndex) ? &selected : &joint, x - 5,
                           y - 5, 10.0f, 10.0f);
-            if (!playing && renameBone && i == static_cast<std::size_t>(boneIndex)) {
-                g.DrawEllipse(&yellow, x - 23, y - 23, 46.0f, 46.0f);
-                g.DrawLine(&yellow, x, y, x + 30, y);
-                g.DrawLine(&yellow, x, y, x, y - 30);
-                g.FillRectangle(&selected, x + 27, y - 3, 6.0f, 6.0f);
-                g.FillRectangle(&selected, x - 3, y - 33, 6.0f, 6.0f);
-            }
+
         }
     }
     if (preview == 0) {
         drawMeshOverlay(g, frame, r, scale);
     }
     g.Restore(state);
+    if(auto box=transformBox(frame,r))drawTransformBox(g,*box);
     g.Restore(rigState);
     if (model.sprites.empty() && model.bones.empty()) {
         emptyHint(rigView, L"Start your monster",
@@ -3603,7 +3688,7 @@ void layout(int w, int h) {
     p(RigTitle, rx, top - 1, rw, 24);
     p(AtlasTitle, bx, top - 1, browser, 24);
     set(AtlasTitle, showSheet ? L"SPRITE SHEET" : L"SCENE");
-    set(RigTitle, L"CANVAS   /   Wheel: zoom    Middle drag: pan");
+    set(RigTitle,L"CANVAS   /   Drag handles to transform    Shift: constrain");
     set(ShowSheet, showSheet ? L"Hide sheet" : L"Show sheet");
     int sy = top + 26 + sheetHeight + (showSheet ? 8 : 0), bw = (browser - 8) / 3;
     p(SceneTextures, bx, sy, bw, 26);
@@ -3818,6 +3903,7 @@ void layout(int w, int h) {
         }
     }
     InvalidateRect(mainWindow, nullptr, TRUE);
+    refreshTabPaint();
 }
 void autoSave() {
     if (!dirty || playing || dragTarget || dragging || dopeDrag || graphHandle || meshDrag >= 0 ||
@@ -4348,12 +4434,9 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 GetWindowTextW(item->hwndItem, title, 256);
                 UINT state = item->itemState;
                 int id = GetDlgCtrlID(item->hwndItem);
-                if (id >= SceneTextures && id <= PanelSetup) {
-                    state |= controlTab;
-                    if ((id <= SceneBones && id - SceneTextures == scenePage) ||
-                        (id >= PanelPose && id - PanelPose == inspectorPage)) {
-                        state |= controlActive;
-                    }
+                if(isWorkspaceTab(id)){
+                    state=(state&~(controlActive|controlPrimary|ODS_SELECTED|ODS_HOTLIGHT))|controlTab;
+                    if(isActiveTab(id))state|=controlActive;
                 }
                 if (id == ExportBin || id == SetKey || id == Play) {
                     state |= controlPrimary;
@@ -4364,7 +4447,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 }
                 POINT mouse{};
                 GetCursorPos(&mouse);
-                if (WindowFromPoint(mouse) == item->hwndItem) {
+                if (!isWorkspaceTab(id) && WindowFromPoint(mouse) == item->hwndItem) {
                     state |= ODS_HOTLIGHT;
                 }
                 SelectObject(item->hDC, uiFont);
@@ -4893,6 +4976,25 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 showFrame();
             }
             return 0;
+        case WM_SETCURSOR:
+            if(LOWORD(lp)==HTCLIENT&&!playing){
+                POINT p{};GetCursorPos(&p);ScreenToClient(w,&p);
+                if(PtInRect(&rigView,p)){
+                    if(auto box=transformBox(previewFrame(frameIndex),rigRect())){
+                        int hit=hitTransform(*box,p);
+                        if(hit>=0){
+                            LPCWSTR cursor=IDC_SIZEALL;
+                            if(hit==9)cursor=IDC_CROSS;
+                            else if(hit<8){
+                                auto h=box->handles[hit];float angle=std::atan2(h.Y-box->center.Y,h.X-box->center.X);
+                                int sector=(int(std::lround(angle/(pi/4)))+8)%4;
+                                const LPCWSTR cursors[]={IDC_SIZEWE,IDC_SIZENWSE,IDC_SIZENS,IDC_SIZENESW};cursor=cursors[sector];
+                            }
+                            SetCursor(LoadCursorW(nullptr,cursor));return TRUE;
+                        }
+                    }
+                }
+            }break;
         case WM_LBUTTONDOWN: {
             SetFocus(w);
             pausePlayback();
@@ -5065,7 +5167,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 finishCurveDrag(true);
                 ReleaseCapture();
             } else if (dragTarget) {
-                finishDrag(true);
+                try{finishDrag(true);}catch(...){ReleaseCapture();throw;}
                 ReleaseCapture();
             } else if (dragging) {
                 dragging = false;
@@ -5195,6 +5297,21 @@ int smokeTest(HWND w, const fs::path& fixture) {
         DeleteDC(dc);
         ReleaseDC(w, screen);
     }
+    mag::Pose original{20,30,0.8f,-2,3,1};
+    PointF handle{10,8},anchor{-5,-3};
+    auto fixed=transform(original).apply(anchor.X,anchor.Y);
+    auto resized=resizePose(original,handle,anchor,1,1,{15,-8},false);
+    auto fixedAfter=transform(resized).apply(anchor.X,anchor.Y);
+    if(std::hypot(fixed.X-fixedAfter.X,fixed.Y-fixedAfter.Y)>0.001f||resized.scaleX>=0||resized.scaleY<=0)return 86;
+    auto uniform=resizePose(original,handle,anchor,1,1,{15,-8},true);
+    if(std::abs(uniform.scaleX/original.scaleX-uniform.scaleY/original.scaleY)>0.0001f)return 87;
+    auto side=resizePose(original,handle,anchor,1,0,{15,-8},false);
+    if(side.scaleY!=original.scaleY)return 88;
+    SendDlgItemMessageW(w,MeshEdit,CB_SETCURSEL,0,0);frameIndex=1;spriteIndex=1;renameBone=false;boneMode=ikMode=false;
+    layout(client.right,client.bottom);
+    if(auto box=transformBox(previewFrame(1),rigRect())){
+        auto c=box->handles[2];if(hitTransform(*box,{LONG(std::lround(c.X)),LONG(std::lround(c.Y))})!=2)return 89;
+    }else return 90;
     // Geometry regression: the screenshot complaint was a cramped workspace.
     for (auto size : {std::pair{1120, 680}, std::pair{1600, 815}, std::pair{1920, 1040}}) {
         dockMode = 0;
@@ -5204,6 +5321,8 @@ int smokeTest(HWND w, const fs::path& fixture) {
         timelineHeight = 232;
         for (int page = 0; page < 6; ++page) {
             inspectorPage = page;
+            int active=0;for(int id=PanelPose;id<=PanelSetup;++id)active+=isActiveTab(id)?1:0;
+            if(active!=1||!isActiveTab(PanelPose+page))return 91;
             inspectorOffset = 0;
             layout(size.first, size.second);
             if (rigView.right - rigView.left < 325 || rigView.bottom - rigView.top < 225 ||

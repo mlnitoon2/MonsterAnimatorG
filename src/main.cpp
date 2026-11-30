@@ -174,7 +174,19 @@ enum Id {
     RecentSelect,
     OpenRecent,
     ExportPNG,
-    ExportGIF, MeshEdit, MeshWeight, MeshWeightLabel, MeshReset, SelectionFilter, RelinkAtlas, RefreshAssets, ShortcutSettings, HelpUsage, AboutApp, PrevFrame, NextFrame
+    ExportGIF,
+    MeshEdit,
+    MeshWeight,
+    MeshWeightLabel,
+    MeshReset,
+    SelectionFilter,
+    RelinkAtlas,
+    RefreshAssets,
+    ShortcutSettings,
+    HelpUsage,
+    AboutApp,
+    PrevFrame,
+    NextFrame
 };
 struct Sheet {
     std::unique_ptr<Bitmap> bitmap;
@@ -219,29 +231,38 @@ float bpm = 120;
 std::string audioPath; // Session-only absolute WAV path.
 std::map<std::uint32_t, mag::KeyTrack> ikTracks;
 std::vector<mag::MeshBinding> meshes;
-int meshDrag=-1,meshVertex=-1;float meshBrush=0.5f;bool meshChanged=false;mag::MeshBinding meshOriginal;
-HWND tooltipWindow=nullptr;
-struct Shortcut {int command;const wchar_t* name;WORD initial,key;};
-constexpr WORD hot(unsigned key,unsigned mods=0){return MAKEWORD(key,mods);}
-Shortcut shortcuts[]={
-    {NewFile,L"New project",hot('N',HOTKEYF_CONTROL),hot('N',HOTKEYF_CONTROL)},
-    {ImportBin,L"Open BIN",hot('O',HOTKEYF_CONTROL),hot('O',HOTKEYF_CONTROL)},
-    {ExportBin,L"Export BIN",hot('S',HOTKEYF_CONTROL),hot('S',HOTKEYF_CONTROL)},
-    {Undo,L"Undo",hot('Z',HOTKEYF_CONTROL),hot('Z',HOTKEYF_CONTROL)},
-    {Redo,L"Redo",hot('Y',HOTKEYF_CONTROL),hot('Y',HOTKEYF_CONTROL)},
-    {CopyKey,L"Copy key",hot('C',HOTKEYF_CONTROL),hot('C',HOTKEYF_CONTROL)},
-    {CopyTrack,L"Copy track",hot('C',HOTKEYF_CONTROL|HOTKEYF_SHIFT),hot('C',HOTKEYF_CONTROL|HOTKEYF_SHIFT)},
-    {PasteKeys,L"Paste keys",hot('V',HOTKEYF_CONTROL),hot('V',HOTKEYF_CONTROL)},
-    {DuplicateSprite,L"Duplicate sprite",hot('D',HOTKEYF_CONTROL),hot('D',HOTKEYF_CONTROL)},
-    {LayerForward,L"Bring forward",hot(VK_UP,HOTKEYF_CONTROL),hot(VK_UP,HOTKEYF_CONTROL)},
-    {LayerBack,L"Send backward",hot(VK_DOWN,HOTKEYF_CONTROL),hot(VK_DOWN,HOTKEYF_CONTROL)},
-    {Play,L"Play / pause",hot(VK_SPACE),hot(VK_SPACE)},
-    {SetKey,L"Set key",hot('K'),hot('K')},
-    {DeleteKey,L"Delete key",hot(VK_DELETE),hot(VK_DELETE)},
-    {ResetZoom,L"Fit views",hot('F'),hot('F')},
-    {PrevFrame,L"Previous frame",hot(VK_LEFT),hot(VK_LEFT)},
-    {NextFrame,L"Next frame",hot(VK_RIGHT),hot(VK_RIGHT)}
+int meshDrag = -1, meshVertex = -1;
+float meshBrush = 0.5f;
+bool meshChanged = false;
+mag::MeshBinding meshOriginal;
+HWND tooltipWindow = nullptr;
+struct Shortcut {
+    int command;
+    const wchar_t* name;
+    WORD initial, key;
 };
+constexpr WORD hot(unsigned key, unsigned mods = 0) {
+    return MAKEWORD(key, mods);
+}
+Shortcut shortcuts[] = {
+    {NewFile, L"New project", hot('N', HOTKEYF_CONTROL), hot('N', HOTKEYF_CONTROL)},
+    {ImportBin, L"Open BIN", hot('O', HOTKEYF_CONTROL), hot('O', HOTKEYF_CONTROL)},
+    {ExportBin, L"Export BIN", hot('S', HOTKEYF_CONTROL), hot('S', HOTKEYF_CONTROL)},
+    {Undo, L"Undo", hot('Z', HOTKEYF_CONTROL), hot('Z', HOTKEYF_CONTROL)},
+    {Redo, L"Redo", hot('Y', HOTKEYF_CONTROL), hot('Y', HOTKEYF_CONTROL)},
+    {CopyKey, L"Copy key", hot('C', HOTKEYF_CONTROL), hot('C', HOTKEYF_CONTROL)},
+    {CopyTrack, L"Copy track", hot('C', HOTKEYF_CONTROL | HOTKEYF_SHIFT),
+     hot('C', HOTKEYF_CONTROL | HOTKEYF_SHIFT)},
+    {PasteKeys, L"Paste keys", hot('V', HOTKEYF_CONTROL), hot('V', HOTKEYF_CONTROL)},
+    {DuplicateSprite, L"Duplicate sprite", hot('D', HOTKEYF_CONTROL), hot('D', HOTKEYF_CONTROL)},
+    {LayerForward, L"Bring forward", hot(VK_UP, HOTKEYF_CONTROL), hot(VK_UP, HOTKEYF_CONTROL)},
+    {LayerBack, L"Send backward", hot(VK_DOWN, HOTKEYF_CONTROL), hot(VK_DOWN, HOTKEYF_CONTROL)},
+    {Play, L"Play / pause", hot(VK_SPACE), hot(VK_SPACE)},
+    {SetKey, L"Set key", hot('K'), hot('K')},
+    {DeleteKey, L"Delete key", hot(VK_DELETE), hot(VK_DELETE)},
+    {ResetZoom, L"Fit views", hot('F'), hot('F')},
+    {PrevFrame, L"Previous frame", hot(VK_LEFT), hot(VK_LEFT)},
+    {NextFrame, L"Next frame", hot(VK_RIGHT), hot(VK_RIGHT)}};
 fs::path preferencesPath;
 std::vector<std::wstring> recentProjects;
 bool dopeMode = false, dopeDrag = false;
@@ -460,10 +481,12 @@ void refreshLists() {
     for (int id : {AtlasList, SpriteList, BoneList}) {
         SendDlgItemMessageW(mainWindow, id, LB_RESETCONTENT, 0, 0);
     }
-    for (std::size_t i=0;i<model.atlases.size();++i) {
-        auto name=wide(model.atlases[i].path);
-        if(i>=sheets.size()||!sheets[i].bitmap)name=L"[Missing] "+name;
-        listAdd(AtlasList,name);
+    for (std::size_t i = 0; i < model.atlases.size(); ++i) {
+        auto name = wide(model.atlases[i].path);
+        if (i >= sheets.size() || !sheets[i].bitmap) {
+            name = L"[Missing] " + name;
+        }
+        listAdd(AtlasList, name);
     }
     for (const auto& s : model.sprites) {
         listAdd(SpriteList,
@@ -823,7 +846,9 @@ void savePreferences() {
     put(L"split", std::to_wstring(splitRatio));
     put(L"root", textOf(RootPath));
     put(L"dope", dopeMode ? L"1" : L"0");
-    for(const auto& k:shortcuts)put((L"shortcut_"+std::to_wstring(k.command)).c_str(),std::to_wstring(k.key));
+    for (const auto& k : shortcuts) {
+        put((L"shortcut_" + std::to_wstring(k.command)).c_str(), std::to_wstring(k.key));
+    }
     for (unsigned i = 0; i < 8; ++i) {
         put((L"recent" + std::to_wstring(i)).c_str(),
             i < recentProjects.size() ? recentProjects[i] : L"");
@@ -838,12 +863,23 @@ void loadPreferences() {
         GetPrivateProfileStringW(L"editor", k, fallback, b, 32768, preferencesPath.c_str());
         return std::wstring(b);
     };
-    for(auto& k:shortcuts) {
-        try{auto n=std::stoi(get((L"shortcut_"+std::to_wstring(k.command)).c_str(),std::to_wstring(k.initial).c_str()));
-            if(n>=0&&n<=65535&&LOBYTE(n)!=VK_ESCAPE)k.key=static_cast<WORD>(n)&0x07ff;}catch(...){}
+    for (auto& k : shortcuts) {
+        try {
+            auto n = std::stoi(get((L"shortcut_" + std::to_wstring(k.command)).c_str(),
+                                   std::to_wstring(k.initial).c_str()));
+            if (n >= 0 && n <= 65535 && LOBYTE(n) != VK_ESCAPE) {
+                k.key = static_cast<WORD>(n) & 0x07ff;
+            }
+        } catch (...) {
+        }
     }
-    for(std::size_t i=0;i<std::size(shortcuts);++i)for(std::size_t j=0;j<i;++j)
-        if(shortcuts[i].key&&shortcuts[i].key==shortcuts[j].key)shortcuts[i].key=0;
+    for (std::size_t i = 0; i < std::size(shortcuts); ++i) {
+        for (std::size_t j = 0; j < i; ++j) {
+            if (shortcuts[i].key && shortcuts[i].key == shortcuts[j].key) {
+                shortcuts[i].key = 0;
+            }
+        }
+    }
     darkTheme = get(L"dark", L"1") == L"1";
     dopeMode = get(L"dope", L"0") == L"1";
     try {
@@ -893,8 +929,9 @@ void reset() {
     bpm = 120;
     audioPath.clear();
     ikTracks.clear();
-    meshes.clear();meshDrag=meshVertex=-1;
-    SendDlgItemMessageW(mainWindow,MeshEdit,CB_SETCURSEL,0,0);
+    meshes.clear();
+    meshDrag = meshVertex = -1;
+    SendDlgItemMessageW(mainWindow, MeshEdit, CB_SETCURSEL, 0, 0);
     dopeScroll = 0;
     dopeFirstRow = dopeLastRow = -1;
     dopeClipboard.clear();
@@ -1001,7 +1038,8 @@ void reloadSheets() {
     status(missing ? L"Missing or mismatched sheets: " + std::to_wstring(missing) +
                          L". Set the correct asset root."
                    : L"All referenced sprite sheets loaded.");
-    refreshLists();repaint();
+    refreshLists();
+    repaint();
 }
 void importSheetPath(const fs::path& input) {
     fs::path full = fs::weakly_canonical(input);
@@ -1046,17 +1084,40 @@ void importSheetPath(const fs::path& input) {
     status(L"Drag a rectangle in the sprite sheet to create a sprite.");
 }
 void relinkAtlas() {
-    if(atlasIndex<0)throw std::runtime_error("Select a missing or existing texture in Texture paths.");
-    wchar_t path[32768]{};if(!pick(path,L"PNG sprite sheet (*.png)\0*.png\0\0",L"png",false))return;
-    auto full=fs::weakly_canonical(path);auto relative=utf8(full.lexically_relative(root()).generic_wstring());
-    if(!mag::validAssetPath(relative))throw std::runtime_error("Replacement must be inside the asset root. Change the asset root first if needed.");
-    auto replacement=readSheet(full);const auto old=model.atlases.at(atlasIndex);
-    if(replacement.bitmap->GetWidth()!=old.width||replacement.bitmap->GetHeight()!=old.height)throw std::runtime_error("Replacement sheet dimensions must match the original.");
-    auto next=savedProject();
-    for(auto& clip:next.clips)for(auto& a:clip.animation.atlases)
-        if(a.path==old.path&&a.width==old.width&&a.height==old.height)a.path=relative;
-    remember();project=std::move(next);model.atlases[atlasIndex].path=relative;
-    sheets[atlasIndex]=std::move(replacement);dirty=true;refreshLists();refreshTimeline();
+    if (atlasIndex < 0) {
+        throw std::runtime_error("Select a missing or existing texture in Texture paths.");
+    }
+    wchar_t path[32768]{};
+    if (!pick(path, L"PNG sprite sheet (*.png)\0*.png\0\0", L"png", false)) {
+        return;
+    }
+    auto full = fs::weakly_canonical(path);
+    auto relative = utf8(full.lexically_relative(root()).generic_wstring());
+    if (!mag::validAssetPath(relative)) {
+        throw std::runtime_error(
+            "Replacement must be inside the asset root. Change the asset root first if needed.");
+    }
+    auto replacement = readSheet(full);
+    const auto old = model.atlases.at(atlasIndex);
+    if (replacement.bitmap->GetWidth() != old.width ||
+        replacement.bitmap->GetHeight() != old.height) {
+        throw std::runtime_error("Replacement sheet dimensions must match the original.");
+    }
+    auto next = savedProject();
+    for (auto& clip : next.clips) {
+        for (auto& a : clip.animation.atlases) {
+            if (a.path == old.path && a.width == old.width && a.height == old.height) {
+                a.path = relative;
+            }
+        }
+    }
+    remember();
+    project = std::move(next);
+    model.atlases[atlasIndex].path = relative;
+    sheets[atlasIndex] = std::move(replacement);
+    dirty = true;
+    refreshLists();
+    refreshTimeline();
     status(L"Texture relinked across matching clips; crops and keys retained.");
 }
 void importSheet() {
@@ -1110,7 +1171,8 @@ void activateClip(std::uint32_t index) {
     model = clip.animation;
     bpm = clip.bpm;
     ikTracks = clip.ik;
-    meshes = clip.meshes;meshDrag=meshVertex=-1;
+    meshes = clip.meshes;
+    meshDrag = meshVertex = -1;
     captureKeys();
     if (!ikTracks.empty()) {
         for (std::uint32_t i = 0; i < boneKeys.size(); ++i) {
@@ -2083,7 +2145,7 @@ void bindSelectedMesh() {
     meshes.push_back(std::move(binding));
     dirty = true;
     refreshTimeline();
-    SendDlgItemMessageW(mainWindow,MeshEdit,CB_SETCURSEL,1,0);
+    SendDlgItemMessageW(mainWindow, MeshEdit, CB_SETCURSEL, 1, 0);
     status(L"Mesh bound. Drag vertices in the rig, or select Paint weights.");
 }
 void clearSelectedMesh() {
@@ -2098,61 +2160,140 @@ void clearSelectedMesh() {
 }
 PointF canvasPoint(POINT point);
 int selectedMesh() {
-    if(spriteIndex<0||renameBone)return -1;
-    for(int i=0;i<static_cast<int>(meshes.size());++i)if(meshes[i].sprite==model.sprites[spriteIndex].name&&mag::validMesh(model,meshes[i]))return i;
+    if (spriteIndex < 0 || renameBone) {
+        return -1;
+    }
+    for (int i = 0; i < static_cast<int>(meshes.size()); ++i) {
+        if (meshes[i].sprite == model.sprites[spriteIndex].name &&
+            mag::validMesh(model, meshes[i])) {
+            return i;
+        }
+    }
     return -1;
 }
-const mag::SpritePose* visibleSprite(const mag::Frame& f,std::uint32_t id) {
-    for(const auto& p:f.sprites)if(p.sprite==id)return &p;
+const mag::SpritePose* visibleSprite(const mag::Frame& f, std::uint32_t id) {
+    for (const auto& p : f.sprites) {
+        if (p.sprite == id) {
+            return &p;
+        }
+    }
     return nullptr;
 }
 void moveMeshEdit(POINT p) {
-    if(meshDrag<0)return;
-    auto& mesh=meshes.at(meshDrag);auto f=previewFrame(frameIndex);
-    auto entry=visibleSprite(f,static_cast<std::uint32_t>(spriteIndex));if(!entry)return;
-    auto r=rigRect();auto pos=canvasPoint(p);auto mode=SendDlgItemMessageW(mainWindow,MeshEdit,CB_GETCURSEL,0,0);
-    if(mode==1&&meshVertex>=0) {
-        try {mag::moveMeshVertex(model,f,*entry,mesh,meshVertex,pos.X,pos.Y);meshChanged=true;}
-        catch(const std::exception&) {status(L"Cannot move vertex in this singular pose.");}
-    } else if(mode==2) {
-        auto points=mag::meshVertices(model,f,*entry,mesh);
-        float scale=r.Width/model.width;
-        for(std::size_t i=0;i<points.size();++i) {
-            float distance=std::hypot(p.x-r.X-points[i].x*scale,p.y-r.Y-points[i].y*scale);
-            if(distance<30) {
-                auto& v=mesh.vertices[i];auto next=std::lerp(v.weight,meshBrush,std::clamp(1-distance/30,0.0f,1.0f));
-                if(next!=v.weight){v.weight=next;meshChanged=true;}
+    if (meshDrag < 0) {
+        return;
+    }
+    auto& mesh = meshes.at(meshDrag);
+    auto f = previewFrame(frameIndex);
+    auto entry = visibleSprite(f, static_cast<std::uint32_t>(spriteIndex));
+    if (!entry) {
+        return;
+    }
+    auto r = rigRect();
+    auto pos = canvasPoint(p);
+    auto mode = SendDlgItemMessageW(mainWindow, MeshEdit, CB_GETCURSEL, 0, 0);
+    if (mode == 1 && meshVertex >= 0) {
+        try {
+            mag::moveMeshVertex(model, f, *entry, mesh, meshVertex, pos.X, pos.Y);
+            meshChanged = true;
+        } catch (const std::exception&) {
+            status(L"Cannot move vertex in this singular pose.");
+        }
+    } else if (mode == 2) {
+        auto points = mag::meshVertices(model, f, *entry, mesh);
+        float scale = r.Width / model.width;
+        for (std::size_t i = 0; i < points.size(); ++i) {
+            float distance =
+                std::hypot(p.x - r.X - points[i].x * scale, p.y - r.Y - points[i].y * scale);
+            if (distance < 30) {
+                auto& v = mesh.vertices[i];
+                auto next =
+                    std::lerp(v.weight, meshBrush, std::clamp(1 - distance / 30, 0.0f, 1.0f));
+                if (next != v.weight) {
+                    v.weight = next;
+                    meshChanged = true;
+                }
             }
         }
     }
     repaint();
 }
 bool beginMeshEdit(POINT p) {
-    auto mode=SendDlgItemMessageW(mainWindow,MeshEdit,CB_GETCURSEL,0,0);
-    if(mode<=0||SendDlgItemMessageW(mainWindow,PreviewMode,CB_GETCURSEL,0,0)!=0)return false;
-    auto index=selectedMesh();if(index<0){status(L"Select a visible mesh sprite in the sprite list.");return true;}
-    auto f=previewFrame(frameIndex);auto entry=visibleSprite(f,static_cast<std::uint32_t>(spriteIndex));
-    if(!entry){status(L"Mesh sprite is hidden on this frame.");return true;}
-    auto points=mag::meshVertices(model,f,*entry,meshes[index]);auto r=rigRect();float scale=r.Width/model.width;
-    float nearest=mode==1?14:30;int vertex=-1;
-    for(int i=0;i<static_cast<int>(points.size());++i){
-        float d=std::hypot(p.x-r.X-points[i].x*scale,p.y-r.Y-points[i].y*scale);
-        if(d<nearest){nearest=d;vertex=i;}
+    auto mode = SendDlgItemMessageW(mainWindow, MeshEdit, CB_GETCURSEL, 0, 0);
+    if (mode <= 0 || SendDlgItemMessageW(mainWindow, PreviewMode, CB_GETCURSEL, 0, 0) != 0) {
+        return false;
     }
-    if(vertex<0)return true;
-    if(mode==2)meshBrush=fieldFloat(MeshWeight,0,1);meshDrag=index;meshVertex=vertex;meshOriginal=meshes[index];
-    mag::initializeMeshVertices(meshes[index]);meshChanged=false;
-    SetCapture(mainWindow);if(mode==2)moveMeshEdit(p);else repaint();return true;
+    auto index = selectedMesh();
+    if (index < 0) {
+        status(L"Select a visible mesh sprite in the sprite list.");
+        return true;
+    }
+    auto f = previewFrame(frameIndex);
+    auto entry = visibleSprite(f, static_cast<std::uint32_t>(spriteIndex));
+    if (!entry) {
+        status(L"Mesh sprite is hidden on this frame.");
+        return true;
+    }
+    auto points = mag::meshVertices(model, f, *entry, meshes[index]);
+    auto r = rigRect();
+    float scale = r.Width / model.width;
+    float nearest = mode == 1 ? 14 : 30;
+    int vertex = -1;
+    for (int i = 0; i < static_cast<int>(points.size()); ++i) {
+        float d = std::hypot(p.x - r.X - points[i].x * scale, p.y - r.Y - points[i].y * scale);
+        if (d < nearest) {
+            nearest = d;
+            vertex = i;
+        }
+    }
+    if (vertex < 0) {
+        return true;
+    }
+    if (mode == 2) {
+        meshBrush = fieldFloat(MeshWeight, 0, 1);
+    }
+    meshDrag = index;
+    meshVertex = vertex;
+    meshOriginal = meshes[index];
+    mag::initializeMeshVertices(meshes[index]);
+    meshChanged = false;
+    SetCapture(mainWindow);
+    if (mode == 2) {
+        moveMeshEdit(p);
+    } else {
+        repaint();
+    }
+    return true;
 }
 void finishMeshEdit(bool commit) {
-    if(meshDrag<0)return;
-    auto index=meshDrag;meshDrag=-1;meshVertex=-1;auto edited=std::move(meshes[index]);meshes[index]=std::move(meshOriginal);
-    if(commit&&meshChanged){remember();meshes[index]=std::move(edited);dirty=true;refreshHistory();status(L"Mesh edit saved. Undo restores the previous mesh.");}
-    meshChanged=false;repaint();
+    if (meshDrag < 0) {
+        return;
+    }
+    auto index = meshDrag;
+    meshDrag = -1;
+    meshVertex = -1;
+    auto edited = std::move(meshes[index]);
+    meshes[index] = std::move(meshOriginal);
+    if (commit && meshChanged) {
+        remember();
+        meshes[index] = std::move(edited);
+        dirty = true;
+        refreshHistory();
+        status(L"Mesh edit saved. Undo restores the previous mesh.");
+    }
+    meshChanged = false;
+    repaint();
 }
 void resetMeshWeights() {
-    auto index=selectedMesh();if(index<0)return;
-    remember();meshes[index].vertices.clear();mag::initializeMeshVertices(meshes[index]);dirty=true;refreshTimeline();
+    auto index = selectedMesh();
+    if (index < 0) {
+        return;
+    }
+    remember();
+    meshes[index].vertices.clear();
+    mag::initializeMeshVertices(meshes[index]);
+    dirty = true;
+    refreshTimeline();
     status(L"Mesh geometry and weights reset to the original gradient.");
 }
 void mirrorCurrent() {
@@ -2310,38 +2451,52 @@ void setPreviewPose(mag::Target target, const mag::Pose& p) {
         }
     }
 }
-bool opaqueAt(const mag::Sprite& s,float u,float v) {
-    if(u<0||u>=1||v<0||v>=1)return false;
-    if(s.atlas>=sheets.size()||!sheets[s.atlas].bitmap)return false;
-    auto x=s.crop.x+std::min(s.crop.width-1,static_cast<std::uint32_t>(u*s.crop.width));
-    auto y=s.crop.y+std::min(s.crop.height-1,static_cast<std::uint32_t>(v*s.crop.height));
-    const auto& pixels=sheets[s.atlas].pixels;
-    return pixels[(std::size_t(y)*model.atlases[s.atlas].width+x)*4+3]>=8;
+bool opaqueAt(const mag::Sprite& s, float u, float v) {
+    if (u < 0 || u >= 1 || v < 0 || v >= 1) {
+        return false;
+    }
+    if (s.atlas >= sheets.size() || !sheets[s.atlas].bitmap) {
+        return false;
+    }
+    auto x = s.crop.x + std::min(s.crop.width - 1, static_cast<std::uint32_t>(u * s.crop.width));
+    auto y = s.crop.y + std::min(s.crop.height - 1, static_cast<std::uint32_t>(v * s.crop.height));
+    const auto& pixels = sheets[s.atlas].pixels;
+    return pixels[(std::size_t(y) * model.atlases[s.atlas].width + x) * 4 + 3] >= 8;
 }
-bool hitMesh(const mag::Frame& frame,const mag::SpritePose& entry,const mag::MeshBinding& mesh,PointF p) {
-    auto verts=mag::meshVertices(model,frame,entry,mesh);
-    const auto& sprite=model.sprites[entry.sprite];
-    auto hit=[&](unsigned i,unsigned j,unsigned k){
-        auto a=verts[i],b=verts[j],c=verts[k];
-        float d=(b.y-c.y)*(a.x-c.x)+(c.x-b.x)*(a.y-c.y);
-        if(std::abs(d)<1e-7f)return false;
-        float w1=((b.y-c.y)*(p.X-c.x)+(c.x-b.x)*(p.Y-c.y))/d,
-            w2=((c.y-a.y)*(p.X-c.x)+(a.x-c.x)*(p.Y-c.y))/d,w3=1-w1-w2;
-        return w1>=0&&w2>=0&&w3>=0&&opaqueAt(sprite,w1*a.u+w2*b.u+w3*c.u,w1*a.v+w2*b.v+w3*c.v);
+bool hitMesh(const mag::Frame& frame, const mag::SpritePose& entry, const mag::MeshBinding& mesh,
+             PointF p) {
+    auto verts = mag::meshVertices(model, frame, entry, mesh);
+    const auto& sprite = model.sprites[entry.sprite];
+    auto hit = [&](unsigned i, unsigned j, unsigned k) {
+        auto a = verts[i], b = verts[j], c = verts[k];
+        float d = (b.y - c.y) * (a.x - c.x) + (c.x - b.x) * (a.y - c.y);
+        if (std::abs(d) < 1e-7f) {
+            return false;
+        }
+        float w1 = ((b.y - c.y) * (p.X - c.x) + (c.x - b.x) * (p.Y - c.y)) / d,
+              w2 = ((c.y - a.y) * (p.X - c.x) + (a.x - c.x) * (p.Y - c.y)) / d, w3 = 1 - w1 - w2;
+        return w1 >= 0 && w2 >= 0 && w3 >= 0 &&
+               opaqueAt(sprite, w1 * a.u + w2 * b.u + w3 * c.u, w1 * a.v + w2 * b.v + w3 * c.v);
     };
-    for(unsigned i=0;i<mesh.divisions;++i)if(hit(i*2,i*2+1,i*2+2)||hit(i*2+1,i*2+3,i*2+2))return true;
+    for (unsigned i = 0; i < mesh.divisions; ++i) {
+        if (hit(i * 2, i * 2 + 1, i * 2 + 2) || hit(i * 2 + 1, i * 2 + 3, i * 2 + 2)) {
+            return true;
+        }
+    }
     return false;
 }
 bool beginDrag(POINT point) {
     auto r = rigRect();
-    if(!contains(r,point))return false;
+    if (!contains(r, point)) {
+        return false;
+    }
     auto v = canvasPoint(point);
-    auto filter=SendDlgItemMessageW(mainWindow,SelectionFilter,CB_GETCURSEL,0,0);
+    auto filter = SendDlgItemMessageW(mainWindow, SelectionFilter, CB_GETCURSEL, 0, 0);
     const auto frame = previewFrame(frameIndex);
     auto world = worldBones(frame);
     std::optional<mag::Target> target;
     int handleMode = 0;
-    if (filter!=1 && renameBone && boneIndex >= 0 && !(GetKeyState(VK_MENU) & 0x8000)) {
+    if (filter != 1 && renameBone && boneIndex >= 0 && !(GetKeyState(VK_MENU) & 0x8000)) {
         auto joint = world.at(boneIndex);
         float x = r.X + joint.x * r.Width / model.width,
               y = r.Y + joint.y * r.Height / model.height;
@@ -2355,7 +2510,7 @@ bool beginDrag(POINT point) {
         }
     }
     // Joint handles take precedence over sprites; Alt selects sprite through joints.
-    if (!target && filter!=1 && !(GetKeyState(VK_MENU) & 0x8000)) {
+    if (!target && filter != 1 && !(GetKeyState(VK_MENU) & 0x8000)) {
         float best = 10;
         for (std::uint32_t i = 0; i < world.size(); ++i) {
             const float distance =
@@ -2367,13 +2522,26 @@ bool beginDrag(POINT point) {
             }
         }
     }
-    if (!target && filter!=2) {
+    if (!target && filter != 2) {
         for (auto it = frame.sprites.rbegin(); it != frame.sprites.rend(); ++it) {
-            const auto& s = model.sprites[it->sprite];float opacity=it->pose.opacity;
-            for(auto b=s.bone;b!=mag::noBone;b=model.bones[b].parent)opacity*=frame.bones[b].opacity;
-            if(opacity<=0.005f)continue;
-            auto mesh=std::find_if(meshes.begin(),meshes.end(),[&](const auto& m){return m.sprite==s.name&&mag::validMesh(model,m);});
-            if(mesh!=meshes.end()){if(hitMesh(frame,*it,*mesh,v)){target=mag::Target{false,it->sprite};break;}continue;}
+            const auto& s = model.sprites[it->sprite];
+            float opacity = it->pose.opacity;
+            for (auto b = s.bone; b != mag::noBone; b = model.bones[b].parent) {
+                opacity *= frame.bones[b].opacity;
+            }
+            if (opacity <= 0.005f) {
+                continue;
+            }
+            auto mesh = std::find_if(meshes.begin(), meshes.end(), [&](const auto& m) {
+                return m.sprite == s.name && mag::validMesh(model, m);
+            });
+            if (mesh != meshes.end()) {
+                if (hitMesh(frame, *it, *mesh, v)) {
+                    target = mag::Target{false, it->sprite};
+                    break;
+                }
+                continue;
+            }
             auto t = transform(it->pose);
             if (s.bone != mag::noBone) {
                 t = compose(world[s.bone], t);
@@ -2384,7 +2552,7 @@ bool beginDrag(POINT point) {
             } catch (...) {
                 continue;
             }
-            if (opaqueAt(s,(p.X+s.pivotX)/s.crop.width,(p.Y+s.pivotY)/s.crop.height)) {
+            if (opaqueAt(s, (p.X + s.pivotX) / s.crop.width, (p.Y + s.pivotY) / s.crop.height)) {
                 target = mag::Target{false, it->sprite};
                 break;
             }
@@ -2858,11 +3026,12 @@ void renderClean(Graphics& g, const mag::Frame& frame) {
     }
     g.ResetTransform();
 }
-fs::path sequenceFile(const fs::path& output,std::size_t frame) {
-    auto index=std::to_wstring(frame+1);index=std::wstring(index.size()<5?5-index.size():0,L'0')+index;
-    return output.parent_path()/(output.stem().wstring()+L"_"+index+L".png");
+fs::path sequenceFile(const fs::path& output, std::size_t frame) {
+    auto index = std::to_wstring(frame + 1);
+    index = std::wstring(index.size() < 5 ? 5 - index.size() : 0, L'0') + index;
+    return output.parent_path() / (output.stem().wstring() + L"_" + index + L".png");
 }
-void exportImagesTo(const fs::path& output,bool gif) {
+void exportImagesTo(const fs::path& output, bool gif) {
     if (std::uint64_t(model.width) * model.height * model.frames.size() > 300000000ull) {
         throw std::runtime_error(
             "Image export exceeds 300 million total pixels; reduce canvas or frame count.");
@@ -2901,7 +3070,7 @@ void exportImagesTo(const fs::path& output,bool gif) {
             bitmap.UnlockBits(&bits);
             writer->add(pixels);
         } else {
-            auto file=sequenceFile(output,i);
+            auto file = sequenceFile(output, i);
             if (bitmap.Save(file.c_str(), &png) != Ok) {
                 throw std::runtime_error("PNG export failed.");
             }
@@ -2914,33 +3083,73 @@ void exportImagesTo(const fs::path& output,bool gif) {
 }
 void exportImages(bool gif) {
     wchar_t path[32768]{};
-    if(!pick(path,gif?L"Animated GIF (*.gif)\0*.gif\0\0":L"PNG sequence prefix (*.png)\0*.png\0\0",gif?L"gif":L"png",true))return;
+    if (!pick(path,
+              gif ? L"Animated GIF (*.gif)\0*.gif\0\0" : L"PNG sequence prefix (*.png)\0*.png\0\0",
+              gif ? L"gif" : L"png", true)) {
+        return;
+    }
     fs::path output(path);
-    if(!gif)for(std::size_t i=0;i<model.frames.size();++i)if(fs::exists(sequenceFile(output,i))){
-        if(MessageBoxW(mainWindow,L"Some numbered frames already exist. Overwrite them?",L"PNG sequence",MB_YESNO|MB_ICONWARNING)!=IDYES)return;
-        break;
+    if (!gif) {
+        for (std::size_t i = 0; i < model.frames.size(); ++i) {
+            if (fs::exists(sequenceFile(output, i))) {
+                if (MessageBoxW(mainWindow, L"Some numbered frames already exist. Overwrite them?",
+                                L"PNG sequence", MB_YESNO | MB_ICONWARNING) != IDYES) {
+                    return;
+                }
+                break;
+            }
+        }
     }
-    if(gif) {
-        auto temp=output;temp+=L".magtmp_"+std::to_wstring(GetCurrentProcessId());
-        try{exportImagesTo(temp,true);if(!MoveFileExW(temp.c_str(),output.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))throw std::runtime_error("Could not replace GIF output.");}
-        catch(...){std::error_code ec;fs::remove(temp,ec);throw;}
-    }else exportImagesTo(output,false);
+    if (gif) {
+        auto temp = output;
+        temp += L".magtmp_" + std::to_wstring(GetCurrentProcessId());
+        try {
+            exportImagesTo(temp, true);
+            if (!MoveFileExW(temp.c_str(), output.c_str(),
+                             MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+                throw std::runtime_error("Could not replace GIF output.");
+            }
+        } catch (...) {
+            std::error_code ec;
+            fs::remove(temp, ec);
+            throw;
+        }
+    } else {
+        exportImagesTo(output, false);
+    }
 }
-void drawMeshOverlay(Graphics& g,const mag::Frame& frame,RectF r,float scale) {
-    int index=selectedMesh();if(index<0||playing||SendDlgItemMessageW(mainWindow,MeshEdit,CB_GETCURSEL,0,0)<=0)return;
-    auto entry=visibleSprite(frame,static_cast<std::uint32_t>(spriteIndex));if(!entry)return;
-    const auto& mesh=meshes[index];auto vertices=mag::meshVertices(model,frame,*entry,mesh);
-    auto point=[&](std::size_t i){return PointF(r.X+vertices[i].x*scale,r.Y+vertices[i].y*scale);};
-    Pen wire(Color(210,215,231,242),1);
-    for(unsigned i=0;i<=mesh.divisions;++i){
-        g.DrawLine(&wire,point(i*2),point(i*2+1));
-        if(i<mesh.divisions){g.DrawLine(&wire,point(i*2),point(i*2+2));g.DrawLine(&wire,point(i*2+1),point(i*2+3));g.DrawLine(&wire,point(i*2+1),point(i*2+2));}
+void drawMeshOverlay(Graphics& g, const mag::Frame& frame, RectF r, float scale) {
+    int index = selectedMesh();
+    if (index < 0 || playing ||
+        SendDlgItemMessageW(mainWindow, MeshEdit, CB_GETCURSEL, 0, 0) <= 0) {
+        return;
     }
-    for(std::size_t i=0;i<vertices.size();++i){
-        auto p=point(i);float w=mesh.vertices.empty()?float(i/2)/mesh.divisions:mesh.vertices[i].weight;
-        SolidBrush color(Color(255,BYTE(65+185*w),BYTE(190-70*w),BYTE(245-145*w)));
-        g.FillEllipse(&color,p.X-4,p.Y-4,8.0f,8.0f);
-        if(static_cast<int>(i)==meshVertex)g.DrawEllipse(&wire,p.X-7,p.Y-7,14.0f,14.0f);
+    auto entry = visibleSprite(frame, static_cast<std::uint32_t>(spriteIndex));
+    if (!entry) {
+        return;
+    }
+    const auto& mesh = meshes[index];
+    auto vertices = mag::meshVertices(model, frame, *entry, mesh);
+    auto point = [&](std::size_t i) {
+        return PointF(r.X + vertices[i].x * scale, r.Y + vertices[i].y * scale);
+    };
+    Pen wire(Color(210, 215, 231, 242), 1);
+    for (unsigned i = 0; i <= mesh.divisions; ++i) {
+        g.DrawLine(&wire, point(i * 2), point(i * 2 + 1));
+        if (i < mesh.divisions) {
+            g.DrawLine(&wire, point(i * 2), point(i * 2 + 2));
+            g.DrawLine(&wire, point(i * 2 + 1), point(i * 2 + 3));
+            g.DrawLine(&wire, point(i * 2 + 1), point(i * 2 + 2));
+        }
+    }
+    for (std::size_t i = 0; i < vertices.size(); ++i) {
+        auto p = point(i);
+        float w = mesh.vertices.empty() ? float(i / 2) / mesh.divisions : mesh.vertices[i].weight;
+        SolidBrush color(Color(255, BYTE(65 + 185 * w), BYTE(190 - 70 * w), BYTE(245 - 145 * w)));
+        g.FillEllipse(&color, p.X - 4, p.Y - 4, 8.0f, 8.0f);
+        if (static_cast<int>(i) == meshVertex) {
+            g.DrawEllipse(&wire, p.X - 7, p.Y - 7, 14.0f, 14.0f);
+        }
     }
 }
 void draw(HDC dc) {
@@ -3117,7 +3326,9 @@ void draw(HDC dc) {
             }
         }
     }
-    if(preview==0)drawMeshOverlay(g,frame,r,scale);
+    if (preview == 0) {
+        drawMeshOverlay(g, frame, r, scale);
+    }
     g.Restore(state);
     g.Restore(rigState);
     drawGraph(g);
@@ -3280,13 +3491,19 @@ void layout(int w, int h) {
     move(ExportGIF, 706, 201, 95, 24);
     move(RecentSelect, 807, 201, 245, 160);
     move(OpenRecent, 1058, 201, 115, 24);
-    move(MeshEdit,12,233,150,160);move(MeshWeightLabel,172,236,101,22);move(MeshWeight,278,233,60,24);move(MeshReset,344,233,100,24);
-    move(SelectionFilter,454,233,126,120);move(RelinkAtlas,590,233,112,24);move(RefreshAssets,710,233,108,24);move(ShortcutSettings,826,233,109,24);
+    move(MeshEdit, 12, 233, 150, 160);
+    move(MeshWeightLabel, 172, 236, 101, 22);
+    move(MeshWeight, 278, 233, 60, 24);
+    move(MeshReset, 344, 233, 100, 24);
+    move(SelectionFilter, 454, 233, 126, 120);
+    move(RelinkAtlas, 590, 233, 112, 24);
+    move(RefreshAssets, 710, 233, 108, 24);
+    move(ShortcutSettings, 826, 233, 109, 24);
     move(Status, 12, h - 30, w - 24, 24);
     InvalidateRect(mainWindow, nullptr, TRUE);
 }
 void autoSave() {
-    if (!dirty || playing || dragTarget || dragging || dopeDrag || graphHandle || meshDrag>=0 ||
+    if (!dirty || playing || dragTarget || dragging || dopeDrag || graphHandle || meshDrag >= 0 ||
         recoveryPath.empty()) {
         return;
     }
@@ -3329,93 +3546,209 @@ void recoverProject() {
     status(L"Recovered unsaved animation project. Export to save.");
 }
 void setupMenus() {
-    HMENU menu=CreateMenu();
-    auto section=[&](const wchar_t* title,std::initializer_list<std::pair<int,const wchar_t*>> items) {
-        auto popup=CreatePopupMenu();
-        for(auto [id,name]:items)if(id)AppendMenuW(popup,MF_STRING,id,name);else AppendMenuW(popup,MF_SEPARATOR,0,nullptr);
-        AppendMenuW(menu,MF_POPUP,reinterpret_cast<UINT_PTR>(popup),title);
+    HMENU menu = CreateMenu();
+    auto section = [&](const wchar_t* title,
+                       std::initializer_list<std::pair<int, const wchar_t*>> items) {
+        auto popup = CreatePopupMenu();
+        for (auto [id, name] : items) {
+            if (id) {
+                AppendMenuW(popup, MF_STRING, id, name);
+            } else {
+                AppendMenuW(popup, MF_SEPARATOR, 0, nullptr);
+            }
+        }
+        AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(popup), title);
     };
-    section(L"&File",{{NewFile,L"&New project"},{ImportBin,L"&Open BIN..."},{ExportBin,L"&Export BIN..."},{0,L""},{ImportSheet,L"Import &PNG..."},{ImportClips,L"Add BIN clips..."},{AudioImport,L"Import reference WAV..."},{0,L""},{ExportPNG,L"Export PNG sequence..."},{ExportGIF,L"Export animated GIF..."},{Recover,L"Recover project"}});
-    section(L"&Edit",{{Undo,L"Undo"},{Redo,L"Redo"},{0,L""},{CopyKey,L"Copy key"},{CopyTrack,L"Copy track"},{PasteKeys,L"Paste keys"},{DuplicateSprite,L"Duplicate sprite"},{DeleteObjectTool,L"Delete object..."},{0,L""},{ShortcutSettings,L"Keyboard shortcuts..."}});
-    section(L"&Animation",{{Play,L"Play / pause"},{Stop,L"Stop"},{PrevFrame,L"Previous frame"},{NextFrame,L"Next frame"},{SetKey,L"Set key"},{DeleteKey,L"Delete key"},{0,L""},{NewClip,L"New clip"},{DuplicateClip,L"Clone clip"},{MirrorClip,L"Mirror clip"},{Retarget,L"Retarget animation..."}});
-    section(L"&Assets",{{BrowseRoot,L"Choose asset root..."},{RelinkAtlas,L"Relink selected texture..."},{RefreshAssets,L"Reload textures"}});
-    section(L"&View",{{ResetZoom,L"Fit views"},{TimelineFit,L"Fit time"},{DopeToggle,L"Toggle dope sheet"},{DarkTheme,L"Toggle dark theme"}});
-    section(L"&Help",{{HelpUsage,L"Quick guide"},{AboutApp,L"About MonsterAnimatorG"}});
-    SetMenu(mainWindow,menu);
+    section(L"&File", {{NewFile, L"&New project"},
+                       {ImportBin, L"&Open BIN..."},
+                       {ExportBin, L"&Export BIN..."},
+                       {0, L""},
+                       {ImportSheet, L"Import &PNG..."},
+                       {ImportClips, L"Add BIN clips..."},
+                       {AudioImport, L"Import reference WAV..."},
+                       {0, L""},
+                       {ExportPNG, L"Export PNG sequence..."},
+                       {ExportGIF, L"Export animated GIF..."},
+                       {Recover, L"Recover project"}});
+    section(L"&Edit", {{Undo, L"Undo"},
+                       {Redo, L"Redo"},
+                       {0, L""},
+                       {CopyKey, L"Copy key"},
+                       {CopyTrack, L"Copy track"},
+                       {PasteKeys, L"Paste keys"},
+                       {DuplicateSprite, L"Duplicate sprite"},
+                       {DeleteObjectTool, L"Delete object..."},
+                       {0, L""},
+                       {ShortcutSettings, L"Keyboard shortcuts..."}});
+    section(L"&Animation", {{Play, L"Play / pause"},
+                            {Stop, L"Stop"},
+                            {PrevFrame, L"Previous frame"},
+                            {NextFrame, L"Next frame"},
+                            {SetKey, L"Set key"},
+                            {DeleteKey, L"Delete key"},
+                            {0, L""},
+                            {NewClip, L"New clip"},
+                            {DuplicateClip, L"Clone clip"},
+                            {MirrorClip, L"Mirror clip"},
+                            {Retarget, L"Retarget animation..."}});
+    section(L"&Assets", {{BrowseRoot, L"Choose asset root..."},
+                         {RelinkAtlas, L"Relink selected texture..."},
+                         {RefreshAssets, L"Reload textures"}});
+    section(L"&View", {{ResetZoom, L"Fit views"},
+                       {TimelineFit, L"Fit time"},
+                       {DopeToggle, L"Toggle dope sheet"},
+                       {DarkTheme, L"Toggle dark theme"}});
+    section(L"&Help", {{HelpUsage, L"Quick guide"}, {AboutApp, L"About MonsterAnimatorG"}});
+    SetMenu(mainWindow, menu);
 }
 void setupTooltips() {
-    tooltipWindow=CreateWindowExW(WS_EX_TOPMOST,TOOLTIPS_CLASSW,nullptr,WS_POPUP|TTS_ALWAYSTIP|TTS_NOPREFIX,
-        CW_USEDEFAULT,CW_USEDEFAULT,CW_USEDEFAULT,CW_USEDEFAULT,mainWindow,nullptr,GetModuleHandleW(nullptr),nullptr);
-    if(!tooltipWindow)return;
-    SendMessageW(tooltipWindow,TTM_SETMAXTIPWIDTH,0,350);
-    const std::pair<int,const wchar_t*> tips[]={
-        {ImportBin,L"Open MAG3 through MAG9 BIN projects. All clips are loaded."},
-        {ExportBin,L"Export one compressed BIN for every named clip; no texture or audio bytes."},
-        {RootPath,L"Game asset root containing relative paths such as gfx/monsters/sheet.png."},
-        {ImportSheet,L"Import a PNG under the asset root."},{RelinkAtlas,L"Select a texture path and locate a replacement with matching dimensions."},
-        {CropTool,L"Drag a rectangle on the sprite sheet to create a sprite."},{Recrop,L"Replace the selected sprite crop without changing its animation keys."},
-        {BoneTool,L"Click the rig viewport to create a joint under the selected parent."},{Attach,L"Bind selected sprite to selected bone; choose No parent to unbind."},
-        {MeshFirst,L"First influencing bone index (1-based)."}, {MeshSecond,L"Second influencing bone index (1-based)."},
-        {MeshBind,L"Bind a two-bone strip at the current reference pose."},{MeshEdit,L"Move vertices or paint weights directly in the rig viewport."},
-        {MeshWeight,L"Brush target: 0 = first bone; 1 = second bone."},{MeshReset,L"Reset geometry and weights to the original gradient."},
-        {IKTool,L"Select end joint (two ancestors), then click a world-space target."},{IKRelease,L"Release persistent IK at this frame."},
-        {DopeToggle,L"Drag-select keys. Shift-drag to move; Ctrl-wheel zoom; Shift-wheel pan."},
-        {SelectionFilter,L"Choose whether viewport clicks select sprites, bones, or both."},
-        {AudioImport,L"Session-only PCM WAV. Audio and path are never saved."},{LinkRig,L"Share rig definitions with other linked clips."},
-        {SpeedSelect,L"Preview speed; authored FPS is unchanged."},{ShortcutSettings,L"Change keyboard shortcuts; settings saved locally."},
-        {LimitApply,L"Bake rotation limits into authored keys (not live constraints)."},
-        {Recover,L"Open the latest autosaved recovery BIN."},{ExportPNG,L"Export current clip as transparent numbered PNG frames."},
-        {ExportGIF,L"Export current clip as an animated GIF with limited palette."}};
-    for(auto [id,text]:tips) {
-        auto control=GetDlgItem(mainWindow,id);if(!control)continue;
-        TOOLINFOW info{};info.cbSize=sizeof(info);info.uFlags=TTF_IDISHWND|TTF_SUBCLASS;
-        info.hwnd=mainWindow;info.uId=reinterpret_cast<UINT_PTR>(control);info.lpszText=const_cast<wchar_t*>(text);
-        SendMessageW(tooltipWindow,TTM_ADDTOOLW,0,reinterpret_cast<LPARAM>(&info));
+    tooltipWindow = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr,
+                                    WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX, CW_USEDEFAULT,
+                                    CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, mainWindow,
+                                    nullptr, GetModuleHandleW(nullptr), nullptr);
+    if (!tooltipWindow) {
+        return;
+    }
+    SendMessageW(tooltipWindow, TTM_SETMAXTIPWIDTH, 0, 350);
+    const std::pair<int, const wchar_t*> tips[] = {
+        {ImportBin, L"Open MAG3 through MAG9 BIN projects. All clips are loaded."},
+        {ExportBin, L"Export one compressed BIN for every named clip; no texture or audio bytes."},
+        {RootPath, L"Game asset root containing relative paths such as gfx/monsters/sheet.png."},
+        {ImportSheet, L"Import a PNG under the asset root."},
+        {RelinkAtlas, L"Select a texture path and locate a replacement with matching dimensions."},
+        {CropTool, L"Drag a rectangle on the sprite sheet to create a sprite."},
+        {Recrop, L"Replace the selected sprite crop without changing its animation keys."},
+        {BoneTool, L"Click the rig viewport to create a joint under the selected parent."},
+        {Attach, L"Bind selected sprite to selected bone; choose No parent to unbind."},
+        {MeshFirst, L"First influencing bone index (1-based)."},
+        {MeshSecond, L"Second influencing bone index (1-based)."},
+        {MeshBind, L"Bind a two-bone strip at the current reference pose."},
+        {MeshEdit, L"Move vertices or paint weights directly in the rig viewport."},
+        {MeshWeight, L"Brush target: 0 = first bone; 1 = second bone."},
+        {MeshReset, L"Reset geometry and weights to the original gradient."},
+        {IKTool, L"Select end joint (two ancestors), then click a world-space target."},
+        {IKRelease, L"Release persistent IK at this frame."},
+        {DopeToggle, L"Drag-select keys. Shift-drag to move; Ctrl-wheel zoom; Shift-wheel pan."},
+        {SelectionFilter, L"Choose whether viewport clicks select sprites, bones, or both."},
+        {AudioImport, L"Session-only PCM WAV. Audio and path are never saved."},
+        {LinkRig, L"Share rig definitions with other linked clips."},
+        {SpeedSelect, L"Preview speed; authored FPS is unchanged."},
+        {ShortcutSettings, L"Change keyboard shortcuts; settings saved locally."},
+        {LimitApply, L"Bake rotation limits into authored keys (not live constraints)."},
+        {Recover, L"Open the latest autosaved recovery BIN."},
+        {ExportPNG, L"Export current clip as transparent numbered PNG frames."},
+        {ExportGIF, L"Export current clip as an animated GIF with limited palette."}};
+    for (auto [id, text] : tips) {
+        auto control = GetDlgItem(mainWindow, id);
+        if (!control) {
+            continue;
+        }
+        TOOLINFOW info{};
+        info.cbSize = sizeof(info);
+        info.uFlags = TTF_IDISHWND | TTF_SUBCLASS;
+        info.hwnd = mainWindow;
+        info.uId = reinterpret_cast<UINT_PTR>(control);
+        info.lpszText = const_cast<wchar_t*>(text);
+        SendMessageW(tooltipWindow, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&info));
     }
 }
-INT_PTR CALLBACK shortcutDialog(HWND w,UINT msg,WPARAM wp,LPARAM lp) {
-    constexpr int action=10,key=11,apply=12,reset=13;
-    auto sync=[&]{auto i=SendDlgItemMessageW(w,action,CB_GETCURSEL,0,0);
-        if(i>=0&&i<static_cast<LRESULT>(std::size(shortcuts)))SendDlgItemMessageW(w,key,HKM_SETHOTKEY,shortcuts[i].key,0);};
-    if(msg==WM_INITDIALOG) {
-        SetWindowTextW(w,L"Keyboard shortcuts");
-        auto addControl=[&](const wchar_t* cls,const wchar_t* title,DWORD style,int x,int y,int width,int height,int id){
-            auto child=CreateWindowExW(0,cls,title,WS_CHILD|WS_VISIBLE|style,x,y,width,height,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),GetModuleHandleW(nullptr),nullptr);
-            SendMessageW(child,WM_SETFONT,reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)),TRUE);return child;};
-        addControl(L"STATIC",L"Choose an action, press a new shortcut, then Apply.",0,12,12,370,24,0);
-        addControl(L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_TABSTOP|WS_VSCROLL,12,40,350,250,action);
-        for(const auto& k:shortcuts)SendDlgItemMessageW(w,action,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(k.name));
-        SendDlgItemMessageW(w,action,CB_SETCURSEL,0,0);
-        addControl(HOTKEY_CLASSW,L"",WS_TABSTOP|WS_BORDER,12,78,205,26,key);
-        addControl(L"BUTTON",L"Apply",WS_TABSTOP|BS_PUSHBUTTON,230,78,132,26,apply);
-        addControl(L"STATIC",L"Backspace clears the shortcut. Escape cancels the dialog.",0,12,112,370,24,0);
-        addControl(L"BUTTON",L"Reset all",WS_TABSTOP|BS_PUSHBUTTON,12,145,110,28,reset);
-        addControl(L"BUTTON",L"Close",WS_TABSTOP|BS_DEFPUSHBUTTON,252,145,110,28,IDCANCEL);
-        sync();return TRUE;
-    }
-    if(msg==WM_COMMAND) {
-        if(LOWORD(wp)==action&&HIWORD(wp)==CBN_SELCHANGE){sync();return TRUE;}
-        if(LOWORD(wp)==apply) {
-            auto i=SendDlgItemMessageW(w,action,CB_GETCURSEL,0,0);
-            WORD value=static_cast<WORD>(SendDlgItemMessageW(w,key,HKM_GETHOTKEY,0,0))&0x07ff;
-            if(i<0||i>=static_cast<LRESULT>(std::size(shortcuts)))return TRUE;
-            if(LOBYTE(value)==VK_ESCAPE){MessageBoxW(w,L"Escape is reserved for cancelling gestures.",L"Shortcut",MB_OK);return TRUE;}
-            for(std::size_t j=0;j<std::size(shortcuts);++j)if(j!=static_cast<std::size_t>(i)&&value&&shortcuts[j].key==value){
-                MessageBoxW(w,L"That shortcut is already assigned.",L"Shortcut",MB_OK|MB_ICONWARNING);return TRUE;}
-            shortcuts[i].key=value;savePreferences();sync();return TRUE;
+INT_PTR CALLBACK shortcutDialog(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
+    constexpr int action = 10, key = 11, apply = 12, reset = 13;
+    auto sync = [&] {
+        auto i = SendDlgItemMessageW(w, action, CB_GETCURSEL, 0, 0);
+        if (i >= 0 && i < static_cast<LRESULT>(std::size(shortcuts))) {
+            SendDlgItemMessageW(w, key, HKM_SETHOTKEY, shortcuts[i].key, 0);
         }
-        if(LOWORD(wp)==reset){for(auto& k:shortcuts)k.key=k.initial;savePreferences();sync();return TRUE;}
-        if(LOWORD(wp)==IDCANCEL){EndDialog(w,0);return TRUE;}
+    };
+    if (msg == WM_INITDIALOG) {
+        SetWindowTextW(w, L"Keyboard shortcuts");
+        auto addControl = [&](const wchar_t* cls, const wchar_t* title, DWORD style, int x, int y,
+                              int width, int height, int id) {
+            auto child =
+                CreateWindowExW(0, cls, title, WS_CHILD | WS_VISIBLE | style, x, y, width, height,
+                                w, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),
+                                GetModuleHandleW(nullptr), nullptr);
+            SendMessageW(child, WM_SETFONT,
+                         reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)), TRUE);
+            return child;
+        };
+        addControl(L"STATIC", L"Choose an action, press a new shortcut, then Apply.", 0, 12, 12,
+                   370, 24, 0);
+        addControl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, 12, 40, 350, 250,
+                   action);
+        for (const auto& k : shortcuts) {
+            SendDlgItemMessageW(w, action, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(k.name));
+        }
+        SendDlgItemMessageW(w, action, CB_SETCURSEL, 0, 0);
+        addControl(HOTKEY_CLASSW, L"", WS_TABSTOP | WS_BORDER, 12, 78, 205, 26, key);
+        addControl(L"BUTTON", L"Apply", WS_TABSTOP | BS_PUSHBUTTON, 230, 78, 132, 26, apply);
+        addControl(L"STATIC", L"Backspace clears the shortcut. Escape cancels the dialog.", 0, 12,
+                   112, 370, 24, 0);
+        addControl(L"BUTTON", L"Reset all", WS_TABSTOP | BS_PUSHBUTTON, 12, 145, 110, 28, reset);
+        addControl(L"BUTTON", L"Close", WS_TABSTOP | BS_DEFPUSHBUTTON, 252, 145, 110, 28, IDCANCEL);
+        sync();
+        return TRUE;
     }
-    if(msg==WM_CLOSE){EndDialog(w,0);return TRUE;}
+    if (msg == WM_COMMAND) {
+        if (LOWORD(wp) == action && HIWORD(wp) == CBN_SELCHANGE) {
+            sync();
+            return TRUE;
+        }
+        if (LOWORD(wp) == apply) {
+            auto i = SendDlgItemMessageW(w, action, CB_GETCURSEL, 0, 0);
+            WORD value =
+                static_cast<WORD>(SendDlgItemMessageW(w, key, HKM_GETHOTKEY, 0, 0)) & 0x07ff;
+            if (i < 0 || i >= static_cast<LRESULT>(std::size(shortcuts))) {
+                return TRUE;
+            }
+            if (LOBYTE(value) == VK_ESCAPE) {
+                MessageBoxW(w, L"Escape is reserved for cancelling gestures.", L"Shortcut", MB_OK);
+                return TRUE;
+            }
+            for (std::size_t j = 0; j < std::size(shortcuts); ++j) {
+                if (j != static_cast<std::size_t>(i) && value && shortcuts[j].key == value) {
+                    MessageBoxW(w, L"That shortcut is already assigned.", L"Shortcut",
+                                MB_OK | MB_ICONWARNING);
+                    return TRUE;
+                }
+            }
+            shortcuts[i].key = value;
+            savePreferences();
+            sync();
+            return TRUE;
+        }
+        if (LOWORD(wp) == reset) {
+            for (auto& k : shortcuts) {
+                k.key = k.initial;
+            }
+            savePreferences();
+            sync();
+            return TRUE;
+        }
+        if (LOWORD(wp) == IDCANCEL) {
+            EndDialog(w, 0);
+            return TRUE;
+        }
+    }
+    if (msg == WM_CLOSE) {
+        EndDialog(w, 0);
+        return TRUE;
+    }
     return FALSE;
 }
 void configureShortcuts() {
     // A zero-control dialog template; create native controls at initialization.
-    struct alignas(4) Template {DLGTEMPLATE dialog;WORD menu=0,windowClass=0,title=0;} t{};
-    t.dialog.style=WS_POPUP|WS_CAPTION|WS_SYSMENU|DS_MODALFRAME;t.dialog.cdit=0;
-    t.dialog.x=20;t.dialog.y=20;t.dialog.cx=220;t.dialog.cy=110;
-    DialogBoxIndirectParamW(GetModuleHandleW(nullptr),&t.dialog,mainWindow,shortcutDialog,0);
+    struct alignas(4) Template {
+        DLGTEMPLATE dialog;
+        WORD menu = 0, windowClass = 0, title = 0;
+    } t{};
+    t.dialog.style = WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_MODALFRAME;
+    t.dialog.cdit = 0;
+    t.dialog.x = 20;
+    t.dialog.y = 20;
+    t.dialog.cx = 220;
+    t.dialog.cy = 110;
+    DialogBoxIndirectParamW(GetModuleHandleW(nullptr), &t.dialog, mainWindow, shortcutDialog, 0);
 }
 void createUI() {
     button(NewFile, L"New");
@@ -3467,15 +3800,24 @@ void createUI() {
     }
     SendDlgItemMessageW(mainWindow, MeshAxis, CB_SETCURSEL, 0, 0);
     button(MeshBind, L"Bind mesh");
-    button(MeshClear,L"Clear mesh");
-    add(MeshEdit,L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_TABSTOP);
-    for(auto n:{L"Mesh editing off",L"Move vertices",L"Paint weights"})SendDlgItemMessageW(mainWindow,MeshEdit,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(n));
-    SendDlgItemMessageW(mainWindow,MeshEdit,CB_SETCURSEL,0,0);
-    label(MeshWeightLabel,L"Bone 2 weight");edit(MeshWeight,L"0.5");button(MeshReset,L"Reset mesh");
-    add(SelectionFilter,L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_TABSTOP);
-    for(auto n:{L"Select all",L"Sprites only",L"Bones only"})SendDlgItemMessageW(mainWindow,SelectionFilter,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(n));
-    SendDlgItemMessageW(mainWindow,SelectionFilter,CB_SETCURSEL,0,0);
-    button(RelinkAtlas,L"Relink texture");button(RefreshAssets,L"Reload textures");button(ShortcutSettings,L"Shortcuts");
+    button(MeshClear, L"Clear mesh");
+    add(MeshEdit, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP);
+    for (auto n : {L"Mesh editing off", L"Move vertices", L"Paint weights"}) {
+        SendDlgItemMessageW(mainWindow, MeshEdit, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(n));
+    }
+    SendDlgItemMessageW(mainWindow, MeshEdit, CB_SETCURSEL, 0, 0);
+    label(MeshWeightLabel, L"Bone 2 weight");
+    edit(MeshWeight, L"0.5");
+    button(MeshReset, L"Reset mesh");
+    add(SelectionFilter, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP);
+    for (auto n : {L"Select all", L"Sprites only", L"Bones only"}) {
+        SendDlgItemMessageW(mainWindow, SelectionFilter, CB_ADDSTRING, 0,
+                            reinterpret_cast<LPARAM>(n));
+    }
+    SendDlgItemMessageW(mainWindow, SelectionFilter, CB_SETCURSEL, 0, 0);
+    button(RelinkAtlas, L"Relink texture");
+    button(RefreshAssets, L"Reload textures");
+    button(ShortcutSettings, L"Shortcuts");
     button(MirrorClip, L"Mirror clip");
     button(Retarget, L"Retarget BIN");
     button(ExportPNG, L"PNG sequence");
@@ -3506,7 +3848,7 @@ void createUI() {
     add(LinkRig, L"BUTTON", L"Link rig", WS_TABSTOP | BS_AUTOCHECKBOX);
     button(SyncRig, L"Sync rig");
     button(IKRelease, L"Release IK");
-    button(DopeToggle,dopeMode?(dockMode==2?L"Hide dope":L"Sprite sheet"):L"Dope sheet");
+    button(DopeToggle, dopeMode ? (dockMode == 2 ? L"Hide dope" : L"Sprite sheet") : L"Dope sheet");
     button(DopeCopy, L"Copy selection");
     button(DopePaste, L"Paste selection");
     add(GizmoMode, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP);
@@ -3596,7 +3938,9 @@ void createUI() {
     edit(PivotY, L"0");
     button(ApplyPivot, L"Apply pivot");
     label(Status, L"");
-    reset();setupMenus();setupTooltips();
+    reset();
+    setupMenus();
+    setupTooltips();
 }
 LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     try {
@@ -3711,7 +4055,11 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 }
                 return 0;
             }
-            if(id==MeshEdit&&code==CBN_SELCHANGE){ikMode=boneMode=placeMode=false;repaint();return 0;}
+            if (id == MeshEdit && code == CBN_SELCHANGE) {
+                ikMode = boneMode = placeMode = false;
+                repaint();
+                return 0;
+            }
             if (id == PreviewMode && code == CBN_SELCHANGE) {
                 repaint();
                 return 0;
@@ -3761,14 +4109,23 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 loadClipAudio();
                 return 0;
             }
-            if (code != BN_CLICKED) {return 0;}
-            if(!lp){auto child=GetDlgItem(w,id);if(child&&!IsWindowEnabled(child))return 0;}
+            if (code != BN_CLICKED) {
+                return 0;
+            }
+            if (!lp) {
+                auto child = GetDlgItem(w, id);
+                if (child && !IsWindowEnabled(child)) {
+                    return 0;
+                }
+            }
             if (id != Play && id != Loop) {
                 pausePlayback();
             }
             switch (id) {
             case DarkTheme:
-                if(!lp)CheckDlgButton(w,DarkTheme,darkTheme?BST_UNCHECKED:BST_CHECKED);
+                if (!lp) {
+                    CheckDlgButton(w, DarkTheme, darkTheme ? BST_UNCHECKED : BST_CHECKED);
+                }
                 darkTheme = IsDlgButtonChecked(w, DarkTheme) == BST_CHECKED;
                 applyTheme();
                 break;
@@ -3793,14 +4150,43 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             case LimitApply:
                 applyRotationLimits();
                 break;
-            case ShortcutSettings:configureShortcuts();break;
-            case HelpUsage:MessageBoxW(w,L"1. Set the asset root; import a PNG and crop sprites.\n2. Create bones, select sprites and bind them.\n3. Set FPS and frames, then author keys and easing.\n4. Use clips, IK, dope sheet and mesh tools as needed.\n5. Export a single BIN for Godot.\n\nMouse wheel zooms; middle drag pans; Alt selects sprites through joints. Shift/Ctrl drag rotates/scales. Hover controls for tips.",L"Quick guide",MB_OK);break;
-            case AboutApp:MessageBoxW(w,L"MonsterAnimatorG 1.0.0\nNative Windows animation studio\nMAG3-MAG9 import / MAG9 export\nExternal texture paths; reference audio never saved.",L"About",MB_OK);break;
-            case PrevFrame:--frameIndex;showFrame();break;
-            case NextFrame:++frameIndex;showFrame();break;
-            case MeshReset:resetMeshWeights();break;
-            case RelinkAtlas:relinkAtlas();break;
-            case RefreshAssets:reloadSheets();break;
+            case ShortcutSettings:
+                configureShortcuts();
+                break;
+            case HelpUsage:
+                MessageBoxW(w,
+                            L"1. Set the asset root; import a PNG and crop sprites.\n2. Create "
+                            L"bones, select sprites and bind them.\n3. Set FPS and frames, then "
+                            L"author keys and easing.\n4. Use clips, IK, dope sheet and mesh tools "
+                            L"as needed.\n5. Export a single BIN for Godot.\n\nMouse wheel zooms; "
+                            L"middle drag pans; Alt selects sprites through joints. Shift/Ctrl "
+                            L"drag rotates/scales. Hover controls for tips.",
+                            L"Quick guide", MB_OK);
+                break;
+            case AboutApp:
+                MessageBoxW(
+                    w,
+                    L"MonsterAnimatorG 1.0.0\nNative Windows animation studio\nMAG3-MAG9 import / "
+                    L"MAG9 export\nExternal texture paths; reference audio never saved.",
+                    L"About", MB_OK);
+                break;
+            case PrevFrame:
+                --frameIndex;
+                showFrame();
+                break;
+            case NextFrame:
+                ++frameIndex;
+                showFrame();
+                break;
+            case MeshReset:
+                resetMeshWeights();
+                break;
+            case RelinkAtlas:
+                relinkAtlas();
+                break;
+            case RefreshAssets:
+                reloadSheets();
+                break;
             case MeshBind:
                 bindSelectedMesh();
                 break;
@@ -3897,7 +4283,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 repaint();
                 break;
             case IKTool:
-                SendDlgItemMessageW(w,MeshEdit,CB_SETCURSEL,0,0);
+                SendDlgItemMessageW(w, MeshEdit, CB_SETCURSEL, 0, 0);
                 ikMode = true;
                 boneMode = placeMode = false;
                 status(L"Select tip bone in list; click target in rig. Shift/Control drag "
@@ -4002,14 +4388,14 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 status(L"Drag over the sprite sheet to crop a sprite.");
                 break;
             case BoneTool:
-                SendDlgItemMessageW(w,MeshEdit,CB_SETCURSEL,0,0);
+                SendDlgItemMessageW(w, MeshEdit, CB_SETCURSEL, 0, 0);
                 ikMode = false;
                 boneMode = true;
                 placeMode = false;
                 status(L"Click in the rig viewport to create a bone under the selected parent.");
                 break;
             case PlaceTool:
-                SendDlgItemMessageW(w,MeshEdit,CB_SETCURSEL,0,0);
+                SendDlgItemMessageW(w, MeshEdit, CB_SETCURSEL, 0, 0);
                 ikMode = false;
                 placeMode = true;
                 boneMode = false;
@@ -4052,7 +4438,8 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return 0;
         case WM_LBUTTONDOWN: {
-            SetFocus(w);pausePlayback();
+            SetFocus(w);
+            pausePlayback();
             POINT p{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
             if (PtInRect(&splitter, p)) {
                 splitting = true;
@@ -4070,7 +4457,9 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 showFrame();
                 return 0;
             }
-            if(PtInRect(&rigView,p)&&beginMeshEdit(p))return 0;
+            if (PtInRect(&rigView, p) && beginMeshEdit(p)) {
+                return 0;
+            }
             if (ikMode && PtInRect(&rigView, p)) {
                 applyIK(p);
                 return 0;
@@ -4156,8 +4545,9 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return 0;
         case WM_MOUSEMOVE:
-            if(meshDrag>=0)moveMeshEdit({GET_X_LPARAM(lp),GET_Y_LPARAM(lp)});
-            else if (splitting) {
+            if (meshDrag >= 0) {
+                moveMeshEdit({GET_X_LPARAM(lp), GET_Y_LPARAM(lp)});
+            } else if (splitting) {
                 RECT r{};
                 GetClientRect(w, &r);
                 splitRatio = std::clamp(float(GET_X_LPARAM(lp) - 12) / std::max(1L, r.right - 288),
@@ -4182,8 +4572,15 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return 0;
         case WM_LBUTTONUP:
-            if(meshDrag>=0){try{finishMeshEdit(true);}catch(...){ReleaseCapture();throw;}ReleaseCapture();}
-            else if (splitting) {
+            if (meshDrag >= 0) {
+                try {
+                    finishMeshEdit(true);
+                } catch (...) {
+                    ReleaseCapture();
+                    throw;
+                }
+                ReleaseCapture();
+            } else if (splitting) {
                 splitting = false;
                 ReleaseCapture();
             } else if (dopeDrag) {
@@ -4210,7 +4607,8 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return 0;
         case WM_CAPTURECHANGED:
-            finishMeshEdit(false);splitting = false;
+            finishMeshEdit(false);
+            splitting = false;
             dopeDrag = false;
             dopeMoving = false;
             dopeDelta = 0;
@@ -4264,31 +4662,72 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     }
     return DefWindowProcW(w, msg, wp, lp);
 }
-int smokeTest(HWND w,const fs::path& fixture) {
-    // Exercise the same controls, project decoder, image renderer and export paths as the application.
-    auto folder=fixture.parent_path()/L"smoke_assets";
-    auto sheet=folder/L"gfx"/L"monsters"/L"1_sheet.png";
+int smokeTest(HWND w, const fs::path& fixture) {
+    // Exercise the same controls, project decoder, image renderer and export paths as the
+    // application.
+    auto folder = fixture.parent_path() / L"smoke_assets";
+    auto sheet = folder / L"gfx" / L"monsters" / L"1_sheet.png";
     fs::create_directories(sheet.parent_path());
-    CLSID png{0x557cf406,0x1a04,0x11d3,{0x9a,0x73,0x00,0x00,0xf8,0x1e,0xf3,0x2e}};
-    Bitmap image(2,1,PixelFormat32bppARGB);image.SetPixel(0,0,Color(255,255,0,0));image.SetPixel(1,0,Color(255,0,255,0));
-    if(image.Save(sheet.c_str(),&png)!=Ok)return 71;
-    set(RootPath,folder.wstring());project=mag::importProject(fixture);activateClip(project.active);
-    if(!GetMenu(w)||!GetDlgItem(w,MeshEdit)||!GetDlgItem(w,ShortcutSettings)||sheets.empty()||!sheets[0].bitmap)return 72;
-    RECT client{};GetClientRect(w,&client);layout(client.right,client.bottom);
-    Bitmap rendered(model.width,model.height,PixelFormat32bppARGB);
-    {Graphics g(&rendered);g.Clear(Color(0,0,0,0));renderClean(g,previewFrame(0));}
-    Color pixel;if(rendered.GetPixel(0,0,&pixel)!=Ok||pixel.GetA()==0)return 73;
-    exportImagesTo(folder/L"preview.png",false);exportImagesTo(folder/L"preview.gif",true);
-    Bitmap exported((folder/L"preview_00001.png").c_str());if(exported.GetLastStatus()!=Ok||exported.GetWidth()!=model.width)return 74;
-    switchClip(1);if(meshes.size()!=1)return 75;
+    CLSID png{0x557cf406, 0x1a04, 0x11d3, {0x9a, 0x73, 0x00, 0x00, 0xf8, 0x1e, 0xf3, 0x2e}};
+    Bitmap image(2, 1, PixelFormat32bppARGB);
+    image.SetPixel(0, 0, Color(255, 255, 0, 0));
+    image.SetPixel(1, 0, Color(255, 0, 255, 0));
+    if (image.Save(sheet.c_str(), &png) != Ok) {
+        return 71;
+    }
+    set(RootPath, folder.wstring());
+    project = mag::importProject(fixture);
+    activateClip(project.active);
+    if (!GetMenu(w) || !GetDlgItem(w, MeshEdit) || !GetDlgItem(w, ShortcutSettings) ||
+        sheets.empty() || !sheets[0].bitmap) {
+        return 72;
+    }
+    RECT client{};
+    GetClientRect(w, &client);
+    layout(client.right, client.bottom);
+    Bitmap rendered(model.width, model.height, PixelFormat32bppARGB);
+    {
+        Graphics g(&rendered);
+        g.Clear(Color(0, 0, 0, 0));
+        renderClean(g, previewFrame(0));
+    }
+    Color pixel;
+    if (rendered.GetPixel(0, 0, &pixel) != Ok || pixel.GetA() == 0) {
+        return 73;
+    }
+    exportImagesTo(folder / L"preview.png", false);
+    exportImagesTo(folder / L"preview.gif", true);
+    Bitmap exported((folder / L"preview_00001.png").c_str());
+    if (exported.GetLastStatus() != Ok || exported.GetWidth() != model.width) {
+        return 74;
+    }
+    switchClip(1);
+    if (meshes.size() != 1) {
+        return 75;
+    }
     // Paint and undo an authored mesh vertex through the actual project history.
-    remember();meshes[0].vertices[0].weight=0.75f;restoreHistory(false);
-    if(meshes.empty()||std::abs(meshes[0].vertices[0].weight-0.75f)<1e-5f)return 76;
-    spriteIndex=1;renameBone=false;SendDlgItemMessageW(w,MeshEdit,CB_SETCURSEL,1,0);
-    for(int mode=0;mode<3;++mode) {
-        dockMode=mode;dopeMode=mode==2;layout(client.right,client.bottom);
-        auto screen=GetDC(w);auto dc=CreateCompatibleDC(screen);auto canvas=CreateCompatibleBitmap(screen,client.right,client.bottom);
-        auto old=SelectObject(dc,canvas);draw(dc);SelectObject(dc,old);DeleteObject(canvas);DeleteDC(dc);ReleaseDC(w,screen);
+    remember();
+    meshes[0].vertices[0].weight = 0.75f;
+    restoreHistory(false);
+    if (meshes.empty() || std::abs(meshes[0].vertices[0].weight - 0.75f) < 1e-5f) {
+        return 76;
+    }
+    spriteIndex = 1;
+    renameBone = false;
+    SendDlgItemMessageW(w, MeshEdit, CB_SETCURSEL, 1, 0);
+    for (int mode = 0; mode < 3; ++mode) {
+        dockMode = mode;
+        dopeMode = mode == 2;
+        layout(client.right, client.bottom);
+        auto screen = GetDC(w);
+        auto dc = CreateCompatibleDC(screen);
+        auto canvas = CreateCompatibleBitmap(screen, client.right, client.bottom);
+        auto old = SelectObject(dc, canvas);
+        draw(dc);
+        SelectObject(dc, old);
+        DeleteObject(canvas);
+        DeleteDC(dc);
+        ReleaseDC(w, screen);
     }
     return 0;
 }
@@ -4297,7 +4736,7 @@ int smokeTest(HWND w,const fs::path& fixture) {
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     SetProcessDPIAware();
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-    INITCOMMONCONTROLSEX cc{sizeof(cc), ICC_BAR_CLASSES|ICC_HOTKEY_CLASS|ICC_WIN95_CLASSES};
+    INITCOMMONCONTROLSEX cc{sizeof(cc), ICC_BAR_CLASSES | ICC_HOTKEY_CLASS | ICC_WIN95_CLASSES};
     InitCommonControlsEx(&cc);
     GdiplusStartupInput input;
     ULONG_PTR token = 0;
@@ -4338,12 +4777,27 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         CoUninitialize();
         return 1;
     }
-    int argc=0;auto args=CommandLineToArgvW(GetCommandLineW(),&argc);
-    if(args&&argc==3&&std::wstring_view(args[1])==L"--smoke-test"){
-        int code=77;try{code=smokeTest(w,fs::path(args[2]));}catch(...){}
-        LocalFree(args);DestroyWindow(w);closeAudio();sheets.clear();DeleteObject(darkBackground);DeleteObject(darkInput);GdiplusShutdown(token);CoUninitialize();return code;
+    int argc = 0;
+    auto args = CommandLineToArgvW(GetCommandLineW(), &argc);
+    if (args && argc == 3 && std::wstring_view(args[1]) == L"--smoke-test") {
+        int code = 77;
+        try {
+            code = smokeTest(w, fs::path(args[2]));
+        } catch (...) {
+        }
+        LocalFree(args);
+        DestroyWindow(w);
+        closeAudio();
+        sheets.clear();
+        DeleteObject(darkBackground);
+        DeleteObject(darkInput);
+        GdiplusShutdown(token);
+        CoUninitialize();
+        return code;
     }
-    if(args)LocalFree(args);
+    if (args) {
+        LocalFree(args);
+    }
     SetTimer(w, autosaveTimer, 60000, nullptr);
     ShowWindow(w, show);
     UpdateWindow(w);
@@ -4355,19 +4809,37 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             GetClassNameW(GetFocus(), cls, 32);
             bool editing = lstrcmpiW(cls, L"Edit") == 0 || lstrcmpiW(cls, L"ComboBox") == 0 ||
                            lstrcmpiW(cls, L"ComboLBox") == 0;
-            if(msg.wParam==VK_ESCAPE&&(meshDrag>=0||graphHandle||dragTarget||dragging||panning||dopeDrag||splitting)) {
-                finishMeshEdit(false);finishCurveDrag(false);finishDrag(false);
-                dragging=panning=dopeDrag=dopeMoving=splitting=false;dopeDelta=0;ReleaseCapture();repaint();continue;
+            if (msg.wParam == VK_ESCAPE && (meshDrag >= 0 || graphHandle || dragTarget ||
+                                            dragging || panning || dopeDrag || splitting)) {
+                finishMeshEdit(false);
+                finishCurveDrag(false);
+                finishDrag(false);
+                dragging = panning = dopeDrag = dopeMoving = splitting = false;
+                dopeDelta = 0;
+                ReleaseCapture();
+                repaint();
+                continue;
             }
-            unsigned mods=((GetKeyState(VK_CONTROL)&0x8000)?HOTKEYF_CONTROL:0)|((GetKeyState(VK_SHIFT)&0x8000)?HOTKEYF_SHIFT:0)|((GetKeyState(VK_MENU)&0x8000)?HOTKEYF_ALT:0);
-            if(!editing) {
-                WORD value=hot(static_cast<unsigned>(msg.wParam),mods);
-                int command=0;
-                for(const auto& k:shortcuts)if(k.key&&k.key==value){command=k.command;break;}
-                if(!command&&value==hot('Z',HOTKEYF_CONTROL|HOTKEYF_SHIFT))command=Redo;
-                if(command) {
-                    auto child=GetDlgItem(w,command);
-                    if(!child||IsWindowEnabled(child))SendMessageW(w,WM_COMMAND,MAKEWPARAM(command,BN_CLICKED),0);
+            unsigned mods = ((GetKeyState(VK_CONTROL) & 0x8000) ? HOTKEYF_CONTROL : 0) |
+                            ((GetKeyState(VK_SHIFT) & 0x8000) ? HOTKEYF_SHIFT : 0) |
+                            ((GetKeyState(VK_MENU) & 0x8000) ? HOTKEYF_ALT : 0);
+            if (!editing) {
+                WORD value = hot(static_cast<unsigned>(msg.wParam), mods);
+                int command = 0;
+                for (const auto& k : shortcuts) {
+                    if (k.key && k.key == value) {
+                        command = k.command;
+                        break;
+                    }
+                }
+                if (!command && value == hot('Z', HOTKEYF_CONTROL | HOTKEYF_SHIFT)) {
+                    command = Redo;
+                }
+                if (command) {
+                    auto child = GetDlgItem(w, command);
+                    if (!child || IsWindowEnabled(child)) {
+                        SendMessageW(w, WM_COMMAND, MAKEWPARAM(command, BN_CLICKED), 0);
+                    }
                     continue;
                 }
             }

@@ -3,7 +3,9 @@
 #include <array>
 
 namespace mag {
-struct MeshVertex {float offsetX=0,offsetY=0,weight=0;};
+struct MeshVertex {
+    float offsetX = 0, offsetY = 0, weight = 0;
+};
 struct MeshBinding {
     std::string sprite, firstBone, secondBone, parent;
     // Affine transforms from sprite parent bind space into each influencing bone.
@@ -32,7 +34,8 @@ struct Project {
 // MAG9: header (magic, version, active, clips), count of distinct rigs, compressed
 // rig blocks, then named clips with BPM, rig index, compressed animation body,
 // shared-rig flag and IK tracks. Each block is length-prefixed and starts with
-// its raw u32 size. Each clip then has mesh bindings with per-vertex offsets and weights. MAG5-MAG8 accepted.
+// its raw u32 size. Each clip then has mesh bindings with per-vertex offsets and weights. MAG5-MAG8
+// accepted.
 std::vector<std::uint8_t> encodeProject(const Project& project, bool fast = false);
 Project decodeProject(std::span<const std::uint8_t> bytes, std::string legacyName = "idle");
 Project importProject(const std::filesystem::path& path);
@@ -64,7 +67,8 @@ bool validMesh(const Animation& a, const MeshBinding& mesh);
 std::vector<MeshPoint> meshVertices(const Animation& a, const Frame& f, const SpritePose& pose,
                                     const MeshBinding& mesh);
 void initializeMeshVertices(MeshBinding& mesh);
-void moveMeshVertex(const Animation& a,const Frame& f,const SpritePose& pose,MeshBinding& mesh,std::size_t vertex,float worldX,float worldY);
+void moveMeshVertex(const Animation& a, const Frame& f, const SpritePose& pose, MeshBinding& mesh,
+                    std::size_t vertex, float worldX, float worldY);
 void pruneMeshes(Clip& clip);
 void mirrorClip(Clip& clip);
 Clip retargetClip(const Clip& source, const Clip& target);

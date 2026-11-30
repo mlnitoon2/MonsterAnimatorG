@@ -46,9 +46,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     AppendMenuW(file, MF_STRING, exitCommand, L"E&xit");
     AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(file), L"&File");
 
-    HWND window = CreateWindowExW(0, className, L"MonsterAnimatorG",
-                                  WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
-                                  1280, 800, nullptr, menu, instance, nullptr);
+    HWND window =
+        CreateWindowExW(0, className, L"MonsterAnimatorG", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT,
+                        CW_USEDEFAULT, 1280, 800, nullptr, menu, instance, nullptr);
     if (!window) {
         DestroyMenu(menu);
         return 1;

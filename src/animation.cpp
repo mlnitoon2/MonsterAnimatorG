@@ -32,10 +32,9 @@ void validate(const Clip& clip) {
         bool first = true;
         for (const auto& key : track.keys) {
             require(key.frame < clip.frameCount && (first || key.frame > previous));
-            require(std::isfinite(key.x) && std::isfinite(key.y) &&
-                    std::isfinite(key.rotation) && std::isfinite(key.scaleX) &&
-                    std::isfinite(key.scaleY) && std::isfinite(key.opacity) &&
-                    key.opacity >= 0 && key.opacity <= 1);
+            require(std::isfinite(key.x) && std::isfinite(key.y) && std::isfinite(key.rotation) &&
+                    std::isfinite(key.scaleX) && std::isfinite(key.scaleY) &&
+                    std::isfinite(key.opacity) && key.opacity >= 0 && key.opacity <= 1);
             previous = key.frame;
             first = false;
         }
@@ -103,9 +102,8 @@ Clip decode(std::span<const std::uint8_t> bytes) {
         total += keys;
         track.keys.reserve(keys);
         for (std::uint32_t j = 0; j < keys; ++j)
-            track.keys.push_back({reader.read(), reader.number(), reader.number(),
-                                  reader.number(), reader.number(), reader.number(),
-                                  reader.number()});
+            track.keys.push_back({reader.read(), reader.number(), reader.number(), reader.number(),
+                                  reader.number(), reader.number(), reader.number()});
         clip.tracks.push_back(std::move(track));
     }
     require(reader.remaining() == 0);

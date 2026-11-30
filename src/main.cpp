@@ -59,9 +59,28 @@ enum Id {
     TimelineLabel,
     FramesLabel,
     FPSLabel,
-    CanvasLabel, Play, Stop, PrevKey, NextKey, SetKey, DeleteKey, HideKey,
-    PosX, PosY, Angle, ScaleX, ScaleY, Opacity, InspectorLabel,
-    PosXLabel, PosYLabel, AngleLabel, ScaleXLabel, ScaleYLabel, OpacityLabel, BindingLabel
+    CanvasLabel,
+    Play,
+    Stop,
+    PrevKey,
+    NextKey,
+    SetKey,
+    DeleteKey,
+    HideKey,
+    PosX,
+    PosY,
+    Angle,
+    ScaleX,
+    ScaleY,
+    Opacity,
+    InspectorLabel,
+    PosXLabel,
+    PosYLabel,
+    AngleLabel,
+    ScaleXLabel,
+    ScaleYLabel,
+    OpacityLabel,
+    BindingLabel
 };
 struct Sheet {
     std::unique_ptr<Bitmap> bitmap;
@@ -69,11 +88,14 @@ struct Sheet {
 };
 struct Affine {
     float a = 1, b = 0, c = 0, d = 1, x = 0, y = 0;
-    PointF apply(float px, float py) const { return {a * px + c * py + x, b * px + d * py + y}; }
+    PointF apply(float px, float py) const {
+        return {a * px + c * py + x, b * px + d * py + y};
+    }
     PointF inverse(float px, float py) const {
         const float det = a * d - b * c;
-        if (std::abs(det) < 0.000001f)
+        if (std::abs(det) < 0.000001f) {
             throw std::runtime_error("Parent bone transform is singular.");
+        }
         px -= x;
         py -= y;
         return {(d * px - c * py) / det, (-b * px + a * py) / det};
@@ -109,24 +131,28 @@ constexpr UINT_PTR playbackTimer = 1;
 constexpr float pi = 3.14159265358979323846f;
 
 std::wstring wide(const std::string& str) {
-    if (str.empty())
+    if (str.empty()) {
         return {};
+    }
     const int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, str.data(),
                                       static_cast<int>(str.size()), nullptr, 0);
-    if (!n)
+    if (!n) {
         throw std::runtime_error("Invalid UTF-8 name.");
+    }
     std::wstring out(n, L' ');
     MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, str.data(), static_cast<int>(str.size()),
                         out.data(), n);
     return out;
 }
 std::string utf8(const std::wstring& str) {
-    if (str.empty())
+    if (str.empty()) {
         return {};
+    }
     const int n = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, str.data(),
                                       static_cast<int>(str.size()), nullptr, 0, nullptr, nullptr);
-    if (!n)
+    if (!n) {
         throw std::runtime_error("Invalid Unicode name.");
+    }
     std::string out(n, ' ');
     WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, str.data(), static_cast<int>(str.size()),
                         out.data(), n, nullptr, nullptr);
@@ -139,9 +165,15 @@ std::wstring textOf(int id) {
     out.resize(n);
     return out;
 }
-void set(int id, const std::wstring& text) { SetDlgItemTextW(mainWindow, id, text.c_str()); }
-void status(const std::wstring& text) { set(Status, text); }
-void repaint() { InvalidateRect(mainWindow, nullptr, FALSE); }
+void set(int id, const std::wstring& text) {
+    SetDlgItemTextW(mainWindow, id, text.c_str());
+}
+void status(const std::wstring& text) {
+    set(Status, text);
+}
+void repaint() {
+    InvalidateRect(mainWindow, nullptr, FALSE);
+}
 HWND add(int id, const wchar_t* cls, const wchar_t* title, DWORD style = 0, DWORD ex = 0) {
     HWND c = CreateWindowExW(ex, cls, title, WS_CHILD | WS_VISIBLE | style, 0, 0, 1, 1, mainWindow,
                              reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),
@@ -152,8 +184,12 @@ HWND add(int id, const wchar_t* cls, const wchar_t* title, DWORD style = 0, DWOR
 void move(int id, int x, int y, int w, int h) {
     MoveWindow(GetDlgItem(mainWindow, id), x, y, std::max(1, w), std::max(1, h), TRUE);
 }
-void label(int id, const wchar_t* text) { add(id, L"STATIC", text); }
-void button(int id, const wchar_t* text) { add(id, L"BUTTON", text, WS_TABSTOP | BS_PUSHBUTTON); }
+void label(int id, const wchar_t* text) {
+    add(id, L"STATIC", text);
+}
+void button(int id, const wchar_t* text) {
+    add(id, L"BUTTON", text, WS_TABSTOP | BS_PUSHBUTTON);
+}
 void edit(int id, const wchar_t* text, bool numeric = false) {
     add(id, L"EDIT", text, WS_TABSTOP | ES_AUTOHSCROLL | (numeric ? ES_NUMBER : 0),
         WS_EX_CLIENTEDGE);
@@ -169,17 +205,23 @@ int selection(int id) {
     return static_cast<int>(SendDlgItemMessageW(mainWindow, id, LB_GETCURSEL, 0, 0));
 }
 void refreshLists() {
-    for (int id : {AtlasList, SpriteList, BoneList})
+    for (int id : {AtlasList, SpriteList, BoneList}) {
         SendDlgItemMessageW(mainWindow, id, LB_RESETCONTENT, 0, 0);
-    for (const auto& a : model.atlases)
+    }
+    for (const auto& a : model.atlases) {
         listAdd(AtlasList, wide(a.path));
-    for (const auto& s : model.sprites)
-        listAdd(SpriteList, wide(s.name) + (s.bone==mag::noBone ? L"" : L"  ->  " + wide(model.bones[s.bone].name)));
+    }
+    for (const auto& s : model.sprites) {
+        listAdd(SpriteList,
+                wide(s.name) +
+                    (s.bone == mag::noBone ? L"" : L"  ->  " + wide(model.bones[s.bone].name)));
+    }
     listAdd(BoneList, L"(No parent / unbound)");
     for (const auto& b : model.bones) {
         int depth = 0;
-        for (auto p = b.parent; p != mag::noBone; p = model.bones[p].parent)
+        for (auto p = b.parent; p != mag::noBone; p = model.bones[p].parent) {
             ++depth;
+        }
         listAdd(BoneList, std::wstring(depth * 2, L' ') + wide(b.name));
     }
     SendDlgItemMessageW(mainWindow, AtlasList, LB_SETCURSEL, atlasIndex, 0);
@@ -188,91 +230,148 @@ void refreshLists() {
 }
 std::optional<mag::Target> selectedTarget() {
     if (renameBone) {
-        if (boneIndex>=0) return mag::Target{true,static_cast<std::uint32_t>(boneIndex)};
-    } else if (spriteIndex>=0) return mag::Target{false,static_cast<std::uint32_t>(spriteIndex)};
+        if (boneIndex >= 0) {
+            return mag::Target{true, static_cast<std::uint32_t>(boneIndex)};
+        }
+    } else if (spriteIndex >= 0) {
+        return mag::Target{false, static_cast<std::uint32_t>(spriteIndex)};
+    }
     return std::nullopt;
 }
 mag::KeyTrack& track(mag::Target target) {
     return (target.bone ? boneKeys : spriteKeys).at(target.index);
 }
 void captureKeys() {
-    boneKeys.clear(); spriteKeys.clear();
-    for (std::uint32_t i=0;i<model.bones.size();++i) boneKeys.push_back(mag::captureTrack(model,{true,i}));
-    for (std::uint32_t i=0;i<model.sprites.size();++i) spriteKeys.push_back(mag::captureTrack(model,{false,i}));
+    boneKeys.clear();
+    spriteKeys.clear();
+    for (std::uint32_t i = 0; i < model.bones.size(); ++i) {
+        boneKeys.push_back(mag::captureTrack(model, {true, i}));
+    }
+    for (std::uint32_t i = 0; i < model.sprites.size(); ++i) {
+        spriteKeys.push_back(mag::captureTrack(model, {false, i}));
+    }
 }
 std::wstring decimal(float v) {
-    auto text=std::to_wstring(v);
-    if (text.find(L'.')!=std::wstring::npos) {
-        while (!text.empty() && text.back()==L'0') text.pop_back();
-        if (!text.empty() && text.back()==L'.') text.pop_back();
+    auto text = std::to_wstring(v);
+    if (text.find(L'.') != std::wstring::npos) {
+        while (!text.empty() && text.back() == L'0') {
+            text.pop_back();
+        }
+        if (!text.empty() && text.back() == L'.') {
+            text.pop_back();
+        }
     }
     return text;
 }
 void refreshInspector() {
-    const auto target=selectedTarget();
-    auto pose=target ? mag::poseAt(model,*target,frameIndex) : std::nullopt;
-    const auto p=pose.value_or(mag::Pose{});
-    for (int id:{PosX,PosY,Angle,ScaleX,ScaleY,Opacity,SetKey,DeleteKey,PrevKey,NextKey})
-        EnableWindow(GetDlgItem(mainWindow,id),target.has_value() && !playing);
-    EnableWindow(GetDlgItem(mainWindow,HideKey),target && !target->bone && !playing);
-    set(PosX,decimal(p.x)); set(PosY,decimal(p.y)); set(Angle,decimal(p.rotation*180/pi));
-    set(ScaleX,decimal(p.scaleX)); set(ScaleY,decimal(p.scaleY)); set(Opacity,decimal(p.opacity));
-    std::wstring title=L"Select a sprite or bone to animate";
+    const auto target = selectedTarget();
+    auto pose = target ? mag::poseAt(model, *target, frameIndex) : std::nullopt;
+    const auto p = pose.value_or(mag::Pose{});
+    for (int id :
+         {PosX, PosY, Angle, ScaleX, ScaleY, Opacity, SetKey, DeleteKey, PrevKey, NextKey}) {
+        EnableWindow(GetDlgItem(mainWindow, id), target.has_value() && !playing);
+    }
+    EnableWindow(GetDlgItem(mainWindow, HideKey), target && !target->bone && !playing);
+    set(PosX, decimal(p.x));
+    set(PosY, decimal(p.y));
+    set(Angle, decimal(p.rotation * 180 / pi));
+    set(ScaleX, decimal(p.scaleX));
+    set(ScaleY, decimal(p.scaleY));
+    set(Opacity, decimal(p.opacity));
+    std::wstring title = L"Select a sprite or bone to animate";
     if (target) {
-        title=(target->bone ? L"Bone: "+wide(model.bones[target->index].name) : L"Sprite: "+wide(model.sprites[target->index].name));
-        title+=track(*target).contains(frameIndex) ? L"  |  KEY" : L"  |  Interpolated";
-        if (!pose) title+=L"  |  Hidden";
+        title = (target->bone ? L"Bone: " + wide(model.bones[target->index].name)
+                              : L"Sprite: " + wide(model.sprites[target->index].name));
+        title += track(*target).contains(frameIndex) ? L"  |  KEY" : L"  |  Interpolated";
+        if (!pose) {
+            title += L"  |  Hidden";
+        }
     }
-    set(InspectorLabel,title);
-    std::wstring binding=L"Select a sprite and bone, then Bind / unbind.";
-    if (spriteIndex>=0) {
-        const auto& sprite=model.sprites[spriteIndex];
-        binding=wide(sprite.name)+L"  ->  "+(sprite.bone==mag::noBone?L"(unbound)":wide(model.bones[sprite.bone].name));
+    set(InspectorLabel, title);
+    std::wstring binding = L"Select a sprite and bone, then Bind / unbind.";
+    if (spriteIndex >= 0) {
+        const auto& sprite = model.sprites[spriteIndex];
+        binding = wide(sprite.name) + L"  ->  " +
+                  (sprite.bone == mag::noBone ? L"(unbound)" : wide(model.bones[sprite.bone].name));
     }
-    set(BindingLabel,binding);
+    set(BindingLabel, binding);
 }
 void refreshTicks() {
-    SendDlgItemMessageW(mainWindow,Timeline,TBM_CLEARTICS,TRUE,0);
-    if (auto target=selectedTarget())
-        for (const auto& [index,pose]:track(*target))
-            if (index>0 && index+1<model.frames.size())
-                SendDlgItemMessageW(mainWindow,Timeline,TBM_SETTIC,0,static_cast<LPARAM>(index));
+    SendDlgItemMessageW(mainWindow, Timeline, TBM_CLEARTICS, TRUE, 0);
+    if (auto target = selectedTarget()) {
+        for (const auto& [index, pose] : track(*target)) {
+            if (index > 0 && index + 1 < model.frames.size()) {
+                SendDlgItemMessageW(mainWindow, Timeline, TBM_SETTIC, 0,
+                                    static_cast<LPARAM>(index));
+            }
+        }
+    }
 }
 void showFrame() {
-    frameIndex=std::clamp(frameIndex,0,static_cast<int>(model.frames.size())-1);
-    SendDlgItemMessageW(mainWindow,Timeline,TBM_SETPOS,TRUE,frameIndex);
-    set(FrameLabel,L"Frame "+std::to_wstring(frameIndex+1)+L" / "+std::to_wstring(model.frames.size()));
-    refreshInspector(); repaint();
+    frameIndex = std::clamp(frameIndex, 0, static_cast<int>(model.frames.size()) - 1);
+    SendDlgItemMessageW(mainWindow, Timeline, TBM_SETPOS, TRUE, frameIndex);
+    set(FrameLabel, L"Frame " + std::to_wstring(frameIndex + 1) + L" / " +
+                        std::to_wstring(model.frames.size()));
+    refreshInspector();
+    repaint();
 }
 void pausePlayback() {
-    if (!playing) return;
-    playing=false; KillTimer(mainWindow,playbackTimer);
-    set(Play,L"Play"); refreshInspector();
+    if (!playing) {
+        return;
+    }
+    playing = false;
+    KillTimer(mainWindow, playbackTimer);
+    set(Play, L"Play");
+    refreshInspector();
 }
 void startPlayback() {
-    if (playing) { pausePlayback(); return; }
-    if (model.frames.size()<2) { status(L"Add frames with Apply settings first."); return; }
-    if (frameIndex==static_cast<int>(model.frames.size()-1)) frameIndex=0;
-    playbackFrame=frameIndex; playbackStart=std::chrono::steady_clock::now();
-    if (!SetTimer(mainWindow,playbackTimer,10,nullptr)) throw std::runtime_error("Could not start playback.");
-    playing=true; set(Play,L"Pause"); showFrame();
+    if (playing) {
+        pausePlayback();
+        return;
+    }
+    if (model.frames.size() < 2) {
+        status(L"Add frames with Apply settings first.");
+        return;
+    }
+    if (frameIndex == static_cast<int>(model.frames.size() - 1)) {
+        frameIndex = 0;
+    }
+    playbackFrame = frameIndex;
+    playbackStart = std::chrono::steady_clock::now();
+    if (!SetTimer(mainWindow, playbackTimer, 10, nullptr)) {
+        throw std::runtime_error("Could not start playback.");
+    }
+    playing = true;
+    set(Play, L"Pause");
+    showFrame();
 }
 void tickPlayback() {
-    if (!playing) return;
-    const auto elapsed=std::chrono::duration<double>(std::chrono::steady_clock::now()-playbackStart).count();
-    auto next=static_cast<std::uint64_t>(playbackFrame+elapsed*model.fps);
-    if (model.loop) next%=model.frames.size();
-    else if (next>=model.frames.size()) {
-        frameIndex=static_cast<int>(model.frames.size()-1); pausePlayback(); showFrame(); return;
+    if (!playing) {
+        return;
     }
-    if (static_cast<int>(next)!=frameIndex) { frameIndex=static_cast<int>(next); showFrame(); }
+    const auto elapsed =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - playbackStart).count();
+    auto next = static_cast<std::uint64_t>(playbackFrame + elapsed * model.fps);
+    if (model.loop) {
+        next %= model.frames.size();
+    } else if (next >= model.frames.size()) {
+        frameIndex = static_cast<int>(model.frames.size() - 1);
+        pausePlayback();
+        showFrame();
+        return;
+    }
+    if (static_cast<int>(next) != frameIndex) {
+        frameIndex = static_cast<int>(next);
+        showFrame();
+    }
 }
 void refreshTimeline() {
     frameIndex = std::clamp(frameIndex, 0, static_cast<int>(model.frames.size()) - 1);
     SendDlgItemMessageW(mainWindow, Timeline, TBM_SETRANGEMIN, FALSE, 0);
     SendDlgItemMessageW(mainWindow, Timeline, TBM_SETRANGEMAX, TRUE,
                         static_cast<LPARAM>(model.frames.size() - 1));
-    refreshTicks(); showFrame();
+    refreshTicks();
+    showFrame();
 }
 void refreshSettings() {
     set(FrameCount, std::to_wstring(model.frames.size()));
@@ -292,7 +391,8 @@ void reset() {
     model.width = 512;
     model.height = 512;
     mag::initialize(model);
-    captureKeys(); renameBone=false;
+    captureKeys();
+    renameBone = false;
     sheets.clear();
     atlasIndex = spriteIndex = boneIndex = -1;
     frameIndex = 0;
@@ -322,8 +422,9 @@ bool chooseRoot() {
     b.lpszTitle = L"Choose the game's asset root (folder containing gfx)";
     b.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
     auto pid = SHBrowseForFolderW(&b);
-    if (!pid)
+    if (!pid) {
         return false;
+    }
     wchar_t path[MAX_PATH]{};
     BOOL ok = SHGetPathFromIDListW(pid, path);
     CoTaskMemFree(pid);
@@ -335,28 +436,33 @@ bool chooseRoot() {
 }
 fs::path root() {
     auto p = fs::path(textOf(RootPath));
-    if (p.empty() || !fs::is_directory(p))
+    if (p.empty() || !fs::is_directory(p)) {
         throw std::runtime_error("Choose the game asset root first.");
+    }
     return fs::weakly_canonical(p);
 }
 Sheet readSheet(const fs::path& path) {
     Sheet s;
     s.bitmap = std::make_unique<Bitmap>(path.c_str(), FALSE);
-    if (s.bitmap->GetLastStatus() != Ok)
+    if (s.bitmap->GetLastStatus() != Ok) {
         throw std::runtime_error("Could not open sprite sheet.");
+    }
     const auto w = s.bitmap->GetWidth(), h = s.bitmap->GetHeight();
-    if (!w || !h || w > 8192 || h > 8192)
+    if (!w || !h || w > 8192 || h > 8192) {
         throw std::runtime_error("Sprite sheet dimensions must be 1-8192.");
+    }
     s.pixels.resize(std::size_t(w) * h * 4);
     Rect rect(0, 0, static_cast<INT>(w), static_cast<INT>(h));
     BitmapData bits{};
-    if (s.bitmap->LockBits(&rect, ImageLockModeRead, PixelFormat32bppARGB, &bits) != Ok)
+    if (s.bitmap->LockBits(&rect, ImageLockModeRead, PixelFormat32bppARGB, &bits) != Ok) {
         throw std::runtime_error("Could not access sprite alpha.");
-    for (UINT y = 0; y < h; ++y)
+    }
+    for (UINT y = 0; y < h; ++y) {
         std::memcpy(s.pixels.data() + std::size_t(y) * w * 4,
                     static_cast<const std::uint8_t*>(bits.Scan0) +
                         static_cast<std::ptrdiff_t>(y) * bits.Stride,
                     std::size_t(w) * 4);
+    }
     s.bitmap->UnlockBits(&bits);
     return s;
 }
@@ -368,8 +474,9 @@ void reloadSheets() {
         try {
             const auto& a = model.atlases[i];
             auto s = readSheet(root() / fs::path(wide(a.path)));
-            if (s.bitmap->GetWidth() != a.width || s.bitmap->GetHeight() != a.height)
+            if (s.bitmap->GetWidth() != a.width || s.bitmap->GetHeight() != a.height) {
                 throw std::runtime_error("Atlas dimensions changed.");
+            }
             sheets[i] = std::move(s);
         } catch (...) {
             ++missing;
@@ -382,8 +489,9 @@ void reloadSheets() {
 }
 void importSheet() {
     wchar_t path[32768]{};
-    if (!pick(path, L"PNG sprite sheet (*.png)\0*.png\0\0", L"png", false))
+    if (!pick(path, L"PNG sprite sheet (*.png)\0*.png\0\0", L"png", false)) {
         return;
+    }
     fs::path full = fs::weakly_canonical(path);
     std::string relative;
     auto getRelative = [&] {
@@ -393,21 +501,25 @@ void importSheet() {
     if (!getRelative()) {
         if (MessageBoxW(mainWindow, L"The PNG is outside the asset root. Choose its game root?",
                         L"Asset path", MB_YESNO | MB_ICONQUESTION) != IDYES ||
-            !chooseRoot())
+            !chooseRoot()) {
             return;
-        if (!getRelative())
+        }
+        if (!getRelative()) {
             throw std::runtime_error("PNG must be inside the asset root.");
+        }
         reloadSheets();
     }
-    for (std::size_t i = 0; i < model.atlases.size(); ++i)
+    for (std::size_t i = 0; i < model.atlases.size(); ++i) {
         if (model.atlases[i].path == relative) {
             atlasIndex = static_cast<int>(i);
             refreshLists();
             repaint();
             return;
         }
-    if (model.atlases.size() >= 64)
+    }
+    if (model.atlases.size() >= 64) {
         throw std::runtime_error("Atlas limit reached.");
+    }
     auto s = readSheet(full);
     model.atlases.push_back({relative, s.bitmap->GetWidth(), s.bitmap->GetHeight()});
     sheets.push_back(std::move(s));
@@ -420,14 +532,17 @@ void importSheet() {
     status(L"Drag a rectangle in the sprite sheet to create a sprite.");
 }
 void importBin() {
-    if (!discard())
+    if (!discard()) {
         return;
+    }
     wchar_t path[32768]{};
-    if (!pick(path, L"MonsterAnimatorG (*.bin)\0*.bin\0\0", L"bin", false))
+    if (!pick(path, L"MonsterAnimatorG (*.bin)\0*.bin\0\0", L"bin", false)) {
         return;
+    }
     auto next = mag::importBin(path);
     model = std::move(next);
-    captureKeys(); renameBone=false;
+    captureKeys();
+    renameBone = false;
     dirty = false;
     atlasIndex = model.atlases.empty() ? -1 : 0;
     spriteIndex = boneIndex = -1;
@@ -440,31 +555,37 @@ void importBin() {
 std::uint32_t number(int id, std::uint32_t limit) {
     BOOL ok = FALSE;
     const auto n = GetDlgItemInt(mainWindow, id, &ok, FALSE);
-    if (!ok || n < 1 || n > limit)
+    if (!ok || n < 1 || n > limit) {
         throw std::runtime_error("Invalid frame count, FPS, or canvas size.");
+    }
     return n;
 }
 void applySettings() {
     const auto count = number(FrameCount, 100000), fps = number(FPS, 240),
                w = number(CanvasW, 8192), h = number(CanvasH, 8192);
     if (std::uint64_t(count) * (4 + 24 * model.bones.size() + 28 * model.sprites.size()) >
-        mag::maxPayload / 2)
+        mag::maxPayload / 2) {
         throw std::runtime_error("Timeline is too large.");
+    }
     if (count < model.frames.size() &&
         MessageBoxW(mainWindow, L"Remove frames at the end of the timeline?", L"Timeline",
                     MB_YESNO | MB_ICONQUESTION) != IDYES) {
         refreshSettings();
         return;
     }
-    if (count<model.frames.size()) {
-        auto truncate=[&](mag::Target target) {
-            auto& keys=track(target);
-            const auto last=mag::poseAt(model,target,count-1);
-            keys.erase(keys.lower_bound(count),keys.end());
-            keys[count-1]=last;
+    if (count < model.frames.size()) {
+        auto truncate = [&](mag::Target target) {
+            auto& keys = track(target);
+            const auto last = mag::poseAt(model, target, count - 1);
+            keys.erase(keys.lower_bound(count), keys.end());
+            keys[count - 1] = last;
         };
-        for (std::uint32_t i=0;i<model.bones.size();++i) truncate({true,i});
-        for (std::uint32_t i=0;i<model.sprites.size();++i) truncate({false,i});
+        for (std::uint32_t i = 0; i < model.bones.size(); ++i) {
+            truncate({true, i});
+        }
+        for (std::uint32_t i = 0; i < model.sprites.size(); ++i) {
+            truncate({false, i});
+        }
     }
     auto last = model.frames.back();
     model.frames.resize(count, last);
@@ -484,8 +605,9 @@ void exportBin() {
     }
     model.loop = IsDlgButtonChecked(mainWindow, Loop) == BST_CHECKED;
     wchar_t path[32768]{};
-    if (!pick(path, L"MonsterAnimatorG (*.bin)\0*.bin\0\0", L"bin", true))
+    if (!pick(path, L"MonsterAnimatorG (*.bin)\0*.bin\0\0", L"bin", true)) {
         return;
+    }
     mag::exportBin(path, model);
     dirty = false;
     status(L"Exported compressed MAG3 BIN (no embedded textures).");
@@ -513,20 +635,23 @@ bool canCrop() {
            sheets[atlasIndex].bitmap != nullptr;
 }
 void createSprite() {
-    if (std::abs(dragStart.x - dragEnd.x) < 2 || std::abs(dragStart.y - dragEnd.y) < 2)
+    if (std::abs(dragStart.x - dragEnd.x) < 2 || std::abs(dragStart.y - dragEnd.y) < 2) {
         return;
+    }
     const auto a = atlasPoint(dragStart), b = atlasPoint(dragEnd);
     auto x = static_cast<std::uint32_t>(std::floor(std::min(a.X, b.X)));
     auto y = static_cast<std::uint32_t>(std::floor(std::min(a.Y, b.Y)));
     auto right = static_cast<std::uint32_t>(std::ceil(std::max(a.X, b.X)));
     auto bottom = static_cast<std::uint32_t>(std::ceil(std::max(a.Y, b.Y)));
-    if (right <= x || bottom <= y)
+    if (right <= x || bottom <= y) {
         return;
+    }
     if (model.sprites.size() >= 10000 ||
         std::uint64_t(model.frames.size()) *
                 (4 + 24 * model.bones.size() + 28 * (model.sprites.size() + 1)) >
-            mag::maxPayload / 2)
+            mag::maxPayload / 2) {
         throw std::runtime_error("Sprite limit reached.");
+    }
     mag::Crop crop{x, y, right - x, bottom - y};
     const auto& atlas = model.atlases[atlasIndex];
     auto better = mag::trimCrop(crop, sheets[atlasIndex].pixels, atlas.width, atlas.height);
@@ -535,8 +660,9 @@ void createSprite() {
                    std::to_wstring(crop.height) + L" -> " + std::to_wstring(better.width) + L" x " +
                    std::to_wstring(better.height) + L" pixels.";
         if (MessageBoxW(mainWindow, msg.c_str(), L"Better crop?", MB_YESNO | MB_ICONQUESTION) ==
-            IDYES)
+            IDYES) {
             crop = better;
+        }
     }
     mag::Sprite s;
     s.name = "sprite_" + std::to_string(model.sprites.size() + 1);
@@ -549,9 +675,11 @@ void createSprite() {
     mag::Pose p;
     p.x = model.width / 2.0f;
     p.y = model.height / 2.0f;
-    for (auto& f : model.frames)
+    for (auto& f : model.frames) {
         f.sprites.push_back({static_cast<std::uint32_t>(spriteIndex), p});
-    spriteKeys.push_back({{0,p}}); renameBone=false;
+    }
+    spriteKeys.push_back({{0, p}});
+    renameBone = false;
     dirty = true;
     set(NameField, wide(s.name));
     refreshLists();
@@ -564,32 +692,38 @@ std::vector<Affine> worldBones(const mag::Frame& f) {
     for (std::size_t i = 0; i < model.bones.size(); ++i) {
         auto t = transform(f.bones[i]);
         const auto parent = model.bones[i].parent;
-        if (parent != mag::noBone)
+        if (parent != mag::noBone) {
             t = compose(world[parent], t);
+        }
         world.push_back(t);
     }
     return world;
 }
 void createBone(POINT point) {
     auto r = fitted(rigView, float(model.width), float(model.height));
-    if (!contains(r, point))
+    if (!contains(r, point)) {
         return;
+    }
     if (model.bones.size() >= 1024 ||
         std::uint64_t(model.frames.size()) *
                 (4 + 24 * (model.bones.size() + 1) + 28 * model.sprites.size()) >
-            mag::maxPayload / 2)
+            mag::maxPayload / 2) {
         throw std::runtime_error("Bone limit reached.");
+    }
     const auto parent = boneIndex < 0 ? mag::noBone : static_cast<std::uint32_t>(boneIndex);
     PointF p{(point.x - r.X) * model.width / r.Width, (point.y - r.Y) * model.height / r.Height};
-    if (parent != mag::noBone)
+    if (parent != mag::noBone) {
         p = worldBones(model.frames[frameIndex])[parent].inverse(p.X, p.Y);
+    }
     mag::Pose pose;
     pose.x = p.X;
     pose.y = p.Y;
     model.bones.push_back({"bone_" + std::to_string(model.bones.size() + 1), parent});
-    for (auto& frame : model.frames)
+    for (auto& frame : model.frames) {
         frame.bones.push_back(pose);
-    boneKeys.push_back({{0,pose}}); renameBone=true;
+    }
+    boneKeys.push_back({{0, pose}});
+    renameBone = true;
     boneIndex = static_cast<int>(model.bones.size() - 1);
     dirty = true;
     set(NameField, wide(model.bones.back().name));
@@ -597,84 +731,125 @@ void createBone(POINT point) {
     refreshTimeline();
     status(L"Bone created. Select a parent in the hierarchy or choose No parent.");
 }
-void writeKey(mag::Target target,std::optional<mag::Pose> pose) {
-    auto& keys=track(target);
-    keys[frameIndex]=pose;
-    mag::bakeTrack(model,target,keys);
-    dirty=true; refreshTimeline();
+void writeKey(mag::Target target, std::optional<mag::Pose> pose) {
+    auto& keys = track(target);
+    keys[frameIndex] = pose;
+    mag::bakeTrack(model, target, keys);
+    dirty = true;
+    refreshTimeline();
 }
-float fieldFloat(int id,float lower,float upper) {
-    auto str=textOf(id); std::size_t parsed=0;
+float fieldFloat(int id, float lower, float upper) {
+    auto str = textOf(id);
+    std::size_t parsed = 0;
     float value;
-    try { value=std::stof(str,&parsed); }
-    catch (...) { throw std::invalid_argument("Enter valid decimal transform values."); }
-    if (parsed!=str.size() || !std::isfinite(value) || value<lower || value>upper)
+    try {
+        value = std::stof(str, &parsed);
+    } catch (...) {
+        throw std::invalid_argument("Enter valid decimal transform values.");
+    }
+    if (parsed != str.size() || !std::isfinite(value) || value < lower || value > upper) {
         throw std::invalid_argument("Transform value outside the supported range.");
+    }
     return value;
 }
 void setKey() {
-    const auto target=selectedTarget();
-    if (!target) throw std::runtime_error("Select a bone or sprite first.");
-    mag::Pose p{fieldFloat(PosX,-1000000,1000000),fieldFloat(PosY,-1000000,1000000),
-        fieldFloat(Angle,-360000,360000)*pi/180,
-        fieldFloat(ScaleX,-1000,1000),fieldFloat(ScaleY,-1000,1000),fieldFloat(Opacity,0,1)};
-    writeKey(*target,p);
+    const auto target = selectedTarget();
+    if (!target) {
+        throw std::runtime_error("Select a bone or sprite first.");
+    }
+    mag::Pose p{fieldFloat(PosX, -1000000, 1000000),
+                fieldFloat(PosY, -1000000, 1000000),
+                fieldFloat(Angle, -360000, 360000) * pi / 180,
+                fieldFloat(ScaleX, -1000, 1000),
+                fieldFloat(ScaleY, -1000, 1000),
+                fieldFloat(Opacity, 0, 1)};
+    writeKey(*target, p);
     status(L"Key saved. Between keys the transform is interpolated automatically.");
 }
 void deleteKey() {
-    const auto target=selectedTarget();
-    if (!target) return;
-    auto& keys=track(*target);
-    if (keys.size()<=1 || !keys.contains(frameIndex)) {
-        status(L"Select a key to delete. Each track must retain at least one key."); return;
+    const auto target = selectedTarget();
+    if (!target) {
+        return;
     }
-    keys.erase(frameIndex); mag::bakeTrack(model,*target,keys);
-    dirty=true; refreshTimeline(); status(L"Key removed; intervening frames rebuilt.");
+    auto& keys = track(*target);
+    if (keys.size() <= 1 || !keys.contains(frameIndex)) {
+        status(L"Select a key to delete. Each track must retain at least one key.");
+        return;
+    }
+    keys.erase(frameIndex);
+    mag::bakeTrack(model, *target, keys);
+    dirty = true;
+    refreshTimeline();
+    status(L"Key removed; intervening frames rebuilt.");
 }
 void seekKey(bool forward) {
-    const auto target=selectedTarget(); if (!target) return;
-    const auto& keys=track(*target);
+    const auto target = selectedTarget();
+    if (!target) {
+        return;
+    }
+    const auto& keys = track(*target);
     if (forward) {
-        auto it=keys.upper_bound(frameIndex);
-        if (it==keys.end()) return;
-        frameIndex=static_cast<int>(it->first);
+        auto it = keys.upper_bound(frameIndex);
+        if (it == keys.end()) {
+            return;
+        }
+        frameIndex = static_cast<int>(it->first);
     } else {
-        auto it=keys.lower_bound(frameIndex);
-        if (it==keys.begin()) return;
-        frameIndex=static_cast<int>(std::prev(it)->first);
+        auto it = keys.lower_bound(frameIndex);
+        if (it == keys.begin()) {
+            return;
+        }
+        frameIndex = static_cast<int>(std::prev(it)->first);
     }
     showFrame();
 }
 void attachSprite() {
-    if (spriteIndex<0) throw std::runtime_error("Select a sprite first.");
-    const auto next=boneIndex<0?mag::noBone:static_cast<std::uint32_t>(boneIndex);
-    mag::bindSprite(model,static_cast<std::uint32_t>(spriteIndex),next,frameIndex,spriteKeys.at(spriteIndex));
-    dirty=true; refreshLists(); refreshTimeline();
-    status(next==mag::noBone?L"Sprite unbound.":L"Sprite bound: it inherits bone motion, rotation, scale and opacity.");
+    if (spriteIndex < 0) {
+        throw std::runtime_error("Select a sprite first.");
+    }
+    const auto next = boneIndex < 0 ? mag::noBone : static_cast<std::uint32_t>(boneIndex);
+    mag::bindSprite(model, static_cast<std::uint32_t>(spriteIndex), next, frameIndex,
+                    spriteKeys.at(spriteIndex));
+    dirty = true;
+    refreshLists();
+    refreshTimeline();
+    status(next == mag::noBone
+               ? L"Sprite unbound."
+               : L"Sprite bound: it inherits bone motion, rotation, scale and opacity.");
 }
 void placeSprite(POINT point) {
-    const auto target=selectedTarget();
-    if (!target) throw std::runtime_error("Select a sprite or bone to move.");
-    const auto r=fitted(rigView,float(model.width),float(model.height));
-    if (!contains(r,point)) return;
-    const auto parent=target->bone?model.bones[target->index].parent:model.sprites[target->index].bone;
-    PointF p{(point.x-r.X)*model.width/r.Width,(point.y-r.Y)*model.height/r.Height};
-    if (parent!=mag::noBone) p=worldBones(model.frames[frameIndex])[parent].inverse(p.X,p.Y);
-    auto pose=mag::poseAt(model,*target,frameIndex).value_or(mag::Pose{});
-    pose.x=p.X; pose.y=p.Y;
-    writeKey(*target,pose);
+    const auto target = selectedTarget();
+    if (!target) {
+        throw std::runtime_error("Select a sprite or bone to move.");
+    }
+    const auto r = fitted(rigView, float(model.width), float(model.height));
+    if (!contains(r, point)) {
+        return;
+    }
+    const auto parent =
+        target->bone ? model.bones[target->index].parent : model.sprites[target->index].bone;
+    PointF p{(point.x - r.X) * model.width / r.Width, (point.y - r.Y) * model.height / r.Height};
+    if (parent != mag::noBone) {
+        p = worldBones(model.frames[frameIndex])[parent].inverse(p.X, p.Y);
+    }
+    auto pose = mag::poseAt(model, *target, frameIndex).value_or(mag::Pose{});
+    pose.x = p.X;
+    pose.y = p.Y;
+    writeKey(*target, pose);
     status(L"Position key created on the current frame.");
 }
 void renameSelected() {
     const auto value = utf8(textOf(NameField));
-    if (value.empty() || value.size() > 1024)
+    if (value.empty() || value.size() > 1024) {
         throw std::runtime_error("Enter a non-empty name (up to 1024 bytes).");
-    if (renameBone && boneIndex >= 0)
+    }
+    if (renameBone && boneIndex >= 0) {
         model.bones[boneIndex].name = value;
-    else if (spriteIndex >= 0)
+    } else if (spriteIndex >= 0) {
         model.sprites[spriteIndex].name = value;
-    else
+    } else {
         throw std::runtime_error("Select a sprite or bone.");
+    }
     dirty = true;
     refreshLists();
     refreshTimeline();
@@ -682,11 +857,14 @@ void renameSelected() {
 void checker(Graphics& g, const RectF& r) {
     SolidBrush bg(Color(255, 48, 52, 60)), alt(Color(255, 61, 65, 73));
     g.FillRectangle(&bg, r);
-    for (int y = 0; y < r.Height; y += 16)
-        for (int x = 0; x < r.Width; x += 16)
-            if ((x / 16 + y / 16) % 2 == 0)
+    for (int y = 0; y < r.Height; y += 16) {
+        for (int x = 0; x < r.Width; x += 16) {
+            if ((x / 16 + y / 16) % 2 == 0) {
                 g.FillRectangle(&alt, r.X + x, r.Y + y, std::min(16.0f, r.Width - x),
                                 std::min(16.0f, r.Height - y));
+            }
+        }
+    }
 }
 void draw(HDC dc) {
     Graphics g(dc);
@@ -707,8 +885,9 @@ void draw(HDC dc) {
         g.DrawImage(sheets[atlasIndex].bitmap.get(), r);
         for (std::size_t i = 0; i < model.sprites.size(); ++i) {
             const auto& s = model.sprites[i];
-            if (s.atlas != static_cast<std::uint32_t>(atlasIndex))
+            if (s.atlas != static_cast<std::uint32_t>(atlasIndex)) {
                 continue;
+            }
             auto c = s.crop;
             RectF cr(r.X + c.x * r.Width / a.width, r.Y + c.y * r.Height / a.height,
                      c.width * r.Width / a.width, c.height * r.Height / a.height);
@@ -739,8 +918,9 @@ void draw(HDC dc) {
     for (const auto& entry : frame.sprites) {
         const auto& s = model.sprites[entry.sprite];
         const auto& sheet = sheets[s.atlas];
-        if (!sheet.bitmap)
+        if (!sheet.bitmap) {
             continue;
+        }
         auto t = transform(entry.pose);
         float opacity = entry.pose.opacity;
         if (s.bone != mag::noBone) {
@@ -767,8 +947,9 @@ void draw(HDC dc) {
     for (std::size_t i = 0; i < world.size(); ++i) {
         const float x = r.X + world[i].x * scale, y = r.Y + world[i].y * scale;
         const auto p = model.bones[i].parent;
-        if (p != mag::noBone)
+        if (p != mag::noBone) {
             g.DrawLine(&cyan, r.X + world[p].x * scale, r.Y + world[p].y * scale, x, y);
+        }
         g.FillEllipse(i == static_cast<std::size_t>(boneIndex) ? &selected : &joint, x - 5, y - 5,
                       10.0f, 10.0f);
     }
@@ -777,8 +958,9 @@ void draw(HDC dc) {
 void layout(int w, int h) {
     int top = 94, bottom = h - 244, side = 252, mid = (w - side - 36) / 2;
     int right = w - side;
-    for (int i = 0; i < 4; ++i)
+    for (int i = 0; i < 4; ++i) {
         move(NewFile + i, 12 + i * 125, 10, 116, 30);
+    }
     move(CropTool, 520, 10, 110, 30);
     move(BoneTool, 638, 10, 110, 30);
     move(PlaceTool, 756, 10, 110, 30);
@@ -800,7 +982,7 @@ void layout(int w, int h) {
     move(NameField, right, y + 21, side - 12, 24);
     move(Rename, right, y + 49, 105, 28);
     move(Attach, right + 112, y + 49, side - 124, 28);
-    move(BindingLabel,right,y+81,side-12,40);
+    move(BindingLabel, right, y + 81, side - 12, 40);
     move(TimelineLabel, 12, bottom + 12, 100, 22);
     move(FrameLabel, w - 180, bottom + 12, 168, 22);
     move(Timeline, 12, bottom + 36, w - 24, 30);
@@ -814,17 +996,21 @@ void layout(int w, int h) {
     move(CanvasH, 423, ty - 3, 65, 25);
     move(Loop, 506, ty - 4, 90, 26);
     move(Apply, 610, ty - 4, 130, 26);
-    move(Play,760,ty-4,80,26); move(Stop,848,ty-4,70,26);
-    const int iy=bottom+112;
-    move(InspectorLabel,12,iy,w-24,22);
-    const int fields[]={PosX,PosY,Angle,ScaleX,ScaleY,Opacity};
-    const int labels[]={PosXLabel,PosYLabel,AngleLabel,ScaleXLabel,ScaleYLabel,OpacityLabel};
-    for (int i=0;i<6;++i) {
-        move(labels[i],12+i*115,iy+22,108,18); move(fields[i],12+i*115,iy+42,106,25);
+    move(Play, 760, ty - 4, 80, 26);
+    move(Stop, 848, ty - 4, 70, 26);
+    const int iy = bottom + 112;
+    move(InspectorLabel, 12, iy, w - 24, 22);
+    const int fields[] = {PosX, PosY, Angle, ScaleX, ScaleY, Opacity};
+    const int labels[] = {PosXLabel, PosYLabel, AngleLabel, ScaleXLabel, ScaleYLabel, OpacityLabel};
+    for (int i = 0; i < 6; ++i) {
+        move(labels[i], 12 + i * 115, iy + 22, 108, 18);
+        move(fields[i], 12 + i * 115, iy + 42, 106, 25);
     }
-    move(SetKey,714,iy+40,95,28); move(DeleteKey,815,iy+40,95,28);
-    move(HideKey,920,iy+40,100,28);
-    move(PrevKey,120, bottom+7,95,26); move(NextKey,221,bottom+7,95,26);
+    move(SetKey, 714, iy + 40, 95, 28);
+    move(DeleteKey, 815, iy + 40, 95, 28);
+    move(HideKey, 920, iy + 40, 100, 28);
+    move(PrevKey, 120, bottom + 7, 95, 26);
+    move(NextKey, 221, bottom + 7, 95, 26);
     move(Status, 12, h - 30, w - 24, 24);
     InvalidateRect(mainWindow, nullptr, TRUE);
 }
@@ -851,7 +1037,7 @@ void createUI() {
     edit(NameField, L"");
     button(Rename, L"Rename");
     button(Attach, L"Bind / unbind");
-    label(BindingLabel,L"");
+    label(BindingLabel, L"");
     label(TimelineLabel, L"TIMELINE");
     label(FrameLabel, L"Frame 1 / 1");
     add(Timeline, TRACKBAR_CLASSW, L"", WS_TABSTOP | TBS_HORZ);
@@ -864,12 +1050,26 @@ void createUI() {
     edit(CanvasH, L"512", true);
     add(Loop, L"BUTTON", L"Loop", WS_TABSTOP | BS_AUTOCHECKBOX);
     button(Apply, L"Apply settings");
-    button(Play,L"Play"); button(Stop,L"Stop"); button(PrevKey,L"< Prev key"); button(NextKey,L"Next key >");
-    button(SetKey,L"Set key"); button(DeleteKey,L"Delete key"); button(HideKey,L"Hide sprite");
-    label(InspectorLabel,L"");
-    label(PosXLabel,L"X"); label(PosYLabel,L"Y"); label(AngleLabel,L"Rotation (deg)");
-    label(ScaleXLabel,L"Scale X"); label(ScaleYLabel,L"Scale Y"); label(OpacityLabel,L"Opacity (0-1)");
-    edit(PosX,L"0"); edit(PosY,L"0"); edit(Angle,L"0"); edit(ScaleX,L"1"); edit(ScaleY,L"1"); edit(Opacity,L"1");
+    button(Play, L"Play");
+    button(Stop, L"Stop");
+    button(PrevKey, L"< Prev key");
+    button(NextKey, L"Next key >");
+    button(SetKey, L"Set key");
+    button(DeleteKey, L"Delete key");
+    button(HideKey, L"Hide sprite");
+    label(InspectorLabel, L"");
+    label(PosXLabel, L"X");
+    label(PosYLabel, L"Y");
+    label(AngleLabel, L"Rotation (deg)");
+    label(ScaleXLabel, L"Scale X");
+    label(ScaleYLabel, L"Scale Y");
+    label(OpacityLabel, L"Opacity (0-1)");
+    edit(PosX, L"0");
+    edit(PosY, L"0");
+    edit(Angle, L"0");
+    edit(ScaleX, L"1");
+    edit(ScaleY, L"1");
+    edit(Opacity, L"1");
     label(Status, L"");
     reset();
 }
@@ -884,15 +1084,17 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             reinterpret_cast<MINMAXINFO*>(lp)->ptMinTrackSize = {1100, 820};
             return 0;
         case WM_SIZE:
-            if (wp != SIZE_MINIMIZED)
+            if (wp != SIZE_MINIMIZED) {
                 layout(LOWORD(lp), HIWORD(lp));
+            }
             return 0;
         case WM_COMMAND: {
             const auto id = LOWORD(wp), code = HIWORD(wp);
             if (code == LBN_SELCHANGE) {
                 pausePlayback();
-                if (id == AtlasList)
+                if (id == AtlasList) {
                     atlasIndex = selection(AtlasList);
+                }
                 if (id == SpriteList) {
                     spriteIndex = selection(SpriteList);
                     renameBone = false;
@@ -915,22 +1117,41 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 reloadSheets();
                 return 0;
             }
-            if (code != BN_CLICKED)
+            if (code != BN_CLICKED) {
                 return 0;
-            if (id!=Play && id!=Loop) pausePlayback();
+            }
+            if (id != Play && id != Loop) {
+                pausePlayback();
+            }
             switch (id) {
-            case Play: startPlayback(); break;
-            case Stop: frameIndex=0; showFrame(); break;
-            case PrevKey: seekKey(false); break;
-            case NextKey: seekKey(true); break;
-            case SetKey: setKey(); break;
-            case DeleteKey: deleteKey(); break;
+            case Play:
+                startPlayback();
+                break;
+            case Stop:
+                frameIndex = 0;
+                showFrame();
+                break;
+            case PrevKey:
+                seekKey(false);
+                break;
+            case NextKey:
+                seekKey(true);
+                break;
+            case SetKey:
+                setKey();
+                break;
+            case DeleteKey:
+                deleteKey();
+                break;
             case HideKey:
-                if (auto target=selectedTarget(); target && !target->bone) writeKey(*target,std::nullopt);
+                if (auto target = selectedTarget(); target && !target->bone) {
+                    writeKey(*target, std::nullopt);
+                }
                 break;
             case NewFile:
-                if (discard())
+                if (discard()) {
                     reset();
+                }
                 break;
             case ImportBin:
                 importBin();
@@ -942,8 +1163,9 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 importSheet();
                 break;
             case BrowseRoot:
-                if (chooseRoot())
+                if (chooseRoot()) {
                     reloadSheets();
+                }
                 break;
             case CropTool:
                 boneMode = false;
@@ -958,7 +1180,8 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             case PlaceTool:
                 placeMode = true;
                 boneMode = false;
-                status(L"Select a bone or sprite and click in the rig viewport to create a position key.");
+                status(L"Select a bone or sprite and click in the rig viewport to create a "
+                       L"position key.");
                 break;
             case Rename:
                 renameSelected();
@@ -977,7 +1200,9 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         case WM_TIMER:
-            if (wp==playbackTimer) tickPlayback();
+            if (wp == playbackTimer) {
+                tickPlayback();
+            }
             return 0;
         case WM_HSCROLL:
             if (reinterpret_cast<HWND>(lp) == GetDlgItem(w, Timeline)) {
@@ -996,8 +1221,9 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             } else if (boneMode && PtInRect(&rigView, p)) {
                 createBone(p);
                 renameBone = true;
-            } else if (placeMode && PtInRect(&rigView, p))
+            } else if (placeMode && PtInRect(&rigView, p)) {
                 placeSprite(p);
+            }
             return 0;
         }
         case WM_MOUSEMOVE:
@@ -1031,22 +1257,26 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             if (mem && bmp) {
                 HGDIOBJ old = SelectObject(mem, bmp);
                 draw(mem);
-                for (const auto& r : {atlasView, rigView})
+                for (const auto& r : {atlasView, rigView}) {
                     BitBlt(dc, r.left, r.top, r.right - r.left, r.bottom - r.top, mem, r.left,
                            r.top, SRCCOPY);
+                }
                 SelectObject(mem, old);
             }
-            if (bmp)
+            if (bmp) {
                 DeleteObject(bmp);
-            if (mem)
+            }
+            if (mem) {
                 DeleteDC(mem);
+            }
             EndPaint(w, &ps);
             return 0;
         }
         case WM_CLOSE:
             pausePlayback();
-            if (discard())
+            if (discard()) {
                 DestroyWindow(w);
+            }
             return 0;
         case WM_DESTROY:
             PostQuitMessage(0);
@@ -1067,8 +1297,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     InitCommonControlsEx(&cc);
     GdiplusStartupInput input;
     ULONG_PTR token = 0;
-    if (GdiplusStartup(&token, &input, nullptr) != Ok)
+    if (GdiplusStartup(&token, &input, nullptr) != Ok) {
         return 1;
+    }
     assetRoot = fs::current_path();
     WNDCLASSW wc{};
     wc.lpfnWndProc = proc;

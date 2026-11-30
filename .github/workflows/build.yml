@@ -19,6 +19,7 @@ concurrency:
 jobs:
   build:
     runs-on: windows-2022
+    timeout-minutes: 20
     permissions:
       contents: write
     steps:
@@ -57,7 +58,9 @@ jobs:
           Copy-Item MonsterAnimatorG.gd tests/godot/MonsterAnimatorG.gd
           $godot = Resolve-Path godot-runtime/Godot_v4.4.1-stable_win64_console.exe
           $fixture = Resolve-Path build/interop.bin
-          & $godot --headless --path tests/godot --script test.gd -- $fixture
+          & $godot --headless --path tests/godot --editor --import
+          if ($LASTEXITCODE -ne 0) { throw "Godot import failed" }
+          & $godot --headless --path tests/godot --quit-after 300 --script test.gd -- $fixture
           if ($LASTEXITCODE -ne 0) { throw "Godot interoperability test failed" }
 
       - name: Package portable application

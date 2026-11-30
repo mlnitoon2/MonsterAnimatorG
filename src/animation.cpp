@@ -12,14 +12,13 @@
 namespace mag {
 namespace {
 using Bytes = std::vector<std::uint8_t>;
-constexpr std::uint32_t magic = 0x3247414d;
+constexpr std::uint32_t magic = 0x3347414d;
 constexpr std::uint32_t maxFrames = 100000, maxSprites = 10000, maxBones = 1024,
                         maxAtlases = 64, maxName = 1024;
-constexpr std::uint64_t maxPixels = 64ull * 1024 * 1024;
 static_assert(sizeof(float) == 4 && std::numeric_limits<float>::is_iec559);
 void check(bool ok) {
     if (!ok)
-        throw std::invalid_argument("Invalid or oversized MAG2 animation");
+        throw std::invalid_argument("Invalid or oversized MAG3 animation");
 }
 struct Writer {
     Bytes data;
@@ -78,17 +77,6 @@ struct Reader {
     }
     Pose pose() { return {f32(),f32(),f32(),f32(),f32(),f32()}; }
 };
-std::uint32_t be32(std::span<const std::uint8_t> bytes, std::size_t p) {
-    return (std::uint32_t(bytes[p]) << 24) | (std::uint32_t(bytes[p+1]) << 16) |
-           (std::uint32_t(bytes[p+2]) << 8) | bytes[p+3];
-}
-void pngDimensions(std::span<const std::uint8_t> bytes, std::uint32_t& w, std::uint32_t& h) {
-    constexpr std::uint8_t sig[]{137,80,78,71,13,10,26,10};
-    check(bytes.size() >= 33 && std::equal(std::begin(sig),std::end(sig),bytes.begin()) &&
-          be32(bytes,8)==13 && be32(bytes,12)==0x49484452);
-    w=be32(bytes,16); h=be32(bytes,20);
-    check(w>0 && h>0 && w<=8192 && h<=8192);
-}
 bool validBone(std::uint32_t id, std::size_t size) { return id==noBone || id<size; }
 void limits(const Animation& a) {
     check(a.fps>0 && a.fps<=240 && a.width>0 && a.height>0 && a.width<=8192 &&
@@ -102,13 +90,10 @@ Bytes payload(const Animation& a) {
     w.u32(a.fps); w.u32(a.width); w.u32(a.height);
     for (auto count : {a.atlases.size(),a.bones.size(),a.sprites.size(),a.frames.size()})
         w.u32(static_cast<std::uint32_t>(count));
-    std::uint64_t pixels=0;
     for (const auto& atlas : a.atlases) {
-        std::uint32_t aw,ah;
-        pngDimensions(atlas.png,aw,ah);
-        pixels+=std::uint64_t(aw)*ah;
-        check(aw==atlas.width && ah==atlas.height && pixels<=maxPixels);
-        w.name(atlas.name); w.u32(aw); w.u32(ah); w.blob(atlas.png);
+        check(validAssetPath(atlas.path) && atlas.width>0 && atlas.height>0 &&
+              atlas.width<=8192 && atlas.height<=8192);
+        w.name(atlas.path); w.u32(atlas.width); w.u32(atlas.height);
     }
     for (std::size_t i=0;i<a.bones.size();++i) {
         const auto& b=a.bones[i];
@@ -175,7 +160,7 @@ Animation decode(std::span<const std::uint8_t> bytes) {
     const auto na=r.u32(),nb=r.u32(),ns=r.u32(),nf=r.u32();
     check(na<=maxAtlases && nb<=maxBones && ns<=maxSprites && nf>0 && nf<=maxFrames);
     for (std::uint32_t i=0;i<na;++i) {
-        Atlas t; t.name=r.name(); t.width=r.u32(); t.height=r.u32(); t.png=r.blob(maxPayload);
+        Atlas t; t.path=r.name(); t.width=r.u32(); t.height=r.u32();
         a.atlases.push_back(std::move(t));
     }
     for (std::uint32_t i=0;i<nb;++i) a.bones.push_back({r.name(),r.u32()});
@@ -197,10 +182,50 @@ Animation decode(std::span<const std::uint8_t> bytes) {
     payload(a);
     return a;
 }
-Atlas pngAtlas(std::string name, Bytes bytes) {
-    Atlas a; a.name=std::move(name); a.png=std::move(bytes);
-    pngDimensions(a.png,a.width,a.height);
-    return a;
+bool validAssetPath(const std::string& path) {
+    if (path.empty() || path.size()>maxName || path.find_first_of("\\:")!=std::string::npos)
+        return false;
+    for (unsigned char ch : path) if (ch<32 || ch==127) return false;
+    std::size_t start=0;
+    while (true) {
+        const auto end=path.find('/',start);
+        const auto part=path.substr(start,end==std::string::npos ? end : end-start);
+        if (part.empty() || part=="." || part=="..") return false;
+        if (end==std::string::npos) return true;
+        start=end+1;
+    }
+}
+Animation importBin(const std::filesystem::path& path) {
+    std::ifstream file(path,std::ios::binary|std::ios::ate);
+    const auto len=file.tellg();
+    if (!file || len<16 || len>static_cast<std::streamoff>(maxPayload+1024*1024))
+        throw std::runtime_error("Invalid BIN size");
+    Bytes data(static_cast<std::size_t>(len));
+    file.seekg(0);
+    if (!file.read(reinterpret_cast<char*>(data.data()),static_cast<std::streamsize>(data.size())))
+        throw std::runtime_error("Could not read BIN");
+    return decode(data);
+}
+void initialize(Animation& a) {
+    if (!a.creationdate) a.creationdate=now();
+    if (a.frames.empty()) {
+        a.frames.resize(1);
+        a.frames[0].bones.resize(a.bones.size());
+    }
+}
+Crop trimCrop(Crop crop,std::span<const std::uint8_t> bgra,std::uint32_t width,std::uint32_t height) {
+    check(width && height && width<=8192 && height<=8192 &&
+          bgra.size()==std::size_t(width)*height*4 && crop.width && crop.height &&
+          crop.x<=width && crop.y<=height && crop.width<=width-crop.x && crop.height<=height-crop.y);
+    auto left=crop.x+crop.width,top=crop.y+crop.height,right=crop.x,bottom=crop.y;
+    bool found=false;
+    for (auto y=crop.y;y<crop.y+crop.height;++y)
+        for (auto x=crop.x;x<crop.x+crop.width;++x)
+            if (bgra[(std::size_t(y)*width+x)*4+3]!=0) {
+                found=true; left=std::min(left,x); top=std::min(top,y);
+                right=std::max(right,x); bottom=std::max(bottom,y);
+            }
+    return found ? Crop{left,top,right-left+1,bottom-top+1} : crop;
 }
 Animation spriteSheet(Atlas atlas,std::uint32_t cw,std::uint32_t ch,std::uint32_t fps,
                       std::uint32_t count,bool loop) {

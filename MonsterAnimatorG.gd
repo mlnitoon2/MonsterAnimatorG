@@ -1,13 +1,12 @@
 class_name MonsterAnimatorG
 extends Node2D
-## Standalone MAG2 player. Example:
+## Standalone MAG3 player. Example:
 ## var animation = MonsterAnimatorG.play("res://monster.bin", $Panel, Vector2(320, 240))
 
-const MAGIC := 0x3247414d
-const VERSION := 2
+const MAGIC := 0x3347414d
+const VERSION := 3
 const NO_BONE := 0xffffffff
 const MAX_PAYLOAD := 128 * 1024 * 1024
-const MAX_PIXELS := 64 * 1024 * 1024
 
 class Reader:
 	var bytes: PackedByteArray
@@ -76,6 +75,7 @@ var bones: Array = []
 var sprites: Array = []
 var frames: Array = []
 var atlases: Array[Texture2D] = []
+var atlas_paths: Array[String] = []
 var current_frame := 0
 var playing := false
 var _clock := 0.0
@@ -85,12 +85,12 @@ var _world_bones: Array[Transform2D] = []
 var _world_alpha: Array[float] = []
 
 ## Returns a player owned by the panel, or null on failure. Zero size fits the panel.
-static func play(bin_path: String, panel: Control, target_size: Vector2 = Vector2.ZERO) -> MonsterAnimatorG:
+static func play(bin_path: String, panel: Control, target_size: Vector2 = Vector2.ZERO, asset_root: String = "res://") -> MonsterAnimatorG:
 	if not is_instance_valid(panel):
 		push_error("MonsterAnimatorG: a valid Panel or Control is required")
 		return null
 	var player := MonsterAnimatorG.new()
-	if not player.load_bin(bin_path):
+	if not player.load_bin(bin_path, asset_root):
 		player.free()
 		return null
 	player._target = panel
@@ -108,31 +108,39 @@ func _fail(reason: String) -> bool:
 	push_error("MonsterAnimatorG: " + reason)
 	return false
 
-static func _png_dimensions(png: PackedByteArray) -> Vector2i:
-	if png.size() < 33 or png.slice(0, 8) != PackedByteArray([137, 80, 78, 71, 13, 10, 26, 10]):
-		return Vector2i.ZERO
-	if png.slice(8, 16) != PackedByteArray([0, 0, 0, 13, 73, 72, 68, 82]):
-		return Vector2i.ZERO
-	var w := 0
-	var h := 0
-	for i in range(4):
-		w = (w << 8) | png[16 + i]
-		h = (h << 8) | png[20 + i]
-	return Vector2i(w, h)
+static func _valid_asset_path(path: String) -> bool:
+	if path.is_empty() or path.contains("\\") or path.contains(":"):
+		return false
+	for i in range(path.length()):
+		var code := path.unicode_at(i)
+		if code < 32 or code == 127:
+			return false
+	for part in path.split("/", true):
+		if part.is_empty() or part == "." or part == "..":
+			return false
+	return true
+
+static func _texture(path: String) -> Texture2D:
+	if ResourceLoader.exists(path, "Texture2D"):
+		return load(path) as Texture2D
+	var image := Image.load_from_file(path)
+	if image == null or image.is_empty():
+		return null
+	return ImageTexture.create_from_image(image)
 
 ## Load a packed file; use play() for automatically attaching and starting playback.
-func load_bin(bin_path: String) -> bool:
+func load_bin(bin_path: String, asset_root: String = "res://") -> bool:
 	var file := FileAccess.open(bin_path, FileAccess.READ)
 	if file == null:
 		return _fail("could not open " + bin_path)
 	if file.get_length() < 16 or file.get_length() > MAX_PAYLOAD + 1024 * 1024:
 		return _fail("invalid file size")
-	return load_bytes(file.get_buffer(file.get_length()))
+	return load_bytes(file.get_buffer(file.get_length()), asset_root)
 
-func load_bytes(data: PackedByteArray) -> bool:
+func load_bytes(data: PackedByteArray, asset_root: String = "res://") -> bool:
 	var header := Reader.new(data)
 	if header.u32() != MAGIC or header.u32() != VERSION:
-		return _fail("unsupported file signature or version (expected MAG2)")
+		return _fail("unsupported file signature or version (expected MAG3)")
 	var raw_size := header.u32()
 	var packed_size := header.u32()
 	if not header.valid or raw_size < 48 or raw_size > MAX_PAYLOAD or packed_size != header.remaining():
@@ -157,21 +165,18 @@ func load_bytes(data: PackedByteArray) -> bool:
 	var new_bones: Array = []
 	var new_sprites: Array = []
 	var new_frames: Array = []
-	var pixels := 0
+	var new_paths: Array[String] = []
 	for i in range(na):
-		var _atlas_name := r.name_string()
+		var path := r.name_string()
 		var aw := r.u32()
 		var ah := r.u32()
-		var png := r.blob(MAX_PAYLOAD)
-		if not r.valid or aw < 1 or ah < 1 or aw > 8192 or ah > 8192:
-			return _fail("invalid atlas dimensions")
-		pixels += aw * ah
-		if pixels > MAX_PIXELS or _png_dimensions(png) != Vector2i(aw, ah):
-			return _fail("invalid PNG header or atlas too large")
-		var img := Image.new()
-		if img.load_png_from_buffer(png) != OK or img.get_size() != Vector2i(aw, ah):
-			return _fail("invalid embedded PNG")
-		new_atlases.append(ImageTexture.create_from_image(img))
+		if not r.valid or not _valid_asset_path(path) or aw < 1 or ah < 1 or aw > 8192 or ah > 8192:
+			return _fail("invalid atlas path or dimensions")
+		var texture := _texture(asset_root.path_join(path))
+		if texture == null or texture.get_size() != Vector2(aw, ah):
+			return _fail("missing atlas or incorrect dimensions: " + path)
+		new_atlases.append(texture)
+		new_paths.append(path)
 	for i in range(nb):
 		var bone_name := r.name_string()
 		var parent := r.u32()
@@ -222,6 +227,7 @@ func load_bytes(data: PackedByteArray) -> bool:
 	fps = new_fps
 	canvas_size = Vector2(w, h)
 	atlases = new_atlases
+	atlas_paths = new_paths
 	bones = new_bones
 	sprites = new_sprites
 	frames = new_frames

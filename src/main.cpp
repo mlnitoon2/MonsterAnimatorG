@@ -211,7 +211,8 @@ enum Id {
     ToolLabel,
     ShowSheet,
     InspectorScroll,
-    ApplyStage
+    ApplyStage,
+    SceneDuplicate
 };
 struct Sheet {
     std::unique_ptr<Bitmap> bitmap;
@@ -517,7 +518,7 @@ LRESULT CALLBACK checkProc(HWND w, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, DWO
 void applyTheme() {
     BOOL dark = darkTheme ? TRUE : FALSE;
     DwmSetWindowAttribute(mainWindow, 20, &dark, sizeof(dark));
-    for (int id = NewFile; id <= ApplyStage; ++id) {
+    for (int id = NewFile; id <= SceneDuplicate; ++id) {
         auto c = GetDlgItem(mainWindow, id);
         if (c) {
             SetWindowTheme(c, darkTheme ? L"DarkMode_Explorer" : L"Explorer", nullptr);
@@ -834,10 +835,10 @@ void refreshInspector() {
             target.has_value() && !playing &&
                 (id != PasteKeys || (!keyClipboard.empty() && clipboardBone == target->bone)));
     }
-    for (int id : {DuplicateSprite, LayerBack, LayerForward}) {
+    for (int id : {DuplicateSprite, SceneDuplicate, LayerBack, LayerForward}) {
         EnableWindow(
             GetDlgItem(mainWindow, id),
-            spriteIndex >= 0 && !playing && (id != LayerBack || spriteIndex > 0) &&
+            spriteIndex >= 0 && !renameBone && !playing && (id != LayerBack || spriteIndex > 0) &&
                 (id != LayerForward || spriteIndex + 1 < static_cast<int>(model.sprites.size())));
     }
 }
@@ -1320,6 +1321,12 @@ void importSheetPath(const fs::path& input) {
     }
     remember();
     rememberTexture(relative, full);
+    const bool firstImage=model.atlases.empty();
+    if(firstImage){
+        model.width=s.bitmap->GetWidth();model.height=s.bitmap->GetHeight();
+        rigZoom={};
+        set(CanvasW,std::to_wstring(model.width));set(CanvasH,std::to_wstring(model.height));
+    }
     model.atlases.push_back({relative, s.bitmap->GetWidth(), s.bitmap->GetHeight()});
     sheets.push_back(std::move(s));
     atlasIndex = static_cast<int>(sheets.size() - 1);
@@ -1334,7 +1341,7 @@ void importSheetPath(const fs::path& input) {
     refreshLists();
     repaint();
     refreshHistory();
-    status(L"Imported " + wide(relative) + L". Drag a rectangle to crop a sprite.");
+    status(L"Imported "+wide(relative)+(firstImage?L". Stage matched to image ("+std::to_wstring(model.width)+L" x "+std::to_wstring(model.height)+L").":L".")+L" Drag a rectangle to crop a sprite.");
 }
 void relinkAtlas() {
     if (atlasIndex < 0) {
@@ -2205,19 +2212,22 @@ void pasteSelection() {
     status(L"Pasted keys and easing at the playhead.");
 }
 void duplicateSelected() {
-    if (spriteIndex < 0) {
-        return;
-    }
+    if (spriteIndex < 0 || renameBone) return;
+    const auto source=static_cast<std::uint32_t>(spriteIndex);
+    auto oldName=model.sprites[source].name;
+    std::optional<mag::MeshBinding> meshCopy;
+    for(const auto& m:meshes)if(m.sprite==oldName&&mag::validMesh(model,m)){meshCopy=m;break;}
     remember();
-    spriteIndex = static_cast<int>(
-        mag::duplicateSprite(model, spriteKeys, static_cast<std::uint32_t>(spriteIndex)));
+    spriteIndex=static_cast<int>(mag::duplicateSprite(model,spriteKeys,source));
+    if(meshCopy){meshCopy->sprite=model.sprites[spriteIndex].name;meshes.push_back(std::move(*meshCopy));}
     renameBone = false;
     atlasIndex = model.sprites[spriteIndex].atlas;
     set(NameField, wide(model.sprites[spriteIndex].name));
     dirty = true;
     refreshLists();
     refreshTimeline();
-    status(L"Sprite duplicated with crop, bone, pivot and keys. Drag the copy to move it.");
+    scenePage=1;relayout();
+    status(L"Sprite duplicated with crop, bone, pivot, keys and mesh. Drag the selected copy to move it.");
 }
 void reorderSelected(bool forward) {
     if (spriteIndex < 0 || (forward && spriteIndex + 1 >= static_cast<int>(model.sprites.size())) ||
@@ -3853,7 +3863,7 @@ void layout(int w, int h) {
             layoutBusy = false;
         }
     } guard;
-    bool visible[ApplyStage - NewFile + 1]{};
+    bool visible[SceneDuplicate - NewFile + 1]{};
     bool inspectorContent = false;
     int contentTop = 0, contentBottom = h - 36;
     auto p = [&](int id, int x, int y, int width, int height = 27) {
@@ -3865,7 +3875,7 @@ void layout(int w, int h) {
             (y < contentTop || y + (height > 100 ? 28 : height) > contentBottom)) {
             return;
         }
-        if (id >= NewFile && id <= ApplyStage) {
+        if (id >= NewFile && id <= SceneDuplicate) {
             visible[id - NewFile] = true;
         }
         SetWindowPos(child, nullptr, x, y, std::max(1, width), std::max(1, height),
@@ -3938,13 +3948,15 @@ void layout(int w, int h) {
     p(SceneTextures, bx, sy, bw, 26);
     p(SceneSprites, bx + bw + 4, sy, bw, 26);
     p(SceneBones, bx + 2 * bw + 8, sy, browser - 2 * bw - 8, 26);
-    int ly = sy + 32, foot = scenePage == 0 ? 32 : 0;
+    int ly = sy + 32, foot = scenePage <= 1 ? 32 : 0;
     int lh = std::max(24, bottom - ly - foot);
     p(scenePage == 0 ? AtlasList : scenePage == 1 ? SpriteList : BoneList, bx, ly, browser, lh);
     if (scenePage == 0) {
         p(RelinkAtlas, bx, bottom - 27, (browser - 4) / 2, 27);
         p(RefreshAssets, bx + (browser - 4) / 2 + 4, bottom - 27, browser - (browser - 4) / 2 - 4,
           27);
+    }else if(scenePage==1){
+        p(SceneDuplicate,bx,bottom-27,browser,27);
     }
     // Inspector pages. The scene lists remain available on the other side.
     int ix = right + 8, iw = side - 34, half = (iw - 6) / 2, third = (iw - 8) / 3;
@@ -4134,7 +4146,7 @@ void layout(int w, int h) {
     }
     set(DopeToggle, dopeMode ? L"Hide tracks" : L"Show tracks");
     p(Status, margin, h - 27, w - 20, 24);
-    for (int id = NewFile; id <= ApplyStage; ++id) {
+    for (int id = NewFile; id <= SceneDuplicate; ++id) {
         if (!visible[id - NewFile]) {
             auto child = GetDlgItem(mainWindow, id);
             if (child && (GetWindowLongPtrW(child, GWL_STYLE) & WS_VISIBLE)) {
@@ -4575,6 +4587,7 @@ void createUI() {
     button(CopyTrack, L"Copy track");
     button(PasteKeys, L"Paste");
     button(DuplicateSprite, L"Duplicate sprite");
+    button(SceneDuplicate,L"Duplicate sprite  (Ctrl+D)");
     button(LayerBack, L"Send backward");
     button(LayerForward, L"Bring forward");
     add(OnionPrev, L"BUTTON", L"Prev ghost", WS_TABSTOP | BS_AUTOCHECKBOX);
@@ -5047,6 +5060,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 pasteSelection();
                 break;
             case DuplicateSprite:
+            case SceneDuplicate:
                 duplicateSelected();
                 break;
             case LayerBack:
@@ -5511,6 +5525,12 @@ int smokeTest(HWND w, const fs::path& fixture) {
     if (resolveTexture("gfx/monsters/1_sheet.png") != fs::weakly_canonical(external)) {
         return 93;
     }
+    if(model.width!=2||model.height!=1||textOf(CanvasW)!=L"2"||textOf(CanvasH)!=L"1")return 96;
+    auto second=external.parent_path()/L"second.png";
+    Bitmap different(8,4,PixelFormat32bppARGB);
+    if(different.Save(second.c_str(),&png)!=Ok)return 97;
+    importSheetPath(second);
+    if(model.atlases.size()!=2||model.width!=2||model.height!=1)return 98;
     set(CanvasW, L"640");
     set(CanvasH, L"360");
     applyStageSize();
@@ -5518,9 +5538,11 @@ int smokeTest(HWND w, const fs::path& fixture) {
         return 94;
     }
     restoreHistory(false);
-    if (model.width != 512 || model.height != 512) {
+    if (model.width != 2 || model.height != 1) {
         return 95;
     }
+    restoreHistory(false);if(model.atlases.size()!=1||model.width!=2||model.height!=1)return 99;
+    restoreHistory(false);if(!model.atlases.empty()||model.width!=512||model.height!=512)return 100;
     reset();
     projectDirectory = folder;
     project = mag::importProject(fixture);
@@ -5561,6 +5583,12 @@ int smokeTest(HWND w, const fs::path& fixture) {
     }
     spriteIndex = 1;
     renameBone = false;
+    auto originalName=model.sprites[1].name;auto originalKeys=spriteKeys[1];
+    duplicateSelected();
+    if(model.sprites.size()!=3||spriteIndex!=2||meshes.size()!=2||meshes.back().sprite!=model.sprites[2].name||model.sprites[2].name==originalName||spriteKeys[2].size()!=originalKeys.size())return 101;
+    restoreHistory(false);
+    if(model.sprites.size()!=2||meshes.size()!=1)return 102;
+    spriteIndex=1;renameBone=false;
     SendDlgItemMessageW(w, MeshEdit, CB_SETCURSEL, 1, 0);
     for (int mode = 0; mode < 3; ++mode) {
         dockMode = mode;

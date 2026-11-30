@@ -210,7 +210,8 @@ enum Id {
     ExpressionSection,
     ToolLabel,
     ShowSheet,
-    InspectorScroll, ApplyStage
+    InspectorScroll,
+    ApplyStage
 };
 struct Sheet {
     std::unique_ptr<Bitmap> bitmap;
@@ -304,7 +305,7 @@ std::vector<DopeEntry> dopeClipboard;
 std::vector<std::uint32_t> groupVariants;
 std::vector<Sheet> sheets;
 fs::path projectDirectory;
-std::map<std::string,fs::path> localTextures,knownTextures;
+std::map<std::string, fs::path> localTextures, knownTextures;
 int atlasIndex = -1, spriteIndex = -1, boneIndex = -1, frameIndex = 0;
 bool boneMode = false, placeMode = false, dragging = false, dirty = false;
 POINT dragStart{}, dragEnd{};
@@ -972,7 +973,7 @@ void savePreferences() {
     put(L"dark", darkTheme ? L"1" : L"0");
     put(L"dock", std::to_wstring(dockMode));
     put(L"split", std::to_wstring(splitRatio));
-    WritePrivateProfileStringW(L"editor",L"root",nullptr,preferencesPath.c_str());
+    WritePrivateProfileStringW(L"editor", L"root", nullptr, preferencesPath.c_str());
     put(L"dope", dopeMode ? L"1" : L"0");
     put(L"workspace_v2", L"1");
     put(L"timeline_height", std::to_wstring(timelineHeight));
@@ -1056,7 +1057,8 @@ void refreshClips() {
                    project.clips[project.active].sharedRig ? BST_CHECKED : BST_UNCHECKED);
 }
 void reset() {
-    projectDirectory.clear();localTextures.clear();
+    projectDirectory.clear();
+    localTextures.clear();
     lastRecovery.clear();
     dopeStart = dopeSpan = 0;
     recropMode = false;
@@ -1109,51 +1111,101 @@ bool pick(wchar_t (&path)[32768], const wchar_t* filter, const wchar_t* ext, boo
     return (save ? GetSaveFileNameW(&f) : GetOpenFileNameW(&f)) != FALSE;
 }
 // Runtime texture names are independent of where Windows stores the actual PNG.
-std::string texturePath(const fs::path& path){
-    auto folder=path.parent_path().filename();
-    if(folder.empty())throw std::runtime_error("Put the PNG inside a named folder first.");
-    auto name=utf8((fs::path(L"gfx")/folder/path.filename()).generic_wstring());
-    if(!mag::validAssetPath(name))throw std::runtime_error("Invalid texture filename or parent folder.");
+std::string texturePath(const fs::path& path) {
+    auto folder = path.parent_path().filename();
+    if (folder.empty()) {
+        throw std::runtime_error("Put the PNG inside a named folder first.");
+    }
+    auto name = utf8((fs::path(L"gfx") / folder / path.filename()).generic_wstring());
+    if (!mag::validAssetPath(name)) {
+        throw std::runtime_error("Invalid texture filename or parent folder.");
+    }
     return name;
 }
-fs::path textureRegistry(){return preferencesPath.empty()?fs::path{}:preferencesPath.parent_path()/L"textures.txt";}
-void loadTextureRegistry(){
-    auto path=textureRegistry();if(path.empty())return;
-    std::error_code ec;auto size=fs::file_size(path,ec);if(ec||size>8*1024*1024)return;
-    std::ifstream in(path,std::ios::binary);std::string key,value;
-    while(knownTextures.size()<4096&&in>>std::quoted(key)>>std::quoted(value)){
-        if(key.size()>1024||value.size()>131072||!mag::validAssetPath(key))continue;
-        auto file=fs::path(wide(value));if(file.is_absolute())knownTextures[key]=std::move(file);
+fs::path textureRegistry() {
+    return preferencesPath.empty() ? fs::path{} : preferencesPath.parent_path() / L"textures.txt";
+}
+void loadTextureRegistry() {
+    auto path = textureRegistry();
+    if (path.empty()) {
+        return;
+    }
+    std::error_code ec;
+    auto size = fs::file_size(path, ec);
+    if (ec || size > 8 * 1024 * 1024) {
+        return;
+    }
+    std::ifstream in(path, std::ios::binary);
+    std::string key, value;
+    while (knownTextures.size() < 4096 && in >> std::quoted(key) >> std::quoted(value)) {
+        if (key.size() > 1024 || value.size() > 131072 || !mag::validAssetPath(key)) {
+            continue;
+        }
+        auto file = fs::path(wide(value));
+        if (file.is_absolute()) {
+            knownTextures[key] = std::move(file);
+        }
     }
 }
-void rememberTexture(const std::string& name,const fs::path& file){
-    localTextures[name]=file;
-    if(knownTextures.size()>=4096&&!knownTextures.contains(name))knownTextures.erase(knownTextures.begin());
-    knownTextures[name]=file;
-    auto path=textureRegistry();if(path.empty())return;
-    auto temp=path;temp+=L".tmp";
-    std::ofstream out(temp,std::ios::binary|std::ios::trunc);
-    for(const auto& [key,value]:knownTextures)out<<std::quoted(key)<<' '<<std::quoted(utf8(value.wstring()))<<'\n';
+void rememberTexture(const std::string& name, const fs::path& file) {
+    localTextures[name] = file;
+    if (knownTextures.size() >= 4096 && !knownTextures.contains(name)) {
+        knownTextures.erase(knownTextures.begin());
+    }
+    knownTextures[name] = file;
+    auto path = textureRegistry();
+    if (path.empty()) {
+        return;
+    }
+    auto temp = path;
+    temp += L".tmp";
+    std::ofstream out(temp, std::ios::binary | std::ios::trunc);
+    for (const auto& [key, value] : knownTextures) {
+        out << std::quoted(key) << ' ' << std::quoted(utf8(value.wstring())) << '\n';
+    }
     out.close();
-    if(out)MoveFileExW(temp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);
+    if (out) {
+        MoveFileExW(temp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+    }
 }
-fs::path findTextureNear(const fs::path& folder,const std::string& name){
-    if(folder.empty())return {};
-    auto relative=fs::path(wide(name));std::error_code ec;
-    auto parent=folder;
-    for(int i=0;i<12&&!parent.empty();++i){
-        auto candidate=parent/relative;
-        if(fs::is_regular_file(candidate,ec))return candidate;
-        auto next=parent.parent_path();if(next==parent)break;parent=next;
+fs::path findTextureNear(const fs::path& folder, const std::string& name) {
+    if (folder.empty()) {
+        return {};
+    }
+    auto relative = fs::path(wide(name));
+    std::error_code ec;
+    auto parent = folder;
+    for (int i = 0; i < 12 && !parent.empty(); ++i) {
+        auto candidate = parent / relative;
+        if (fs::is_regular_file(candidate, ec)) {
+            return candidate;
+        }
+        auto next = parent.parent_path();
+        if (next == parent) {
+            break;
+        }
+        parent = next;
     }
     return {};
 }
-fs::path resolveTexture(const std::string& name){
+fs::path resolveTexture(const std::string& name) {
     std::error_code ec;
-    if(auto it=localTextures.find(name);it!=localTextures.end()&&fs::is_regular_file(it->second,ec))return it->second;
-    auto nearby=findTextureNear(projectDirectory,name);if(!nearby.empty())return nearby;
-    if(auto it=knownTextures.find(name);it!=knownTextures.end()&&fs::is_regular_file(it->second,ec))return it->second;
-    nearby=findTextureNear(fs::current_path(),name);if(!nearby.empty())return nearby;
+    if (auto it = localTextures.find(name);
+        it != localTextures.end() && fs::is_regular_file(it->second, ec)) {
+        return it->second;
+    }
+    auto nearby = findTextureNear(projectDirectory, name);
+    if (!nearby.empty()) {
+        return nearby;
+    }
+    if (auto it = knownTextures.find(name);
+        it != knownTextures.end() && fs::is_regular_file(it->second, ec)) {
+        return it->second;
+    }
+    nearby = findTextureNear(fs::current_path(), name);
+    if (!nearby.empty()) {
+        return nearby;
+    }
     throw std::runtime_error("Texture missing. Relink the PNG in the Textures tab.");
 }
 Sheet readSheet(const fs::path& path) {
@@ -1205,17 +1257,32 @@ void reloadSheets() {
 }
 void importSheetPath(const fs::path& input) {
     fs::path full = fs::weakly_canonical(input);
-    auto relative=texturePath(full);
+    auto relative = texturePath(full);
     for (std::size_t i = 0; i < model.atlases.size(); ++i) {
         if (model.atlases[i].path == relative) {
-            auto replacement=readSheet(full);const auto& atlas=model.atlases[i];
-            if(replacement.bitmap->GetWidth()!=atlas.width||replacement.bitmap->GetHeight()!=atlas.height)
-                throw std::runtime_error("A texture with this exported path already exists with different dimensions. Rename the PNG or its folder.");
+            auto replacement = readSheet(full);
+            const auto& atlas = model.atlases[i];
+            if (replacement.bitmap->GetWidth() != atlas.width ||
+                replacement.bitmap->GetHeight() != atlas.height) {
+                throw std::runtime_error("A texture with this exported path already exists with "
+                                         "different dimensions. Rename the PNG or its folder.");
+            }
             // Selecting a duplicate path is safe only when it refers to the same
             // source, or the user explicitly chooses to update that local mapping.
-            bool same=false;try{same=fs::equivalent(resolveTexture(relative),full);}catch(...){}
-            if(!same&&sheets[i].bitmap&&MessageBoxW(mainWindow,L"A different PNG already uses this runtime path. Use the newly imported file for this texture?",L"Duplicate texture path",MB_YESNO|MB_ICONQUESTION)!=IDYES)return;
-            rememberTexture(relative,full);sheets[i]=std::move(replacement);
+            bool same = false;
+            try {
+                same = fs::equivalent(resolveTexture(relative), full);
+            } catch (...) {
+            }
+            if (!same && sheets[i].bitmap &&
+                MessageBoxW(mainWindow,
+                            L"A different PNG already uses this runtime path. Use the newly "
+                            L"imported file for this texture?",
+                            L"Duplicate texture path", MB_YESNO | MB_ICONQUESTION) != IDYES) {
+                return;
+            }
+            rememberTexture(relative, full);
+            sheets[i] = std::move(replacement);
             atlasIndex = static_cast<int>(i);
             showSheet = true;
             scenePage = 0;
@@ -1229,13 +1296,30 @@ void importSheetPath(const fs::path& input) {
         throw std::runtime_error("Atlas limit reached.");
     }
     auto s = readSheet(full);
-    for(const auto& clip:project.clips)for(const auto& atlas:clip.animation.atlases)if(atlas.path==relative){
-        if(atlas.width!=s.bitmap->GetWidth()||atlas.height!=s.bitmap->GetHeight())throw std::runtime_error("Another clip already uses this texture path with different dimensions.");
-        bool same=false;try{same=fs::equivalent(resolveTexture(relative),full);}catch(...){}
-        if(!same&&MessageBoxW(mainWindow,L"Another clip references this path. Use the selected PNG for all matching clips?",L"Duplicate texture path",MB_YESNO|MB_ICONQUESTION)!=IDYES)return;
+    for (const auto& clip : project.clips) {
+        for (const auto& atlas : clip.animation.atlases) {
+            if (atlas.path == relative) {
+                if (atlas.width != s.bitmap->GetWidth() || atlas.height != s.bitmap->GetHeight()) {
+                    throw std::runtime_error(
+                        "Another clip already uses this texture path with different dimensions.");
+                }
+                bool same = false;
+                try {
+                    same = fs::equivalent(resolveTexture(relative), full);
+                } catch (...) {
+                }
+                if (!same &&
+                    MessageBoxW(mainWindow,
+                                L"Another clip references this path. Use the selected PNG for all "
+                                L"matching clips?",
+                                L"Duplicate texture path", MB_YESNO | MB_ICONQUESTION) != IDYES) {
+                    return;
+                }
+            }
+        }
     }
     remember();
-    rememberTexture(relative,full);
+    rememberTexture(relative, full);
     model.atlases.push_back({relative, s.bitmap->GetWidth(), s.bitmap->GetHeight()});
     sheets.push_back(std::move(s));
     atlasIndex = static_cast<int>(sheets.size() - 1);
@@ -1250,7 +1334,7 @@ void importSheetPath(const fs::path& input) {
     refreshLists();
     repaint();
     refreshHistory();
-    status(L"Imported "+wide(relative)+L". Drag a rectangle to crop a sprite.");
+    status(L"Imported " + wide(relative) + L". Drag a rectangle to crop a sprite.");
 }
 void relinkAtlas() {
     if (atlasIndex < 0) {
@@ -1268,10 +1352,12 @@ void relinkAtlas() {
         throw std::runtime_error("Replacement sheet dimensions must match the original.");
     }
     // Relinking repairs the editor's local source, not the game's runtime reference.
-    rememberTexture(old.path,full);
-    sheets[atlasIndex]=std::move(replacement);
-    refreshLists();refreshTimeline();
-    status(L"Local PNG relinked for "+wide(old.path)+L". Exported path and animation keys unchanged.");
+    rememberTexture(old.path, full);
+    sheets[atlasIndex] = std::move(replacement);
+    refreshLists();
+    refreshTimeline();
+    status(L"Local PNG relinked for " + wide(old.path) +
+           L". Exported path and animation keys unchanged.");
 }
 void importSheet() {
     wchar_t path[32768]{};
@@ -1445,12 +1531,25 @@ void appendClips() {
     combined.active = first;
     mag::encodeProject(combined);
     remember();
-    auto folder=fs::absolute(fs::path(path)).parent_path();
-    for(std::size_t i=first;i<combined.clips.size();++i)for(const auto& atlas:combined.clips[i].animation.atlases){
-        bool already=false;
-        for(std::size_t j=0;j<first&&!already;++j)for(const auto& existing:combined.clips[j].animation.atlases)
-            if(existing.path==atlas.path){already=true;break;}
-        if(!already){auto local=findTextureNear(folder,atlas.path);if(!local.empty())rememberTexture(atlas.path,local);}
+    auto folder = fs::absolute(fs::path(path)).parent_path();
+    for (std::size_t i = first; i < combined.clips.size(); ++i) {
+        for (const auto& atlas : combined.clips[i].animation.atlases) {
+            bool already = false;
+            for (std::size_t j = 0; j < first && !already; ++j) {
+                for (const auto& existing : combined.clips[j].animation.atlases) {
+                    if (existing.path == atlas.path) {
+                        already = true;
+                        break;
+                    }
+                }
+            }
+            if (!already) {
+                auto local = findTextureNear(folder, atlas.path);
+                if (!local.empty()) {
+                    rememberTexture(atlas.path, local);
+                }
+            }
+        }
     }
     project = std::move(combined);
     activateClip(first);
@@ -1467,7 +1566,9 @@ void openProjectPath(const fs::path& path) {
     closeAudio();
     audioPath.clear();
     wave = {};
-    localTextures.clear();projectDirectory=fs::absolute(path).parent_path();sheets.clear();
+    localTextures.clear();
+    projectDirectory = fs::absolute(path).parent_path();
+    sheets.clear();
     project = std::move(next);
     activateClip(project.active);
     dirty = false;
@@ -1488,11 +1589,20 @@ std::uint32_t number(int id, std::uint32_t limit) {
     return n;
 }
 void applyStageSize() {
-    auto w=number(CanvasW,8192),h=number(CanvasH,8192);
-    if(w==model.width&&h==model.height)return;
-    remember();model.width=w;model.height=h;rigZoom={};dirty=true;
-    set(CanvasW,std::to_wstring(w));set(CanvasH,std::to_wstring(h));repaint();
-    status(L"Stage resized to "+std::to_wstring(w)+L" x "+std::to_wstring(h)+L" pixels. Existing poses retained.");
+    auto w = number(CanvasW, 8192), h = number(CanvasH, 8192);
+    if (w == model.width && h == model.height) {
+        return;
+    }
+    remember();
+    model.width = w;
+    model.height = h;
+    rigZoom = {};
+    dirty = true;
+    set(CanvasW, std::to_wstring(w));
+    set(CanvasH, std::to_wstring(h));
+    repaint();
+    status(L"Stage resized to " + std::to_wstring(w) + L" x " + std::to_wstring(h) +
+           L" pixels. Existing poses retained.");
 }
 void applySettings() {
     const auto count = number(FrameCount, 100000), fps = number(FPS, 240);
@@ -1568,7 +1678,7 @@ void exportBin() {
         fs::remove(temp, ec);
         throw;
     }
-    projectDirectory=destination.parent_path();
+    projectDirectory = destination.parent_path();
     addRecent(path);
     dirty = false;
     status(L"Exported MAGX: all clips, keys, IK and painted meshes; no audio.");
@@ -3815,8 +3925,10 @@ void layout(int w, int h) {
     p(SelectionFilter, 350, 44, 115, 130);
     p(PreviewMode, 473, 44, 132, 130);
     p(SpeedSelect, 613, 44, 77, 150);
-    p(CanvasLabel,704,46,51,24);
-    p(CanvasW,760,44,66,27);p(CanvasH,832,44,66,27);p(ApplyStage,904,44,91,27);
+    p(CanvasLabel, 704, 46, 51, 24);
+    p(CanvasW, 760, 44, 66, 27);
+    p(CanvasH, 832, 44, 66, 27);
+    p(ApplyStage, 904, 44, 91, 27);
     p(RigTitle, rx, top - 1, rw, 24);
     p(AtlasTitle, bx, top - 1, browser, 24);
     set(AtlasTitle, showSheet ? L"SPRITE SHEET" : L"SCENE");
@@ -4127,7 +4239,8 @@ void setupMenus() {
     section(L"&Assets", {{ImportSheet, L"Import PNG from any folder..."},
                          {RelinkAtlas, L"Relink selected texture..."},
                          {RefreshAssets, L"Reload textures"}});
-    section(L"&View", {{ApplyStage,L"Apply stage size"},{ResetZoom, L"Fit views"},
+    section(L"&View", {{ApplyStage, L"Apply stage size"},
+                       {ResetZoom, L"Fit views"},
                        {TimelineFit, L"Fit time"},
                        {DopeToggle, L"Toggle dope sheet"},
                        {ShowSheet, L"Toggle sprite sheet"},
@@ -4153,7 +4266,8 @@ void setupTooltips() {
     const std::pair<int, const wchar_t*> tips[] = {
         {ImportBin, L"Open current MAGX BIN projects. Older formats are unsupported."},
         {ExportBin, L"Export one compressed BIN for every named clip; no texture or audio bytes."},
-        {ApplyStage,L"Apply stage width and height (1-8192 pixels); existing poses stay in place."},
+        {ApplyStage,
+         L"Apply stage width and height (1-8192 pixels); existing poses stay in place."},
         {ImportSheet, L"Import a PNG from any folder; exported path is gfx/<parent>/<filename>."},
         {RelinkAtlas, L"Select a texture path and locate a replacement with matching dimensions."},
         {CropTool, L"Drag a rectangle on the sprite sheet to create a sprite."},
@@ -4444,7 +4558,8 @@ void createUI() {
     edit(FrameCount, L"1", true);
     label(FPSLabel, L"FPS");
     edit(FPS, L"30", true);
-    label(CanvasLabel,L"Stage");button(ApplyStage,L"Set size");
+    label(CanvasLabel, L"Stage");
+    button(ApplyStage, L"Set size");
     edit(CanvasW, L"512", true);
     edit(CanvasH, L"512", true);
     add(Loop, L"BUTTON", L"Loop", WS_TABSTOP | BS_AUTOCHECKBOX);
@@ -4999,7 +5114,9 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             case ImportSheet:
                 importSheet();
                 break;
-            case ApplyStage:applyStageSize();break;
+            case ApplyStage:
+                applyStageSize();
+                break;
             case CropTool:
                 showSheet = true;
                 scenePage = 0;
@@ -5377,19 +5494,35 @@ int smokeTest(HWND w, const fs::path& fixture) {
         return 71;
     }
     // Imported PNG outside the game's directory must map by parent folder.
-    preferencesPath=folder/L"smoke_editor.ini";
-    knownTextures.clear();localTextures.clear();
-    auto external=folder/L"arbitrary_source"/L"monsters"/L"1_sheet.png";
-    fs::create_directories(external.parent_path());fs::copy_file(sheet,external,fs::copy_options::overwrite_existing);
+    preferencesPath = folder / L"smoke_editor.ini";
+    knownTextures.clear();
+    localTextures.clear();
+    auto external = folder / L"arbitrary_source" / L"monsters" / L"1_sheet.png";
+    fs::create_directories(external.parent_path());
+    fs::copy_file(sheet, external, fs::copy_options::overwrite_existing);
     importSheetPath(external);
-    if(model.atlases.size()!=1||model.atlases[0].path!="gfx/monsters/1_sheet.png"||resolveTexture(model.atlases[0].path)!=fs::weakly_canonical(external))return 92;
-    knownTextures.clear();localTextures.clear();loadTextureRegistry();
-    if(resolveTexture("gfx/monsters/1_sheet.png")!=fs::weakly_canonical(external))return 93;
-    set(CanvasW,L"640");set(CanvasH,L"360");applyStageSize();
-    if(model.width!=640||model.height!=360)return 94;
-    restoreHistory(false);if(model.width!=512||model.height!=512)return 95;
+    if (model.atlases.size() != 1 || model.atlases[0].path != "gfx/monsters/1_sheet.png" ||
+        resolveTexture(model.atlases[0].path) != fs::weakly_canonical(external)) {
+        return 92;
+    }
+    knownTextures.clear();
+    localTextures.clear();
+    loadTextureRegistry();
+    if (resolveTexture("gfx/monsters/1_sheet.png") != fs::weakly_canonical(external)) {
+        return 93;
+    }
+    set(CanvasW, L"640");
+    set(CanvasH, L"360");
+    applyStageSize();
+    if (model.width != 640 || model.height != 360) {
+        return 94;
+    }
+    restoreHistory(false);
+    if (model.width != 512 || model.height != 512) {
+        return 95;
+    }
     reset();
-    projectDirectory=folder;
+    projectDirectory = folder;
     project = mag::importProject(fixture);
     activateClip(project.active);
     if (!GetMenu(w) || !GetDlgItem(w, MeshEdit) || !GetDlgItem(w, ShortcutSettings) ||
@@ -5539,7 +5672,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             preferencesPath = folder / L"editor.ini";
         }
     }
-    loadPreferences();loadTextureRegistry();
+    loadPreferences();
+    loadTextureRegistry();
     WNDCLASSW wc{};
     wc.lpfnWndProc = proc;
     wc.hInstance = instance;

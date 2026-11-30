@@ -1,6 +1,6 @@
 class_name MonsterAnimatorG
 extends Node2D
-## Standalone MAG3/MAG4/MAG5/MAG6/MAG7/MAG8 player. Example:
+## Standalone MAG3/MAG4/MAG5/MAG6/MAG7/MAG8/MAG9 player. Example:
 ## var animation = MonsterAnimatorG.play("res://monster.bin", $Panel, Vector2(320, 240))
 
 const MAGIC := 0x3447414d
@@ -151,7 +151,7 @@ func load_bytes(data: PackedByteArray, asset_root: String = "res://", clip_name:
 	if data.size() < 4:
 		return _fail("truncated animation")
 	var magic := data.decode_u32(0)
-	if magic != 0x3547414d and magic != 0x3647414d and magic != 0x3747414d and magic != 0x3847414d:
+	if magic != 0x3547414d and magic != 0x3647414d and magic != 0x3747414d and magic != 0x3847414d and magic != 0x3947414d:
 		if not clip_name.is_empty() and clip_name != "idle":
 			return _fail("legacy BIN has only the idle clip")
 		if not _load_single(data, asset_root):
@@ -168,7 +168,7 @@ func load_bytes(data: PackedByteArray, asset_root: String = "res://", clip_name:
 	var r := Reader.new(data)
 	r.u32()
 	var version := r.u32()
-	if not ((magic == 0x3547414d and version == 5) or (magic == 0x3647414d and version == 6) or (magic == 0x3747414d and version == 7) or (magic == 0x3847414d and version == 8)):
+	if not ((magic == 0x3547414d and version == 5) or (magic == 0x3647414d and version == 6) or (magic == 0x3747414d and version == 7) or (magic == 0x3847414d and version == 8) or (magic == 0x3947414d and version == 9)):
 		return _fail("unsupported project version")
 	var active := r.u32()
 	var count := r.u32()
@@ -258,7 +258,20 @@ func load_bytes(data: PackedByteArray, asset_root: String = "res://", clip_name:
 				var b := Transform2D(Vector2(r.f32(), r.f32()), Vector2(r.f32(), r.f32()), Vector2(r.f32(), r.f32()))
 				if not r.valid or sprite_name.is_empty() or mesh_data.has(sprite_name) or first == second or divisions < 2 or divisions > 32 or vertical > 1:
 					return _fail("invalid mesh")
-				mesh_data[sprite_name] = {"first":first,"second":second,"parent":parent,"divisions":divisions,"vertical":vertical == 1,"a":a,"b":b}
+				var vertices: Array[Vector3] = []
+				if version >= 9:
+					var vertex_count := r.u32()
+					if vertex_count != (divisions + 1) * 2:
+						return _fail("invalid mesh vertex count")
+					for v in range(vertex_count):
+						var vertex := Vector3(r.f32(), r.f32(), r.f32())
+						if not r.valid or absf(vertex.x) > 2 or absf(vertex.y) > 2 or vertex.z < 0 or vertex.z > 1:
+							return _fail("invalid mesh vertex")
+						vertices.append(vertex)
+				else:
+					for v in range((divisions + 1) * 2):
+						vertices.append(Vector3(0, 0, float(v / 2) / divisions))
+				mesh_data[sprite_name] = {"first":first,"second":second,"parent":parent,"divisions":divisions,"vertical":vertical == 1,"a":a,"b":b,"vertices":vertices}
 			entry["meshes"] = mesh_data
 	if not r.valid or r.remaining() != 0:
 		return _fail("trailing clip data")
@@ -578,8 +591,9 @@ func _draw_sample(frame: Dictionary, rig_bones: Array, rig_sprites: Array, rig_a
 				var w := float(i) / n
 				for j in range(2):
 					var uv := Vector2(float(j), w) if m["vertical"] else Vector2(w, float(j))
-					var local_point := uv * crop.size - pivot
-					points.append((ta * local_point).lerp(tb * local_point, w))
+					var vertex: Vector3 = m["vertices"][i*2+j]
+					var local_point := (uv + Vector2(vertex.x, vertex.y)) * crop.size - pivot
+					points.append((ta * local_point).lerp(tb * local_point, vertex.z))
 					uvs.append((crop.position + uv * crop.size) / texture.get_size())
 			draw_set_transform_matrix(adjustment)
 			for i in range(n):

@@ -12,8 +12,8 @@
 namespace mag {
 namespace {
 using Bytes = std::vector<std::uint8_t>;
-constexpr std::uint32_t magic = 0x3847414d, maxProject = 256 * 1024 * 1024, maxClips = 128;
-void check(bool ok, const char* message = "Invalid or oversized MAG8 project") {
+constexpr std::uint32_t magic = 0x3947414d, maxProject = 256 * 1024 * 1024, maxClips = 128;
+void check(bool ok, const char* message = "Invalid or oversized MAG9 project") {
     if (!ok) {
         throw std::invalid_argument(message);
     }
@@ -213,7 +213,7 @@ std::vector<std::uint8_t> encodeProject(const Project& p, bool fast) {
     check(!p.clips.empty() && p.clips.size() <= maxClips && p.active < p.clips.size());
     Writer w;
     w.u32(magic);
-    w.u32(8);
+    w.u32(9);
     w.u32(p.active);
     w.u32(static_cast<std::uint32_t>(p.clips.size()));
     std::vector<Bytes> rigs, bodies;
@@ -298,6 +298,9 @@ std::vector<std::uint8_t> encodeProject(const Project& p, bool fast) {
             for (auto v : m.second) {
                 w.u32(std::bit_cast<std::uint32_t>(v));
             }
+            auto vertices=m;initializeMeshVertices(vertices);
+            w.u32(static_cast<std::uint32_t>(vertices.vertices.size()));
+            for(const auto& v:vertices.vertices)for(float n:{v.offsetX,v.offsetY,v.weight})w.u32(std::bit_cast<std::uint32_t>(n));
         }
     }
     return std::move(w.data);
@@ -307,11 +310,11 @@ Project decodeProject(std::span<const std::uint8_t> b, std::string legacyName) {
     Reader r{b};
     const auto signature = r.u32();
     if (signature != magic && signature != 0x3547414d && signature != 0x3647414d &&
-        signature != 0x3747414d) {
+        signature != 0x3747414d && signature != 0x3847414d) {
         return {{{validName(legacyName) ? legacyName : "idle", decode(b)}}, 0};
     }
     const auto version = r.u32();
-    check((signature == magic && version == 8) || (signature == 0x3747414d && version == 7) ||
+    check((signature == magic && version == 9) || (signature == 0x3847414d && version == 8) || (signature == 0x3747414d && version == 7) ||
           (signature == 0x3647414d && version == 6) || (signature == 0x3547414d && version == 5));
     Project p;
     p.active = r.u32();
@@ -414,6 +417,11 @@ Project decodeProject(std::span<const std::uint8_t> b, std::string legacyName) {
                 for (auto& v : m.second) {
                     v = std::bit_cast<float>(r.u32());
                 }
+                if(version>=9) {
+                    auto n=r.u32();check(m.divisions>=2&&m.divisions<=32&&n==(m.divisions+1)*2);
+                    m.vertices.resize(n);
+                    for(auto& v:m.vertices){v.offsetX=std::bit_cast<float>(r.u32());v.offsetY=std::bit_cast<float>(r.u32());v.weight=std::bit_cast<float>(r.u32());}
+                } else initializeMeshVertices(m);
                 check(validMesh(clip.animation, m), "Invalid mesh binding");
                 clip.meshes.push_back(std::move(m));
             }
@@ -838,11 +846,19 @@ bool validMesh(const Animation& a, const MeshBinding& m) {
         }
     }
     for (auto v : m.second) {
-        if (!std::isfinite(v) || std::abs(v) > 1e8f) {
+        if (!std::isfinite(v) || std::abs(v) > 1e6f) {
             return false;
         }
     }
+    if(!m.vertices.empty()&&m.vertices.size()!=(m.divisions+1)*2)return false;
+    for(const auto& v:m.vertices)if(!std::isfinite(v.offsetX)||!std::isfinite(v.offsetY)||!std::isfinite(v.weight)||
+        std::abs(v.offsetX)>2||std::abs(v.offsetY)>2||v.weight<0||v.weight>1)return false;
     return true;
+}
+void initializeMeshVertices(MeshBinding& m) {
+    check(m.divisions>=2&&m.divisions<=32,"Invalid mesh subdivision");
+    if(!m.vertices.empty())return;
+    for(unsigned i=0;i<=m.divisions;++i)for(unsigned j=0;j<2;++j)m.vertices.push_back({0,0,float(i)/m.divisions});
 }
 MeshBinding bindMesh(const Animation& a, std::size_t frame, std::uint32_t sprite,
                      std::uint32_t first, std::uint32_t second, bool vertical,
@@ -862,6 +878,7 @@ MeshBinding bindMesh(const Animation& a, const Frame& f, std::uint32_t sprite, s
     auto parent = world(a, f, s.bone);
     m.first = packMat(mul(inverseMat(world(a, f, first)), parent));
     m.second = packMat(mul(inverseMat(world(a, f, second)), parent));
+    initializeMeshVertices(m);
     check(validMesh(a, m), "Mesh requires uniquely named sprite and two distinct bones.");
     return m;
 }
@@ -878,7 +895,10 @@ std::vector<MeshPoint> meshVertices(const Animation& a, const Frame& f, const Sp
         for (unsigned j = 0; j < 2; ++j) {
             float w = float(i) / m.divisions, u = m.vertical ? float(j) : w,
                   v = m.vertical ? w : float(j);
-            double x = u * s.crop.width - s.pivotX, y = v * s.crop.height - s.pivotY;
+            auto vertex=m.vertices.empty()?MeshVertex{0,0,w}:m.vertices[i*2+j];
+            w=vertex.weight;
+            double x = (u+vertex.offsetX)*s.crop.width-s.pivotX,
+                   y = (v+vertex.offsetY)*s.crop.height-s.pivotY;
             out.push_back({float(std::lerp(t1.a * x + t1.c * y + t1.x, t2.a * x + t2.c * y + t2.x,
                                            double(w))),
                            float(std::lerp(t1.b * x + t1.d * y + t1.y, t2.b * x + t2.d * y + t2.y,
@@ -887,6 +907,18 @@ std::vector<MeshPoint> meshVertices(const Animation& a, const Frame& f, const Sp
         }
     }
     return out;
+}
+void moveMeshVertex(const Animation& a,const Frame& f,const SpritePose& pose,MeshBinding& m,std::size_t vertex,float x,float y) {
+    check(validMesh(a,m)&&vertex<(m.divisions+1)*2&&std::isfinite(x)&&std::isfinite(y),"Invalid mesh vertex");
+    initializeMeshVertices(m);auto& v=m.vertices[vertex];const auto& s=a.sprites.at(pose.sprite);
+    auto localPose=local(pose.pose);
+    auto t1=mul(mul(world(a,f,nameIndex(a.bones,m.firstBone)),unpackMat(m.first)),localPose);
+    auto t2=mul(mul(world(a,f,nameIndex(a.bones,m.secondBone)),unpackMat(m.second)),localPose);
+    auto blend=[&](double a,double b){return std::lerp(a,b,double(v.weight));};
+    auto t=inverseMat({blend(t1.a,t2.a),blend(t1.b,t2.b),blend(t1.c,t2.c),blend(t1.d,t2.d),blend(t1.x,t2.x),blend(t1.y,t2.y)});
+    double along=double(vertex/2)/m.divisions,across=double(vertex%2),u=m.vertical?across:along,uv=m.vertical?along:across;
+    v.offsetX=std::clamp(float((t.a*x+t.c*y+t.x+s.pivotX)/s.crop.width-u),-2.0f,2.0f);
+    v.offsetY=std::clamp(float((t.b*x+t.d*y+t.y+s.pivotY)/s.crop.height-uv),-2.0f,2.0f);
 }
 void pruneMeshes(Clip& clip) {
     std::erase_if(clip.meshes, [&](const auto& m) { return !validMesh(clip.animation, m); });
@@ -933,6 +965,8 @@ Clip retargetClip(const Clip& source, const Clip& target) {
     ensureTracks(src);
     ensureTracks(dst);
     check(!src.bones.empty() && !dst.bones.empty(), "Retargeting requires skeletons.");
+    check(std::uint64_t(src.frames.size())*(4+24*dst.bones.size()+28*dst.sprites.size())<=maxPayload/2,"Retargeted timeline too large");
+    if(!source.ik.empty()){bakeIK(src,source.ik);for(std::uint32_t i=0;i<src.bones.size();++i)src.boneKeys[i]=captureTrack(src,{true,i});}
     auto old = dst;
     dst.frames.assign(src.frames.size(), old.frames.front());
     dst.fps = src.fps;

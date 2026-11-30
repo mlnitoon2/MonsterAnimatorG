@@ -172,7 +172,7 @@ enum Id {
     RecentSelect,
     OpenRecent,
     ExportPNG,
-    ExportGIF
+    ExportGIF, MeshEdit, MeshWeight, MeshWeightLabel, MeshReset, SelectionFilter, RelinkAtlas, RefreshAssets, ShortcutSettings, HelpUsage, AboutApp, PrevFrame, NextFrame
 };
 struct Sheet {
     std::unique_ptr<Bitmap> bitmap;
@@ -217,6 +217,8 @@ float bpm = 120;
 std::string audioPath; // Session-only absolute WAV path.
 std::map<std::uint32_t, mag::KeyTrack> ikTracks;
 std::vector<mag::MeshBinding> meshes;
+int meshDrag=-1,meshVertex=-1;float meshBrush=0.5f;bool meshChanged=false;mag::MeshBinding meshOriginal;
+HWND tooltipWindow=nullptr;
 fs::path preferencesPath;
 std::vector<std::wstring> recentProjects;
 bool dopeMode = false, dopeDrag = false;
@@ -435,8 +437,10 @@ void refreshLists() {
     for (int id : {AtlasList, SpriteList, BoneList}) {
         SendDlgItemMessageW(mainWindow, id, LB_RESETCONTENT, 0, 0);
     }
-    for (const auto& a : model.atlases) {
-        listAdd(AtlasList, wide(a.path));
+    for (std::size_t i=0;i<model.atlases.size();++i) {
+        auto name=wide(model.atlases[i].path);
+        if(i>=sheets.size()||!sheets[i].bitmap)name=L"[Missing] "+name;
+        listAdd(AtlasList,name);
     }
     for (const auto& s : model.sprites) {
         listAdd(SpriteList,
@@ -859,7 +863,8 @@ void reset() {
     bpm = 120;
     audioPath.clear();
     ikTracks.clear();
-    meshes.clear();
+    meshes.clear();meshDrag=meshVertex=-1;
+    SendDlgItemMessageW(mainWindow,MeshEdit,CB_SETCURSEL,0,0);
     dopeScroll = 0;
     dopeFirstRow = dopeLastRow = -1;
     dopeClipboard.clear();
@@ -966,7 +971,7 @@ void reloadSheets() {
     status(missing ? L"Missing or mismatched sheets: " + std::to_wstring(missing) +
                          L". Set the correct asset root."
                    : L"All referenced sprite sheets loaded.");
-    repaint();
+    refreshLists();repaint();
 }
 void importSheetPath(const fs::path& input) {
     fs::path full = fs::weakly_canonical(input);
@@ -1009,6 +1014,20 @@ void importSheetPath(const fs::path& input) {
     repaint();
     refreshHistory();
     status(L"Drag a rectangle in the sprite sheet to create a sprite.");
+}
+void relinkAtlas() {
+    if(atlasIndex<0)throw std::runtime_error("Select a missing or existing texture in Texture paths.");
+    wchar_t path[32768]{};if(!pick(path,L"PNG sprite sheet (*.png)\0*.png\0\0",L"png",false))return;
+    auto full=fs::weakly_canonical(path);auto relative=utf8(full.lexically_relative(root()).generic_wstring());
+    if(!mag::validAssetPath(relative))throw std::runtime_error("Replacement must be inside the asset root. Change the asset root first if needed.");
+    auto replacement=readSheet(full);const auto old=model.atlases.at(atlasIndex);
+    if(replacement.bitmap->GetWidth()!=old.width||replacement.bitmap->GetHeight()!=old.height)throw std::runtime_error("Replacement sheet dimensions must match the original.");
+    auto next=savedProject();
+    for(auto& clip:next.clips)for(auto& a:clip.animation.atlases)
+        if(a.path==old.path&&a.width==old.width&&a.height==old.height)a.path=relative;
+    remember();project=std::move(next);model.atlases[atlasIndex].path=relative;
+    sheets[atlasIndex]=std::move(replacement);dirty=true;refreshLists();refreshTimeline();
+    status(L"Texture relinked across matching clips; crops and keys retained.");
 }
 void importSheet() {
     wchar_t path[32768]{};
@@ -1061,7 +1080,7 @@ void activateClip(std::uint32_t index) {
     model = clip.animation;
     bpm = clip.bpm;
     ikTracks = clip.ik;
-    meshes = clip.meshes;
+    meshes = clip.meshes;meshDrag=meshVertex=-1;
     captureKeys();
     if (!ikTracks.empty()) {
         for (std::uint32_t i = 0; i < boneKeys.size(); ++i) {
@@ -1299,7 +1318,7 @@ void exportBin() {
     }
     addRecent(path);
     dirty = false;
-    status(L"Exported MAG8: clips, shared rigs, keys, IK, meshes; no audio.");
+    status(L"Exported MAG9: all clips, keys, IK and painted meshes; no audio.");
 }
 RectF fitted(const RECT& r, float w, float h) {
     const float s = std::min(float(r.right - r.left) / w, float(r.bottom - r.top) / h);
@@ -2034,7 +2053,8 @@ void bindSelectedMesh() {
     meshes.push_back(std::move(binding));
     dirty = true;
     refreshTimeline();
-    status(L"Weighted strip mesh bound at current pose. Animate either bone to bend it.");
+    SendDlgItemMessageW(mainWindow,MeshEdit,CB_SETCURSEL,1,0);
+    status(L"Mesh bound. Drag vertices in the rig, or select Paint weights.");
 }
 void clearSelectedMesh() {
     if (spriteIndex < 0) {
@@ -2045,6 +2065,64 @@ void clearSelectedMesh() {
                   [&](const auto& m) { return m.sprite == model.sprites[spriteIndex].name; });
     dirty = true;
     refreshTimeline();
+}
+int selectedMesh() {
+    if(spriteIndex<0||renameBone)return -1;
+    for(int i=0;i<static_cast<int>(meshes.size());++i)if(meshes[i].sprite==model.sprites[spriteIndex].name&&mag::validMesh(model,meshes[i]))return i;
+    return -1;
+}
+const mag::SpritePose* visibleSprite(const mag::Frame& f,std::uint32_t id) {
+    for(const auto& p:f.sprites)if(p.sprite==id)return &p;
+    return nullptr;
+}
+void moveMeshEdit(POINT p) {
+    if(meshDrag<0)return;
+    auto& mesh=meshes.at(meshDrag);auto f=previewFrame(frameIndex);
+    auto entry=visibleSprite(f,static_cast<std::uint32_t>(spriteIndex));if(!entry)return;
+    auto r=rigRect();auto pos=canvasPoint(p);auto mode=SendDlgItemMessageW(mainWindow,MeshEdit,CB_GETCURSEL,0,0);
+    if(mode==1&&meshVertex>=0) {
+        try {mag::moveMeshVertex(model,f,*entry,mesh,meshVertex,pos.X,pos.Y);meshChanged=true;}
+        catch(const std::exception&) {status(L"Cannot move vertex in this singular pose.");}
+    } else if(mode==2) {
+        auto points=mag::meshVertices(model,f,*entry,mesh);
+        float scale=r.Width/model.width;
+        for(std::size_t i=0;i<points.size();++i) {
+            float distance=std::hypot(p.x-r.X-points[i].x*scale,p.y-r.Y-points[i].y*scale);
+            if(distance<30) {
+                auto& v=mesh.vertices[i];auto next=std::lerp(v.weight,meshBrush,std::clamp(1-distance/30,0.0f,1.0f));
+                if(next!=v.weight){v.weight=next;meshChanged=true;}
+            }
+        }
+    }
+    repaint();
+}
+bool beginMeshEdit(POINT p) {
+    auto mode=SendDlgItemMessageW(mainWindow,MeshEdit,CB_GETCURSEL,0,0);
+    if(mode<=0)return false;
+    auto index=selectedMesh();if(index<0){status(L"Select a visible mesh sprite in the sprite list.");return true;}
+    auto f=previewFrame(frameIndex);auto entry=visibleSprite(f,static_cast<std::uint32_t>(spriteIndex));
+    if(!entry){status(L"Mesh sprite is hidden on this frame.");return true;}
+    auto points=mag::meshVertices(model,f,*entry,meshes[index]);auto r=rigRect();float scale=r.Width/model.width;
+    float nearest=mode==1?14:30;int vertex=-1;
+    for(int i=0;i<static_cast<int>(points.size());++i){
+        float d=std::hypot(p.x-r.X-points[i].x*scale,p.y-r.Y-points[i].y*scale);
+        if(d<nearest){nearest=d;vertex=i;}
+    }
+    if(vertex<0)return true;
+    meshBrush=fieldFloat(MeshWeight,0,1);meshDrag=index;meshVertex=vertex;meshOriginal=meshes[index];
+    mag::initializeMeshVertices(meshes[index]);meshChanged=false;
+    SetCapture(mainWindow);if(mode==2)moveMeshEdit(p);else repaint();return true;
+}
+void finishMeshEdit(bool commit) {
+    if(meshDrag<0)return;
+    auto index=meshDrag;meshDrag=-1;meshVertex=-1;auto edited=std::move(meshes[index]);meshes[index]=std::move(meshOriginal);
+    if(commit&&meshChanged){remember();meshes[index]=std::move(edited);dirty=true;refreshHistory();status(L"Mesh edit saved. Undo restores the previous mesh.");}
+    meshChanged=false;repaint();
+}
+void resetMeshWeights() {
+    auto index=selectedMesh();if(index<0)return;
+    remember();meshes[index].vertices.clear();mag::initializeMeshVertices(meshes[index]);dirty=true;refreshTimeline();
+    status(L"Mesh geometry and weights reset to the original gradient.");
 }
 void mirrorCurrent() {
     if (project.clips.size() >= 128) {
@@ -2201,14 +2279,38 @@ void setPreviewPose(mag::Target target, const mag::Pose& p) {
         }
     }
 }
+bool opaqueAt(const mag::Sprite& s,float u,float v) {
+    if(u<0||u>=1||v<0||v>=1)return false;
+    if(s.atlas>=sheets.size()||!sheets[s.atlas].bitmap)return false;
+    auto x=s.crop.x+std::min(s.crop.width-1,static_cast<std::uint32_t>(u*s.crop.width));
+    auto y=s.crop.y+std::min(s.crop.height-1,static_cast<std::uint32_t>(v*s.crop.height));
+    const auto& pixels=sheets[s.atlas].pixels;
+    return pixels[(std::size_t(y)*model.atlases[s.atlas].width+x)*4+3]>=8;
+}
+bool hitMesh(const mag::Frame& frame,const mag::SpritePose& entry,const mag::MeshBinding& mesh,PointF p) {
+    auto verts=mag::meshVertices(model,frame,entry,mesh);
+    const auto& sprite=model.sprites[entry.sprite];
+    auto hit=[&](unsigned i,unsigned j,unsigned k){
+        auto a=verts[i],b=verts[j],c=verts[k];
+        float d=(b.y-c.y)*(a.x-c.x)+(c.x-b.x)*(a.y-c.y);
+        if(std::abs(d)<1e-7f)return false;
+        float w1=((b.y-c.y)*(p.X-c.x)+(c.x-b.x)*(p.Y-c.y))/d,
+            w2=((c.y-a.y)*(p.X-c.x)+(a.x-c.x)*(p.Y-c.y))/d,w3=1-w1-w2;
+        return w1>=0&&w2>=0&&w3>=0&&opaqueAt(sprite,w1*a.u+w2*b.u+w3*c.u,w1*a.v+w2*b.v+w3*c.v);
+    };
+    for(unsigned i=0;i<mesh.divisions;++i)if(hit(i*2,i*2+1,i*2+2)||hit(i*2+1,i*2+3,i*2+2))return true;
+    return false;
+}
 bool beginDrag(POINT point) {
     auto r = rigRect();
+    if(!contains(r,point))return false;
     auto v = canvasPoint(point);
+    auto filter=SendDlgItemMessageW(mainWindow,SelectionFilter,CB_GETCURSEL,0,0);
     const auto frame = previewFrame(frameIndex);
     auto world = worldBones(frame);
     std::optional<mag::Target> target;
     int handleMode = 0;
-    if (renameBone && boneIndex >= 0 && !(GetKeyState(VK_MENU) & 0x8000)) {
+    if (filter!=1 && renameBone && boneIndex >= 0 && !(GetKeyState(VK_MENU) & 0x8000)) {
         auto joint = world.at(boneIndex);
         float x = r.X + joint.x * r.Width / model.width,
               y = r.Y + joint.y * r.Height / model.height;
@@ -2222,7 +2324,7 @@ bool beginDrag(POINT point) {
         }
     }
     // Joint handles take precedence over sprites; Alt selects sprite through joints.
-    if (!target && !(GetKeyState(VK_MENU) & 0x8000)) {
+    if (!target && filter!=1 && !(GetKeyState(VK_MENU) & 0x8000)) {
         float best = 10;
         for (std::uint32_t i = 0; i < world.size(); ++i) {
             const float distance =
@@ -2234,9 +2336,13 @@ bool beginDrag(POINT point) {
             }
         }
     }
-    if (!target) {
+    if (!target && filter!=2) {
         for (auto it = frame.sprites.rbegin(); it != frame.sprites.rend(); ++it) {
-            const auto& s = model.sprites[it->sprite];
+            const auto& s = model.sprites[it->sprite];float opacity=it->pose.opacity;
+            for(auto b=s.bone;b!=mag::noBone;b=model.bones[b].parent)opacity*=frame.bones[b].opacity;
+            if(opacity<=0.005f)continue;
+            auto mesh=std::find_if(meshes.begin(),meshes.end(),[&](const auto& m){return m.sprite==s.name&&mag::validMesh(model,m);});
+            if(mesh!=meshes.end()){if(hitMesh(frame,*it,*mesh,v)){target=mag::Target{false,it->sprite};break;}continue;}
             auto t = transform(it->pose);
             if (s.bone != mag::noBone) {
                 t = compose(world[s.bone], t);
@@ -2247,8 +2353,7 @@ bool beginDrag(POINT point) {
             } catch (...) {
                 continue;
             }
-            if (p.X >= -s.pivotX && p.Y >= -s.pivotY && p.X < s.crop.width - s.pivotX &&
-                p.Y < s.crop.height - s.pivotY) {
+            if (opaqueAt(s,(p.X+s.pivotX)/s.crop.width,(p.Y+s.pivotY)/s.crop.height)) {
                 target = mag::Target{false, it->sprite};
                 break;
             }
@@ -2781,6 +2886,23 @@ void exportImages(bool gif) {
     }
     status(gif ? L"Animated GIF exported." : L"Transparent PNG sequence exported.");
 }
+void drawMeshOverlay(Graphics& g,const mag::Frame& frame,RectF r,float scale) {
+    int index=selectedMesh();if(index<0||playing||SendDlgItemMessageW(mainWindow,MeshEdit,CB_GETCURSEL,0,0)<=0)return;
+    auto entry=visibleSprite(frame,static_cast<std::uint32_t>(spriteIndex));if(!entry)return;
+    const auto& mesh=meshes[index];auto vertices=mag::meshVertices(model,frame,*entry,mesh);
+    auto point=[&](std::size_t i){return PointF(r.X+vertices[i].x*scale,r.Y+vertices[i].y*scale);};
+    Pen wire(Color(210,215,231,242),1);
+    for(unsigned i=0;i<=mesh.divisions;++i){
+        g.DrawLine(&wire,point(i*2),point(i*2+1));
+        if(i<mesh.divisions){g.DrawLine(&wire,point(i*2),point(i*2+2));g.DrawLine(&wire,point(i*2+1),point(i*2+3));g.DrawLine(&wire,point(i*2+1),point(i*2+2));}
+    }
+    for(std::size_t i=0;i<vertices.size();++i){
+        auto p=point(i);float w=mesh.vertices.empty()?float(i/2)/mesh.divisions:mesh.vertices[i].weight;
+        SolidBrush color(Color(255,BYTE(65+185*w),BYTE(190-70*w),BYTE(245-145*w)));
+        g.FillEllipse(&color,p.X-4,p.Y-4,8.0f,8.0f);
+        if(static_cast<int>(i)==meshVertex)g.DrawEllipse(&wire,p.X-7,p.Y-7,14.0f,14.0f);
+    }
+}
 void draw(HDC dc) {
     Graphics g(dc);
     g.SetInterpolationMode(InterpolationModeNearestNeighbor);
@@ -2955,6 +3077,7 @@ void draw(HDC dc) {
             }
         }
     }
+    if(preview==0)drawMeshOverlay(g,frame,r,scale);
     g.Restore(state);
     g.Restore(rigState);
     drawGraph(g);
@@ -2965,7 +3088,7 @@ void draw(HDC dc) {
                                 float(splitter.bottom - splitter.top)));
 }
 void layout(int w, int h) {
-    int top = 248, bottom = h - 399, side = 252, available = w - side - 36;
+    int top = 280, bottom = h - 399, side = 252, available = w - side - 36;
     int mid = static_cast<int>(available * splitRatio), other = available - mid;
     int viewBottom =
         dopeMode && dockMode == 2 ? bottom - std::clamp((bottom - top) / 3, 80, 180) - 8 : bottom;
@@ -3018,7 +3141,7 @@ void layout(int w, int h) {
     move(AtlasTitle, atlasView.left, top - 18, atlasView.right - atlasView.left, 20);
     move(RigTitle, rigView.left, top - 18, rigView.right - rigView.left, 20);
     set(AtlasTitle, dopeMode && dockMode != 2 ? L"DOPE SHEET" : L"SPRITE SHEET / DRAG TO CROP");
-    int y = top - 18, avail = bottom - top - 195, lh = std::max(24, avail / 3);
+    int y = top - 18, avail = bottom - top - 180, lh = std::max(24, avail / 3);
     for (auto pair : {std::pair{AtlasLabel, AtlasList}, std::pair{SpriteLabel, SpriteList},
                       std::pair{BoneLabel, BoneList}}) {
         move(pair.first, right, y, side - 12, 20);
@@ -3117,11 +3240,13 @@ void layout(int w, int h) {
     move(ExportGIF, 706, 201, 95, 24);
     move(RecentSelect, 807, 201, 245, 160);
     move(OpenRecent, 1058, 201, 115, 24);
+    move(MeshEdit,12,233,150,160);move(MeshWeightLabel,172,236,101,22);move(MeshWeight,278,233,60,24);move(MeshReset,344,233,100,24);
+    move(SelectionFilter,454,233,126,120);move(RelinkAtlas,590,233,112,24);move(RefreshAssets,710,233,108,24);move(ShortcutSettings,826,233,109,24);
     move(Status, 12, h - 30, w - 24, 24);
     InvalidateRect(mainWindow, nullptr, TRUE);
 }
 void autoSave() {
-    if (!dirty || playing || dragTarget || dragging || dopeDrag || graphHandle ||
+    if (!dirty || playing || dragTarget || dragging || dopeDrag || graphHandle || meshDrag>=0 ||
         recoveryPath.empty()) {
         return;
     }
@@ -3213,7 +3338,15 @@ void createUI() {
     }
     SendDlgItemMessageW(mainWindow, MeshAxis, CB_SETCURSEL, 0, 0);
     button(MeshBind, L"Bind mesh");
-    button(MeshClear, L"Clear mesh");
+    button(MeshClear,L"Clear mesh");
+    add(MeshEdit,L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_TABSTOP);
+    for(auto n:{L"Mesh editing off",L"Move vertices",L"Paint weights"})SendDlgItemMessageW(mainWindow,MeshEdit,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(n));
+    SendDlgItemMessageW(mainWindow,MeshEdit,CB_SETCURSEL,0,0);
+    label(MeshWeightLabel,L"Bone 2 weight");edit(MeshWeight,L"0.5");button(MeshReset,L"Reset mesh");
+    add(SelectionFilter,L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_TABSTOP);
+    for(auto n:{L"Select all",L"Sprites only",L"Bones only"})SendDlgItemMessageW(mainWindow,SelectionFilter,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(n));
+    SendDlgItemMessageW(mainWindow,SelectionFilter,CB_SETCURSEL,0,0);
+    button(RelinkAtlas,L"Relink texture");button(RefreshAssets,L"Reload textures");button(ShortcutSettings,L"Shortcuts");
     button(MirrorClip, L"Mirror clip");
     button(Retarget, L"Retarget BIN");
     button(ExportPNG, L"PNG sequence");
@@ -3449,6 +3582,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 }
                 return 0;
             }
+            if(id==MeshEdit&&code==CBN_SELCHANGE){ikMode=boneMode=placeMode=false;repaint();return 0;}
             if (id == PreviewMode && code == CBN_SELCHANGE) {
                 repaint();
                 return 0;
@@ -3530,6 +3664,9 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             case LimitApply:
                 applyRotationLimits();
                 break;
+            case MeshReset:resetMeshWeights();break;
+            case RelinkAtlas:relinkAtlas();break;
+            case RefreshAssets:reloadSheets();break;
             case MeshBind:
                 bindSelectedMesh();
                 break;
@@ -3626,6 +3763,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 repaint();
                 break;
             case IKTool:
+                SendDlgItemMessageW(w,MeshEdit,CB_SETCURSEL,0,0);
                 ikMode = true;
                 boneMode = placeMode = false;
                 status(L"Select tip bone in list; click target in rig. Shift/Control drag "
@@ -3730,12 +3868,14 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 status(L"Drag over the sprite sheet to crop a sprite.");
                 break;
             case BoneTool:
+                SendDlgItemMessageW(w,MeshEdit,CB_SETCURSEL,0,0);
                 ikMode = false;
                 boneMode = true;
                 placeMode = false;
                 status(L"Click in the rig viewport to create a bone under the selected parent.");
                 break;
             case PlaceTool:
+                SendDlgItemMessageW(w,MeshEdit,CB_SETCURSEL,0,0);
                 ikMode = false;
                 placeMode = true;
                 boneMode = false;
@@ -3778,7 +3918,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return 0;
         case WM_LBUTTONDOWN: {
-            pausePlayback();
+            SetFocus(w);pausePlayback();
             POINT p{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
             if (PtInRect(&splitter, p)) {
                 splitting = true;
@@ -3796,6 +3936,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 showFrame();
                 return 0;
             }
+            if(PtInRect(&rigView,p)&&beginMeshEdit(p))return 0;
             if (ikMode && PtInRect(&rigView, p)) {
                 applyIK(p);
                 return 0;
@@ -3881,7 +4022,8 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return 0;
         case WM_MOUSEMOVE:
-            if (splitting) {
+            if(meshDrag>=0)moveMeshEdit({GET_X_LPARAM(lp),GET_Y_LPARAM(lp)});
+            else if (splitting) {
                 RECT r{};
                 GetClientRect(w, &r);
                 splitRatio = std::clamp(float(GET_X_LPARAM(lp) - 12) / std::max(1L, r.right - 288),
@@ -3906,7 +4048,8 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return 0;
         case WM_LBUTTONUP:
-            if (splitting) {
+            if(meshDrag>=0){try{finishMeshEdit(true);}catch(...){ReleaseCapture();throw;}ReleaseCapture();}
+            else if (splitting) {
                 splitting = false;
                 ReleaseCapture();
             } else if (dopeDrag) {
@@ -3933,7 +4076,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return 0;
         case WM_CAPTURECHANGED:
-            splitting = false;
+            finishMeshEdit(false);splitting = false;
             dopeDrag = false;
             dopeMoving = false;
             dopeDelta = 0;
@@ -4025,7 +4168,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         CoUninitialize();
         return 1;
     }
-    HWND w = CreateWindowExW(0, wc.lpszClassName, L"MonsterAnimatorG 0.11 - Animation Studio",
+    HWND w = CreateWindowExW(0, wc.lpszClassName, L"MonsterAnimatorG 1.0 - Animation Studio",
                              WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT,
                              1360, 980, nullptr, nullptr, instance, nullptr);
     if (!w) {

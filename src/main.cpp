@@ -230,7 +230,8 @@ enum Id {
     UnbindSprite,
     SmoothTrack,
     SmoothClip,
-    SmoothChannel
+    SmoothChannel,
+    RigidSplit, RigidSplitLabel
 };
 struct Sheet {
     std::unique_ptr<Bitmap> bitmap;
@@ -323,7 +324,7 @@ Shortcut shortcuts[] = {
 fs::path preferencesPath;
 std::vector<std::wstring> recentProjects;
 bool dopeMode = true, dopeDrag = false;
-bool timelineContext = false;
+bool timelineContext = false,dopeAllDrag=false;
 int dopeScroll = 0, dopeFirstRow = -1, dopeLastRow = -1, dopeFirstFrame = 0, dopeLastFrame = 0;
 int dopeStart = 0, dopeSpan = 0, dopeDelta = 0;
 bool dopeMoving = false;
@@ -555,7 +556,7 @@ LRESULT CALLBACK checkProc(HWND w, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, DWO
 void applyTheme() {
     BOOL dark = darkTheme ? TRUE : FALSE;
     DwmSetWindowAttribute(mainWindow, 20, &dark, sizeof(dark));
-    for (int id = NewFile; id <= SmoothChannel; ++id) {
+    for (int id = NewFile; id <= RigidSplitLabel; ++id) {
         auto c = GetDlgItem(mainWindow, id);
         if (c) {
             SetWindowTheme(c, darkTheme ? L"DarkMode_Explorer" : L"Explorer", nullptr);
@@ -588,6 +589,11 @@ void repaint() {
                   : ikMode       ? L"CANVAS / Place IK target"
                   : rigOffsets() ? L"RIG OFFSETS / Adjust joints and artwork"
                                  : L"POSE / Drag limb to rotate; root to move");
+    if(playing||dragTarget||scrubbingTimeline||meshDrag>=0){
+        InvalidateRect(mainWindow,&rigView,FALSE);InvalidateRect(mainWindow,&dopeView,FALSE);
+        if(waveView.bottom>waveView.top)InvalidateRect(mainWindow,&waveView,FALSE);
+        return;
+    }
     InvalidateRect(mainWindow, nullptr, FALSE);
     for (int id : {BoneTool, IKTool, PlaceTool}) {
         auto c = GetDlgItem(mainWindow, id);
@@ -1072,7 +1078,7 @@ void pausePlayback() {
         mciSendStringW(L"stop mag_audio", nullptr, 0, nullptr);
     }
     set(Play, L"Play (K)");
-    refreshInspector();
+    refreshInspector();repaint();
 }
 void startPlayback() {
     if (playing) {
@@ -1482,6 +1488,8 @@ Sheet readSheet(const fs::path& path) {
                     std::size_t(w) * 4);
     }
     s.bitmap->UnlockBits(&bits);
+    std::unique_ptr<Bitmap> decoded(s.bitmap->Clone(0,0,static_cast<INT>(w),static_cast<INT>(h),PixelFormat32bppPARGB));
+    if(decoded&&decoded->GetLastStatus()==Ok)s.bitmap=std::move(decoded);
     return s;
 }
 void reloadSheets() {
@@ -2987,16 +2995,18 @@ void bindSelectedMesh() {
         throw std::runtime_error("Clear translation follow before binding a mesh.");
     }
     auto reference = mag::constrainedFrame(model, frameIndex, ikTracks);
-    auto binding = mag::bindMesh(
-        model, reference, static_cast<std::uint32_t>(spriteIndex), first - 1, second - 1,
-        SendDlgItemMessageW(mainWindow, MeshAxis, CB_GETCURSEL, 0, 0) != 1, 12);
+    auto mode=SendDlgItemMessageW(mainWindow,MeshAxis,CB_GETCURSEL,0,0);
+    bool rigid=mode>=2,vertical=mode%2==0;
+    float split=-1;
+    if(rigid&&textOf(RigidSplit)!=L"auto")split=fieldFloat(RigidSplit,0.01f,0.99f);
+    auto binding=rigid?mag::bindRigid(model,reference,spriteIndex,first-1,second-1,vertical,split):mag::bindMesh(model,reference,spriteIndex,first-1,second-1,vertical,12);
     remember();
     std::erase_if(meshes, [&](const auto& m) { return m.sprite == binding.sprite; });
     meshes.push_back(std::move(binding));
     dirty = true;
     refreshTimeline();
-    SendDlgItemMessageW(mainWindow, MeshEdit, CB_SETCURSEL, 1, 0);
-    status(L"Mesh bound. Drag vertices in the rig, or select Paint weights.");
+    SendDlgItemMessageW(mainWindow,MeshEdit,CB_SETCURSEL,rigid?0:1,0);
+    status(rigid?L"Rigid joint bound. Each half rotates with its bone; Pose to animate.":L"Mesh bound. Drag vertices in the rig, or select Paint weights.");
 }
 void clearSelectedMesh() {
     if (spriteIndex < 0) {
@@ -3085,6 +3095,7 @@ bool beginMeshEdit(POINT p) {
         status(L"Mesh sprite is hidden on this frame.");
         return true;
     }
+    if(meshes[index].rigid){SendDlgItemMessageW(mainWindow,MeshEdit,CB_SETCURSEL,0,0);return false;}
     auto points = mag::meshVertices(model, f, *entry, meshes[index]);
     auto r = rigRect();
     float scale = r.Width / model.width;
@@ -3140,6 +3151,7 @@ void resetMeshWeights() {
     if (index < 0) {
         return;
     }
+    if(meshes[index].rigid){status(L"Rigid joints have no mesh weights. Rebind to change the split.");return;}
     remember();
     meshes[index].vertices.clear();
     mag::initializeMeshVertices(meshes[index]);
@@ -3386,7 +3398,8 @@ bool hitMesh(const mag::Frame& frame, const mag::SpritePose& entry, const mag::M
                opaqueAt(sprite, w1 * a.u + w2 * b.u + w3 * c.u, w1 * a.v + w2 * b.v + w3 * c.v);
     };
     for (unsigned i = 0; i < mesh.divisions; ++i) {
-        if (hit(i * 2, i * 2 + 1, i * 2 + 2) || hit(i * 2 + 1, i * 2 + 3, i * 2 + 2)) {
+        unsigned k=i*(mesh.rigid?4:2);
+        if(hit(k,k+1,k+2)||hit(k+1,k+3,k+2)){
             return true;
         }
     }
@@ -3829,24 +3842,11 @@ void finishDrag(bool commit) {
         repaint();
     }
 }
-void checker(Graphics& g, const RectF& r) {
-    SolidBrush bg(Color(255, 48, 52, 60)), alt(Color(255, 61, 65, 73));
-    g.FillRectangle(&bg, r);
-    RectF clip;
-    g.GetVisibleClipBounds(&clip);
-    const int x0 = std::max(0, static_cast<int>(std::floor((clip.X - r.X) / 16)) * 16),
-              y0 = std::max(0, static_cast<int>(std::floor((clip.Y - r.Y) / 16)) * 16);
-    const float xmax = std::min(r.Width, clip.GetRight() - r.X),
-                ymax = std::min(r.Height, clip.GetBottom() - r.Y);
-    for (int y = y0; y < ymax; y += 16) {
-        for (int x = x0; x < xmax; x += 16) {
-            if ((x / 16 + y / 16) % 2 == 0) {
-                g.FillRectangle(&alt, r.X + x, r.Y + y, std::min(16.0f, r.Width - x),
-                                std::min(16.0f, r.Height - y));
-            }
-        }
-    }
+void checker(Graphics& g,const RectF& r){
+    HatchBrush brush(HatchStyleLargeCheckerBoard,Color(255,61,65,73),Color(255,48,52,60));
+    g.FillRectangle(&brush,r);
 }
+
 int dopeRows() {
     return static_cast<int>(model.bones.size() + model.sprites.size());
 }
@@ -3857,10 +3857,10 @@ mag::Target rowTarget(int row) {
     return {false, static_cast<std::uint32_t>(row - model.bones.size())};
 }
 int dopeVisible() {
-    return std::max(1L, (dopeView.bottom - dopeView.top - 26) / 21);
+    return std::max(1L, (dopeView.bottom - dopeView.top - 47) / 21);
 }
 int dopeRow(POINT p) {
-    return std::clamp(dopeScroll + static_cast<int>((p.y - dopeView.top - 26) / 21), 0,
+    return std::clamp(dopeScroll + static_cast<int>((p.y - dopeView.top - 47) / 21), 0,
                       std::max(0, dopeRows() - 1));
 }
 int visibleSpan() {
@@ -3889,7 +3889,13 @@ void clearObjectSelection() {
 }
 void beginDope(POINT p) {
     enterPoseMode();
-    timelineContext = true;
+    timelineContext = true;dopeAllDrag=false;
+    if(p.y>=dopeView.top+26&&p.y<dopeView.top+47&&dopeRows()){
+        dopeFirstRow=0;dopeLastRow=dopeRows()-1;
+        if(p.x<dopeView.left+122){dopeFirstFrame=0;dopeLastFrame=static_cast<int>(model.frames.size())-1;status(L"All tracks and frames selected.");}
+        else{dopeFirstFrame=dopeLastFrame=frameIndex=dopeFrame(p);dopeDrag=dopeAllDrag=true;dopeMoving=false;SetCapture(mainWindow);showFrame();}
+        repaint();return;
+    }
     if (p.y < dopeView.top + 26) {
         dopeFirstRow = dopeLastRow = -1;
         frameIndex = snapFrame(dopeFrame(p));
@@ -3898,7 +3904,7 @@ void beginDope(POINT p) {
         SetCapture(mainWindow);
         return;
     }
-    if (!dopeRows() || dopeScroll + (p.y - dopeView.top - 26) / 21 >= dopeRows()) {
+    if (!dopeRows() || dopeScroll + (p.y - dopeView.top - 47) / 21 >= dopeRows()) {
         dopeFirstRow = dopeLastRow = -1;
         repaint();
         return;
@@ -3946,13 +3952,13 @@ void moveDope(POINT p) {
     if (dopeMoving) {
         dopeDelta = dopeFrame(p) - dopeFrame(dragStart);
     } else {
-        dopeLastRow = dopeRow(p);
+        if(!dopeAllDrag)dopeLastRow=dopeRow(p);
         dopeLastFrame = dopeFrame(p);
     }
     repaint();
 }
 void finishDope() {
-    dopeDrag = false;
+    dopeDrag = false;dopeAllDrag=false;
     bool moving = dopeMoving;
     dopeMoving = false;
     int delta = dopeDelta;
@@ -4125,8 +4131,18 @@ void drawDope(Graphics& g) {
         g.DrawString(L"Create a sprite or bone to begin animating.", -1, &font,
                      PointF(left + 12, r.Y + 42), &text);
     }
+    // Pinned aggregate row: click name to select every key, or a time cell to select all tracks there.
+    SolidBrush allBg(Color(255,48,65,77));g.FillRectangle(&allBg,r.X,r.Y+26,r.Width,21.0f);
+    g.DrawString(L"All",-1,&font,PointF(r.X+5,r.Y+29),&text);
+    bool allSelected=dopeRows()&&std::min(dopeFirstRow,dopeLastRow)==0&&std::max(dopeFirstRow,dopeLastRow)==dopeRows()-1;
+    if(allSelected){float a=x(std::min(dopeFirstFrame,dopeLastFrame)),b=x(std::max(dopeFirstFrame,dopeLastFrame));g.FillRectangle(&selection,a-4,r.Y+26,std::max(8.0f,b-a+8),21.0f);}
+    std::vector<bool> aggregate(visibleSpan());
+    auto collect=[&](const mag::KeyTrack& keys){for(auto it=keys.lower_bound(dopeStart);it!=keys.end()&&it->first<static_cast<std::size_t>(dopeStart+visibleSpan());++it)aggregate[it->first-dopeStart]=true;};
+    for(const auto& keys:boneKeys)collect(keys);for(const auto& keys:spriteKeys)collect(keys);for(const auto& [tip,keys]:ikTracks)collect(keys);
+    int previousPixel=-100;
+    for(int i=0;i<visibleSpan();++i)if(aggregate[i]){float px=x(dopeStart+i);if(int(px)-previousPixel<3)continue;previousPixel=int(px);PointF diamond[]={{px,r.Y+29},{px+4,r.Y+36},{px,r.Y+43},{px-4,r.Y+36}};g.FillPolygon(&sprite,diamond,4);}
     for (int row = dopeScroll; row < dopeRows() && row < dopeScroll + dopeVisible(); ++row) {
-        float y = r.Y + 26 + (row - dopeScroll) * 21;
+        float y = r.Y + 47 + (row - dopeScroll) * 21;
         if (row % 2 == 0) {
             g.FillRectangle(&alt, r.X, y, r.Width, 21.0f);
         }
@@ -4145,8 +4161,9 @@ void drawDope(Graphics& g) {
                   b = x(std::max(dopeFirstFrame, dopeLastFrame));
             g.FillRectangle(&selection, a - 4, y, std::max(8.0f, b - a + 8), 21.0f);
         }
-        for (const auto& [frame, pose] : track(target)) {
-            int f = static_cast<int>(frame);
+        auto& keys=track(target);auto firstKey=dopeMoving?keys.begin():keys.lower_bound(dopeStart);
+        for(auto it=firstKey;it!=keys.end();++it){auto frame=it->first;if(!dopeMoving&&frame>=static_cast<std::size_t>(dopeStart+visibleSpan()))break;
+            int f=static_cast<int>(frame);
             if (dopeMoving && row >= std::min(dopeFirstRow, dopeLastRow) &&
                 row <= std::max(dopeFirstRow, dopeLastRow) &&
                 f >= std::min(dopeFirstFrame, dopeLastFrame) &&
@@ -4351,6 +4368,11 @@ void drawWeighted(Graphics& g, const mag::Frame& frame, const mag::SpritePose& e
     auto points = mag::meshVertices(model, frame, entry, mesh);
     g.ResetTransform();
     auto p = [&](unsigned i) { return PointF(x + points[i].x * scale, y + points[i].y * scale); };
+    if(mesh.rigid){
+        for(unsigned part=0;part<2;++part){unsigned k=part*4;PointF dest[]={p(k),p(k+(mesh.vertical?1:2)),p(k+(mesh.vertical?2:1))};float start=part?mesh.split:0,len=part?1-mesh.split:mesh.split;
+            g.DrawImage(bitmap,dest,3,s.crop.x+(mesh.vertical?0:start*s.crop.width),s.crop.y+(mesh.vertical?start*s.crop.height:0),s.crop.width*(mesh.vertical?1:len),s.crop.height*(mesh.vertical?len:1),UnitPixel,&attr);
+        }return;
+    }
     for (unsigned i = 0; i < mesh.divisions; ++i) {
         PointF a = p(i * 2), b = p(i * 2 + 1), c = p(i * 2 + 2), d = p(i * 2 + 3);
         if (!mesh.vertical) {
@@ -4525,6 +4547,7 @@ void drawMeshOverlay(Graphics& g, const mag::Frame& frame, RectF r, float scale)
         return;
     }
     const auto& mesh = meshes[index];
+    if(mesh.rigid)return;
     auto vertices = mag::meshVertices(model, frame, *entry, mesh);
     auto point = [&](std::size_t i) {
         return PointF(r.X + vertices[i].x * scale, r.Y + vertices[i].y * scale);
@@ -4548,8 +4571,9 @@ void drawMeshOverlay(Graphics& g, const mag::Frame& frame, RectF r, float scale)
         }
     }
 }
-void draw(HDC dc) {
+void draw(HDC dc,const RECT* invalid=nullptr) {
     Graphics g(dc);
+    auto needs=[&](const RECT& area){RECT intersection{};return !invalid||IntersectRect(&intersection,invalid,&area);};
     g.SetInterpolationMode(InterpolationModeNearestNeighbor);
     g.SetPixelOffsetMode(PixelOffsetModeHalf);
     g.Clear(darkTheme ? Color(255, 29, 32, 39) : Color(255, 235, 239, 244));
@@ -4564,10 +4588,10 @@ void draw(HDC dc) {
         g.FillRectangle(&dark, box);
         g.DrawRectangle(&border, box);
     }
-    if (dopeMode) {
+    if (dopeMode&&needs(dopeView)) {
         drawDope(g);
     }
-    if (showSheet && canCrop()) {
+    if (showSheet && canCrop()&&needs(atlasView)) {
         auto atlasState = g.Save();
         g.SetClip(RectF(float(atlasView.left), float(atlasView.top),
                         float(atlasView.right - atlasView.left),
@@ -4616,6 +4640,7 @@ void draw(HDC dc) {
     if (showSheet && !canCrop()) {
         emptyHint(atlasView, L"No sprite sheet", L"Import a PNG or drop one here");
     }
+    if(needs(rigView)){
     const auto r = rigRect();
     auto rigState = g.Save();
     g.SetClip(RectF(float(rigView.left), float(rigView.top), float(rigView.right - rigView.left),
@@ -4654,6 +4679,7 @@ void draw(HDC dc) {
             }
             Matrix m(t.a * scale, t.b * scale, t.c * scale, t.d * scale, r.X + t.x * scale,
                      r.Y + t.y * scale);
+            if(opacity<=0)continue;
             g.SetTransform(&m);
             ColorMatrix cm = {{{red, 0, 0, 0, 0},
                                {0, green, 0, 0, 0},
@@ -4668,7 +4694,7 @@ void draw(HDC dc) {
                 g.DrawImage(sheet.bitmap.get(),
                             RectF(-s.pivotX, -s.pivotY, float(s.crop.width), float(s.crop.height)),
                             float(s.crop.x), float(s.crop.y), float(s.crop.width),
-                            float(s.crop.height), UnitPixel, &attr);
+                            float(s.crop.height), UnitPixel, opacity==1&&red==1&&green==1&&blue==1?nullptr:&attr);
             }
         }
         g.ResetTransform();
@@ -4735,14 +4761,15 @@ void draw(HDC dc) {
         emptyHint(rigView, L"Start your monster",
                   L"Import a sheet, crop a sprite, then build a rig.");
     }
+    }
     Pen divider(Color(255, 48, 56, 68));
     g.DrawLine(&divider, 0.0f, 78.0f, float(inspectorPane.right + 10), 78.0f);
     g.DrawLine(&divider, float(inspectorPane.left - 4), 84.0f, float(inspectorPane.left - 4),
                float(inspectorPane.bottom));
-    if (inspectorPage == 1 && graphView.bottom > graphView.top) {
+    if (inspectorPage == 1 && graphView.bottom > graphView.top&&needs(graphView)) {
         drawGraph(g);
     }
-    if (waveView.bottom > waveView.top) {
+    if (waveView.bottom > waveView.top&&needs(waveView)) {
         drawWave(g);
     }
     SolidBrush bar(Color(255, 83, 96, 112));
@@ -4766,7 +4793,7 @@ void layout(int w, int h) {
             layoutBusy = false;
         }
     } guard;
-    bool visible[SmoothChannel - NewFile + 1]{};
+    bool visible[RigidSplitLabel - NewFile + 1]{};
     bool inspectorContent = false;
     int contentTop = 0, contentBottom = h - 36;
     auto p = [&](int id, int x, int y, int width, int height = 27) {
@@ -4778,7 +4805,7 @@ void layout(int w, int h) {
             (y < contentTop || y + (height > 100 ? 28 : height) > contentBottom)) {
             return;
         }
-        if (id >= NewFile && id <= SmoothChannel) {
+        if (id >= NewFile && id <= RigidSplitLabel) {
             visible[id - NewFile] = true;
         }
         RECT old{};
@@ -4992,6 +5019,7 @@ void layout(int w, int h) {
         lab(MeshBonesLabel);
         pair(MeshFirst, MeshSecond);
         combo(MeshAxis);
+        lab(RigidSplitLabel);one(RigidSplit);
         pair(MeshBind, MeshClear);
         combo(MeshEdit);
         lab(MeshWeightLabel);
@@ -5088,7 +5116,7 @@ void layout(int w, int h) {
     }
     set(DopeToggle, dopeMode ? L"Hide tracks" : L"Show tracks");
     p(Status, margin, h - 27, w - 20, 24);
-    for (int id = NewFile; id <= SmoothChannel; ++id) {
+    for (int id = NewFile; id <= RigidSplitLabel; ++id) {
         if (!visible[id - NewFile]) {
             auto child = GetDlgItem(mainWindow, id);
             if (child && (GetWindowLongPtrW(child, GWL_STYLE) & WS_VISIBLE)) {
@@ -5465,11 +5493,12 @@ void createUI() {
     edit(MeshFirst, L"1", true);
     edit(MeshSecond, L"2", true);
     add(MeshAxis, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP);
-    for (auto n : {L"Vertical", L"Horizontal"}) {
+    for (auto n : {L"Smooth vertical", L"Smooth horizontal",L"Rigid vertical (knee)",L"Rigid horizontal (elbow)"}) {
         SendDlgItemMessageW(mainWindow, MeshAxis, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(n));
     }
     SendDlgItemMessageW(mainWindow, MeshAxis, CB_SETCURSEL, 0, 0);
-    button(MeshBind, L"Bind mesh");
+    label(RigidSplitLabel,L"Rigid split (auto or 0.01-0.99)");edit(RigidSplit,L"auto");
+    button(MeshBind, L"Bind bend");
     button(MeshClear, L"Clear mesh");
     add(MeshEdit, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP);
     for (auto n : {L"Mesh editing off", L"Move vertices", L"Paint weights"}) {
@@ -6604,19 +6633,16 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             // Double buffer the two viewports, then present them without touching child controls.
             RECT client{};
             GetClientRect(w, &client);
-            HDC mem = CreateCompatibleDC(dc);
-            HBITMAP bmp = CreateCompatibleBitmap(dc, client.right, client.bottom);
+            static HDC mem=nullptr;static HBITMAP bmp=nullptr;static SIZE buffer{};
+            if(!mem)mem=CreateCompatibleDC(dc);
+            if(!bmp||buffer.cx!=client.right||buffer.cy!=client.bottom){
+                if(bmp)DeleteObject(bmp);bmp=CreateCompatibleBitmap(dc,client.right,client.bottom);buffer={client.right,client.bottom};
+            }
             if (mem && bmp) {
                 HGDIOBJ old = SelectObject(mem, bmp);
-                draw(mem);
-                BitBlt(dc, 0, 0, client.right, client.bottom, mem, 0, 0, SRCCOPY);
+                draw(mem,&ps.rcPaint);
+                BitBlt(dc,ps.rcPaint.left,ps.rcPaint.top,ps.rcPaint.right-ps.rcPaint.left,ps.rcPaint.bottom-ps.rcPaint.top,mem,ps.rcPaint.left,ps.rcPaint.top,SRCCOPY);
                 SelectObject(mem, old);
-            }
-            if (bmp) {
-                DeleteObject(bmp);
-            }
-            if (mem) {
-                DeleteDC(mem);
             }
             EndPaint(w, &ps);
             return 0;

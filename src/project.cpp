@@ -287,13 +287,14 @@ std::vector<std::uint8_t> encodeProject(const Project& p, bool fast) {
             meta.str(m.secondBone);
             meta.str(m.parent);
             meta.u32(m.divisions);
-            meta.u32(m.vertical ? 1 : 0);
+            meta.u32((m.vertical?1u:0u)|(m.rigid?2u:0u));
             for (auto v : m.first) {
                 meta.u32(std::bit_cast<std::uint32_t>(v));
             }
             for (auto v : m.second) {
                 meta.u32(std::bit_cast<std::uint32_t>(v));
             }
+            if(m.rigid)meta.u32(std::bit_cast<std::uint32_t>(m.split));
             auto vertices = m;
             initializeMeshVertices(vertices);
             meta.u32(static_cast<std::uint32_t>(vertices.vertices.size()));
@@ -433,14 +434,15 @@ Project decodeProject(std::span<const std::uint8_t> b) {
                 m.parent = reader.str();
                 m.divisions = reader.u32();
                 auto vertical = reader.u32();
-                check(vertical <= 1);
-                m.vertical = vertical != 0;
+                check(vertical <= 3);
+                m.vertical = (vertical&1)!=0;m.rigid=(vertical&2)!=0;
                 for (auto& v : m.first) {
                     v = std::bit_cast<float>(reader.u32());
                 }
                 for (auto& v : m.second) {
                     v = std::bit_cast<float>(reader.u32());
                 }
+                if(m.rigid)m.split=std::bit_cast<float>(reader.u32());
                 {
                     auto n = reader.u32();
                     check(m.divisions >= 2 && m.divisions <= 32 && n == (m.divisions + 1) * 2);
@@ -952,6 +954,7 @@ bool validMesh(const Animation& a, const MeshBinding& m) {
         m.divisions > 32) {
         return false;
     }
+    if(m.rigid&&(m.divisions!=2||!std::isfinite(m.split)||m.split<0.01f||m.split>0.99f))return false;
     auto parent = a.sprites[s].bone;
     if ((parent == noBone && !m.parent.empty()) ||
         (parent != noBone && (parent >= a.bones.size() || a.bones[parent].name != m.parent))) {
@@ -1011,6 +1014,18 @@ MeshBinding bindMesh(const Animation& a, const Frame& f, std::uint32_t sprite, s
     check(validMesh(a, m), "Mesh requires uniquely named sprite and two distinct bones.");
     return m;
 }
+MeshBinding bindRigid(const Animation& a,const Frame& frame,std::uint32_t sprite,std::uint32_t first,std::uint32_t second,bool vertical,float overrideSplit){
+    auto m=bindMesh(a,frame,sprite,first,second,vertical,2);
+    const auto& s=a.sprites.at(sprite);
+    auto entry=std::find_if(frame.sprites.begin(),frame.sprites.end(),[&](const auto& p){return p.sprite==sprite;});
+    check(entry!=frame.sprites.end(),"Select a visible sprite at its rest pose");
+    auto inverse=inverseMat(mul(world(a,frame,s.bone),local(entry->pose)));
+    auto joint=world(a,frame,second);
+    double x=inverse.a*joint.x+inverse.c*joint.y+inverse.x+s.pivotX;
+    double y=inverse.b*joint.x+inverse.d*joint.y+inverse.y+s.pivotY;
+    m.rigid=true;m.split=overrideSplit>=0?overrideSplit:std::clamp(float(vertical?y/s.crop.height:x/s.crop.width),0.01f,0.99f);
+    check(validMesh(a,m),"Invalid rigid split");return m;
+}
 std::vector<MeshPoint> meshVertices(const Animation& a, const Frame& f, const SpritePose& pose,
                                     const MeshBinding& m) {
     check(validMesh(a, m), "Invalid mesh");
@@ -1019,6 +1034,19 @@ std::vector<MeshPoint> meshVertices(const Animation& a, const Frame& f, const Sp
     auto t1 = mul(mul(world(a, f, nameIndex(a.bones, m.firstBone)), unpackMat(m.first)), p);
     auto t2 = mul(mul(world(a, f, nameIndex(a.bones, m.secondBone)), unpackMat(m.second)), p);
     std::vector<MeshPoint> out;
+    if(m.rigid){
+        // Separate quads, including independent vertices along the same UV seam.
+        for(unsigned part=0;part<2;++part){
+            const auto& t=part?t2:t1;
+            for(unsigned row=0;row<2;++row)for(unsigned j=0;j<2;++j){
+                float along=part?(row?1:m.split):(row?m.split:0);
+                float u=m.vertical?float(j):along,v=m.vertical?along:float(j);
+                double x=u*s.crop.width-s.pivotX,y=v*s.crop.height-s.pivotY;
+                out.push_back({float(t.a*x+t.c*y+t.x),float(t.b*x+t.d*y+t.y),u,v});
+            }
+        }
+        return out;
+    }
     out.reserve((m.divisions + 1) * 2);
     for (unsigned i = 0; i <= m.divisions; ++i) {
         for (unsigned j = 0; j < 2; ++j) {
@@ -1039,7 +1067,7 @@ std::vector<MeshPoint> meshVertices(const Animation& a, const Frame& f, const Sp
 }
 void moveMeshVertex(const Animation& a, const Frame& f, const SpritePose& pose, MeshBinding& m,
                     std::size_t vertex, float x, float y) {
-    check(validMesh(a, m) && vertex < (m.divisions + 1) * 2 && std::isfinite(x) && std::isfinite(y),
+    check(!m.rigid && validMesh(a, m) && vertex < (m.divisions + 1) * 2 && std::isfinite(x) && std::isfinite(y),
           "Invalid mesh vertex");
     initializeMeshVertices(m);
     auto& v = m.vertices[vertex];

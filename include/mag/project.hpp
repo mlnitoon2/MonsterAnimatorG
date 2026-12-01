@@ -12,6 +12,8 @@ struct MeshBinding {
     std::array<float, 6> first{}, second{};
     std::uint32_t divisions = 8;
     bool vertical = true;
+    bool rigid = false;
+    float split = 0.5f;
     std::vector<MeshVertex> vertices; // Normalized geometry offsets; weight of second bone.
 };
 struct MeshPoint {
@@ -72,6 +74,7 @@ MeshBinding bindMesh(const Animation& a, std::size_t frame, std::uint32_t sprite
 MeshBinding bindMesh(const Animation& a, const Frame& frame, std::uint32_t sprite,
                      std::uint32_t first, std::uint32_t second, bool vertical,
                      std::uint32_t divisions);
+MeshBinding bindRigid(const Animation& a,const Frame& frame,std::uint32_t sprite,std::uint32_t first,std::uint32_t second,bool vertical,float splitOverride=-1);
 bool validMesh(const Animation& a, const MeshBinding& mesh);
 std::vector<MeshPoint> meshVertices(const Animation& a, const Frame& f, const SpritePose& pose,
                                     const MeshBinding& mesh);

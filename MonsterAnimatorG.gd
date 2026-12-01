@@ -259,8 +259,12 @@ func load_bytes(data: PackedByteArray, asset_root: String = "res://", clip_name:
 			var vertical := m.u32()
 			var a := Transform2D(Vector2(m.f32(), m.f32()), Vector2(m.f32(), m.f32()), Vector2(m.f32(), m.f32()))
 			var b := Transform2D(Vector2(m.f32(), m.f32()), Vector2(m.f32(), m.f32()), Vector2(m.f32(), m.f32()))
-			if not m.valid or sprite_name.is_empty() or mesh_data.has(sprite_name) or first == second or divisions < 2 or divisions > 32 or vertical > 1:
+			if not m.valid or sprite_name.is_empty() or mesh_data.has(sprite_name) or first == second or divisions < 2 or divisions > 32 or vertical > 3:
 				return _fail("invalid mesh")
+			var rigid := (vertical & 2) != 0
+			var split := m.f32() if rigid else 0.5
+			if rigid and (divisions != 2 or split < 0.01 or split > 0.99):
+				return _fail("invalid rigid split")
 			var vertices: Array[Vector3] = []
 			var vertex_count := m.u32()
 			if vertex_count != (divisions + 1) * 2:
@@ -270,7 +274,7 @@ func load_bytes(data: PackedByteArray, asset_root: String = "res://", clip_name:
 				if not m.valid or absf(vertex.x) > 2 or absf(vertex.y) > 2 or vertex.z < 0 or vertex.z > 1:
 					return _fail("invalid mesh vertex")
 				vertices.append(vertex)
-			mesh_data[sprite_name] = {"first":first,"second":second,"parent":parent,"divisions":divisions,"vertical":vertical == 1,"a":a,"b":b,"vertices":vertices}
+			mesh_data[sprite_name] = {"first":first,"second":second,"parent":parent,"divisions":divisions,"vertical":(vertical & 1) != 0,"rigid":rigid,"split":split,"a":a,"b":b,"vertices":vertices}
 		entry["meshes"] = mesh_data
 		# Translation-follow constraints are baked into sampled sprite poses on export.
 		# The runtime ignores their editor metadata.
@@ -674,6 +678,17 @@ func _draw_sample(frame: Dictionary, rig_bones: Array, rig_sprites: Array, rig_a
 			var texture: Texture2D = rig_atlases[sprite["atlas"]]
 			var ta: Transform2D = _world_bones[m["first_id"]] * m["a"] * pose[0]
 			var tb: Transform2D = _world_bones[m["second_id"]] * m["b"] * pose[0]
+			if m.get("rigid",false):
+				var split: float = m["split"]
+				for part in range(2):
+					var start := 0.0 if part == 0 else split
+					var length := split if part == 0 else 1.0 - split
+					var offset := Vector2(0,start) if m["vertical"] else Vector2(start,0)
+					var size := Vector2(1,length) if m["vertical"] else Vector2(length,1)
+					var region := Rect2(crop.position + offset * crop.size, size * crop.size)
+					draw_set_transform_matrix(adjustment * (ta if part == 0 else tb))
+					draw_texture_rect_region(texture, Rect2(offset * crop.size - pivot, region.size), region, Color(1,1,1,alpha), false, true)
+				continue
 			var points := PackedVector2Array()
 			var uvs := PackedVector2Array()
 			var n: int = m["divisions"]

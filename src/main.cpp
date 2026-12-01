@@ -3,6 +3,7 @@
 #include <commctrl.h>
 #include <shlobj.h>
 #include <algorithm>
+#include <limits>
 #include <array>
 using std::max;
 using std::min;
@@ -226,7 +227,8 @@ enum Id {
     QuickBind,
     QuickBindLabel,
     ConnectRoots,
-    UnbindSprite
+    UnbindSprite,
+    SmoothTrack, SmoothClip, SmoothChannel
 };
 struct Sheet {
     std::unique_ptr<Bitmap> bitmap;
@@ -302,11 +304,11 @@ Shortcut shortcuts[] = {
     {DuplicateSprite, L"Duplicate sprite", hot('D', HOTKEYF_CONTROL), hot('D', HOTKEYF_CONTROL)},
     {LayerForward, L"Bring forward", hot(VK_UP, HOTKEYF_CONTROL), hot(VK_UP, HOTKEYF_CONTROL)},
     {LayerBack, L"Send backward", hot(VK_DOWN, HOTKEYF_CONTROL), hot(VK_DOWN, HOTKEYF_CONTROL)},
-    {Play, L"Play / pause", hot(VK_SPACE), hot(VK_SPACE)},
+    {Play, L"Play / pause", hot('K'), hot('K')},
     {PlaceTool, L"Pose tool", hot('V'), hot('V')},
     {ExtendTimeline, L"Extend timeline one second", hot('T', HOTKEYF_CONTROL),
      hot('T', HOTKEYF_CONTROL)},
-    {SetKey, L"Set key", hot('K'), hot('K')},
+    {SetKey, L"Set key", hot('K',HOTKEYF_SHIFT), hot('K',HOTKEYF_SHIFT)},
     {DeleteObjectTool, L"Delete (timeline keys / selected object)", hot(VK_DELETE), hot(VK_DELETE)},
     {DeleteKey, L"Delete key", hot(VK_DELETE, HOTKEYF_SHIFT), hot(VK_DELETE, HOTKEYF_SHIFT)},
     {LayerFront, L"Bring to front", hot(VK_UP, HOTKEYF_CONTROL | HOTKEYF_SHIFT),
@@ -551,7 +553,7 @@ LRESULT CALLBACK checkProc(HWND w, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, DWO
 void applyTheme() {
     BOOL dark = darkTheme ? TRUE : FALSE;
     DwmSetWindowAttribute(mainWindow, 20, &dark, sizeof(dark));
-    for (int id = NewFile; id <= UnbindSprite; ++id) {
+    for (int id = NewFile; id <= SmoothChannel; ++id) {
         auto c = GetDlgItem(mainWindow, id);
         if (c) {
             SetWindowTheme(c, darkTheme ? L"DarkMode_Explorer" : L"Explorer", nullptr);
@@ -947,8 +949,14 @@ void refreshInspector() {
     set(BezierX2, decimal(curve.x2));
     set(BezierY2, decimal(curve.y2));
     for (int id : {CurveType, CurveDir, BezierX1, BezierY1, BezierX2, BezierY2, ApplyCurve}) {
-        EnableWindow(GetDlgItem(mainWindow, id), target.has_value() && !playing);
+        bool enabled=target.has_value()&&!playing;
+        if(id==CurveDir&&(curve.ease==mag::Ease::SmoothBezier||curve.ease==mag::Ease::Bezier))enabled=false;
+        if(id==BezierX1||id==BezierY1||id==BezierX2||id==BezierY2)enabled=enabled&&curve.ease==mag::Ease::Bezier;
+        EnableWindow(GetDlgItem(mainWindow,id),enabled);
     }
+    EnableWindow(GetDlgItem(mainWindow,SmoothTrack),target.has_value()&&!playing);
+    EnableWindow(GetDlgItem(mainWindow,SmoothClip),!playing&&!model.frames.empty());
+    EnableWindow(GetDlgItem(mainWindow,SmoothChannel),target.has_value()&&!playing&&curve.ease==mag::Ease::SmoothBezier);
     const bool sprite = target && !target->bone;
     for (int id : {PivotX, PivotY, ApplyPivot}) {
         EnableWindow(GetDlgItem(mainWindow, id), sprite && !playing);
@@ -1055,7 +1063,7 @@ void pausePlayback() {
     if (audioOpen) {
         mciSendStringW(L"stop mag_audio", nullptr, 0, nullptr);
     }
-    set(Play, L"Play");
+    set(Play, L"Play (K)");
     refreshInspector();
 }
 void startPlayback() {
@@ -1079,7 +1087,7 @@ void startPlayback() {
     playing = true;
     refreshInspector();
     playAudio();
-    set(Play, L"Pause");
+    set(Play, L"Pause (K)");
     if (audioOpen && previewSpeed != 1.0f) {
         status(L"Audio muted at non-1x preview speed to avoid desynchronization.");
     }
@@ -1162,6 +1170,7 @@ void savePreferences() {
     put(L"dope", dopeMode ? L"1" : L"0");
     put(L"workspace_v2", L"1");
     put(L"object_delete_shortcut", L"1");
+    put(L"playback_k_v1",L"1");
     put(L"timeline_height", std::to_wstring(timelineHeight));
     put(L"sheet_visible", showSheet ? L"1" : L"0");
     for (const auto& k : shortcuts) {
@@ -1191,6 +1200,7 @@ void loadPreferences() {
         } catch (...) {
         }
     }
+    if(get(L"playback_k_v1",L"0")!=L"1")for(auto& k:shortcuts){if(k.command==Play&&k.key==hot(VK_SPACE))k.key=k.initial;if(k.command==SetKey&&k.key==hot('K'))k.key=k.initial;}
     if (get(L"object_delete_shortcut", L"0") != L"1") {
         for (auto& k : shortcuts) {
             if (k.command == DeleteKey && k.key == hot(VK_DELETE)) {
@@ -2298,7 +2308,7 @@ mag::Curve readCurve() {
     mag::Curve c;
     const auto e = SendDlgItemMessageW(mainWindow, CurveType, CB_GETCURSEL, 0, 0);
     const auto d = SendDlgItemMessageW(mainWindow, CurveDir, CB_GETCURSEL, 0, 0);
-    if (e < 0 || e > 12 || d < 0 || d > 3) {
+    if (e < 0 || e > 13 || d < 0 || d > 3) {
         throw std::invalid_argument("Select a curve.");
     }
     c.ease = static_cast<mag::Ease>(e);
@@ -2347,7 +2357,7 @@ bool beginCurveDrag(POINT point) {
     }
     auto c = graphCurve();
     if (c.ease != mag::Ease::Bezier) {
-        status(L"Choose Bezier in Outgoing easing to drag its control handles.");
+        status(L"Custom Bezier has draggable segment handles. Smooth Bezier calculates tangents from neighboring keys.");
         return false;
     }
     auto map = graphMap(c);
@@ -2426,16 +2436,24 @@ void setCurve() {
     }
     auto c = readCurve();
     auto& keys = track(*target);
-    if (!keys.contains(frameIndex)) {
-        status(L"Select an existing key to change its outgoing curve.");
-        return;
-    }
+    auto it=keys.upper_bound(frameIndex);
+    if(it==keys.begin()){status(L"Select an authored key or its outgoing segment.");return;}
+    auto first=std::prev(it)->first;auto previous=keys.curve(first);
+    if(previous.ease==c.ease&&previous.direction==c.direction&&previous.x1==c.x1&&previous.x2==c.x2&&previous.y1==c.y1&&previous.y2==c.y2){refreshInspector();return;}
     remember();
-    keys.curves[frameIndex] = c;
+    keys.curves[first] = c;
     mag::bakeTrack(model, *target, keys);
     dirty = true;
     refreshTimeline();
-    status(L"Outgoing easing updated.");
+    status(L"Outgoing easing saved on key "+std::to_wstring(first+1)+L".");
+}
+void smoothAnimation(bool wholeClip){
+    auto target=selectedTarget();if(!wholeClip&&!target)return;
+    auto smooth=[](mag::KeyTrack& keys){for(auto it=keys.begin();it!=keys.end();++it){auto next=std::next(it);if(next!=keys.end()&&it->second&&next->second&&keys.curve(it->first).ease!=mag::Ease::Hold)keys.curves[it->first]={mag::Ease::SmoothBezier};}};
+    remember();
+    if(wholeClip){for(std::uint32_t i=0;i<boneKeys.size();++i){smooth(boneKeys[i]);mag::bakeTrack(model,{true,i},boneKeys[i]);}for(std::uint32_t i=0;i<spriteKeys.size();++i){smooth(spriteKeys[i]);mag::bakeTrack(model,{false,i},spriteKeys[i]);}for(auto& [tip,keys]:ikTracks)smooth(keys);}
+    else{smooth(track(*target));mag::bakeTrack(model,*target,track(*target));}
+    dirty=true;refreshTimeline();status(wholeClip?L"Smooth Bezier applied across clip. Hold and visibility changes retained.":L"Smooth Bezier applied across selected track.");
 }
 void finishCurveDrag(bool commit) {
     if (!graphHandle) {
@@ -4120,6 +4138,30 @@ void drawGraph(Graphics& g) {
     g.DrawRectangle(&border, bounds);
     FontFamily family(L"Segoe UI");
     Font font(&family, 11, FontStyleRegular, UnitPixel);
+    if(c.ease==mag::Ease::SmoothBezier){
+        if(auto target=selectedTarget()){
+            auto channel=std::clamp<LRESULT>(SendDlgItemMessageW(mainWindow,SmoothChannel,CB_GETCURSEL,0,0),0,5);
+            auto value=[&](const mag::Pose& p){switch(channel){case 0:return p.x;case 1:return p.y;case 2:return p.rotation*180/pi;case 3:return p.scaleX;case 4:return p.scaleY;default:return p.opacity;}};
+            float low=std::numeric_limits<float>::infinity(),high=-low;
+            for(std::size_t f=0;f<model.frames.size();++f)if(auto pose=mag::poseAt(model,*target,f)){auto v=value(*pose);low=std::min(low,v);high=std::max(high,v);}
+            if(!std::isfinite(low)){low=0;high=1;}if(high-low<0.001f){low-=0.5f;high+=0.5f;}
+            GraphMap map=m;map.low=low;map.high=high;
+            auto point=[&](std::size_t f,float v){return map.point(float(f)/std::max<std::size_t>(1,model.frames.size()-1),v);};
+            g.DrawString(L"SMOOTH BEZIER / WHOLE TRACK",-1,&font,PointF(bounds.X+9,bounds.Y+6),&text);
+            for(int i=0;i<=4;++i){float y=low+(high-low)*i/4;g.DrawLine(&grid,map.point(0,y),map.point(1,y));}
+            std::optional<PointF> previous;
+            // Sample for display only; authored and baked animation data remain intact.
+            auto step=std::max<std::size_t>(1,model.frames.size()/1000);
+            for(std::size_t f=0;;f=std::min(f+step,model.frames.size()-1)){
+                if(auto pose=mag::poseAt(model,*target,f)){auto pt=point(f,value(*pose));if(previous)g.DrawLine(&curve,*previous,pt);previous=pt;}else previous.reset();
+                if(f==model.frames.size()-1)break;
+            }
+            for(const auto& [f,pose]:track(*target))if(pose){auto pt=point(f,value(*pose));g.FillEllipse(&handle,pt.X-3,pt.Y-3,6.0f,6.0f);}
+            g.DrawString(L"1",-1,&font,PointF(map.area.X,map.area.GetBottom()+2),&muted);
+            auto end=std::to_wstring(model.frames.size());g.DrawString(end.c_str(),-1,&font,PointF(map.area.GetRight()-29,map.area.GetBottom()+2),&muted);
+            g.Restore(saved);return;
+        }
+    }
     g.DrawString(L"EASING  /  OUTGOING SEGMENT", -1, &font, PointF(bounds.X + 9, bounds.Y + 6),
                  &text);
     for (int i = 0; i <= 4; ++i) {
@@ -4615,7 +4657,7 @@ void layout(int w, int h) {
             layoutBusy = false;
         }
     } guard;
-    bool visible[UnbindSprite - NewFile + 1]{};
+    bool visible[SmoothChannel - NewFile + 1]{};
     bool inspectorContent = false;
     int contentTop = 0, contentBottom = h - 36;
     auto p = [&](int id, int x, int y, int width, int height = 27) {
@@ -4627,7 +4669,7 @@ void layout(int w, int h) {
             (y < contentTop || y + (height > 100 ? 28 : height) > contentBottom)) {
             return;
         }
-        if (id >= NewFile && id <= UnbindSprite) {
+        if (id >= NewFile && id <= SmoothChannel) {
             visible[id - NewFile] = true;
         }
         RECT old{};
@@ -4808,6 +4850,7 @@ void layout(int w, int h) {
             y += 34;
         }
         one(ApplyCurve);
+        pair(SmoothTrack,SmoothClip);combo(SmoothChannel);
         if (y >= contentTop && y + 170 <= contentBottom) {
             graphView = {ix, y, ix + iw, y + 170};
         }
@@ -4935,7 +4978,7 @@ void layout(int w, int h) {
     }
     set(DopeToggle, dopeMode ? L"Hide tracks" : L"Show tracks");
     p(Status, margin, h - 27, w - 20, 24);
-    for (int id = NewFile; id <= UnbindSprite; ++id) {
+    for (int id = NewFile; id <= SmoothChannel; ++id) {
         if (!visible[id - NewFile]) {
             auto child = GetDlgItem(mainWindow, id);
             if (child && (GetWindowLongPtrW(child, GWL_STYLE) & WS_VISIBLE)) {
@@ -5416,7 +5459,7 @@ void createUI() {
     add(Loop, L"BUTTON", L"Loop", WS_TABSTOP | BS_AUTOCHECKBOX);
     button(Apply, L"Apply");
     button(ExtendTimeline, L"+1 sec");
-    button(Play, L"Play");
+    button(Play, L"Play (K)");
     button(Stop, L"Stop");
     button(PrevKey, L"Prev key");
     button(NextKey, L"Next key");
@@ -5454,7 +5497,7 @@ void createUI() {
     label(CurveLabel, L"Outgoing easing");
     add(CurveType, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL);
     for (auto name : {L"Linear", L"Hold", L"Sine", L"Quad", L"Cubic", L"Quart", L"Quint", L"Expo",
-                      L"Circ", L"Back", L"Elastic", L"Bounce", L"Bezier"}) {
+                      L"Circ", L"Back", L"Elastic", L"Bounce", L"Bezier (custom segment)", L"Bezier (smooth)"}) {
         SendDlgItemMessageW(mainWindow, CurveType, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(name));
     }
     label(DirectionLabel, L"Direction");
@@ -5462,7 +5505,11 @@ void createUI() {
     for (auto name : {L"In", L"Out", L"InOut", L"OutIn"}) {
         SendDlgItemMessageW(mainWindow, CurveDir, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(name));
     }
-    label(BezierLabel, L"Bezier controls: X1 / Y1 / X2 / Y2");
+    label(BezierLabel, L"Custom segment handles: X1 / Y1 / X2 / Y2");
+    button(SmoothTrack,L"Smooth track");button(SmoothClip,L"Smooth clip");
+    add(SmoothChannel,L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_TABSTOP);
+    for(auto name:{L"Graph: X position",L"Graph: Y position",L"Graph: Rotation",L"Graph: Scale X",L"Graph: Scale Y",L"Graph: Opacity"})SendDlgItemMessageW(mainWindow,SmoothChannel,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(name));
+    SendDlgItemMessageW(mainWindow,SmoothChannel,CB_SETCURSEL,2,0);
     edit(BezierX1, L"0.25");
     edit(BezierY1, L"0.1");
     edit(BezierX2, L"0.25");
@@ -5708,9 +5755,9 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 return 0;
             }
             if ((id == CurveType || id == CurveDir) && code == CBN_SELCHANGE) {
-                repaint();
-                return 0;
+                if(!playing)setCurve();return 0;
             }
+            if(id==SmoothChannel&&code==CBN_SELCHANGE){repaint();return 0;}
             if ((id == BezierX1 || id == BezierY1 || id == BezierX2 || id == BezierY2 ||
                  id == OnionStep) &&
                 code == EN_CHANGE) {
@@ -5994,6 +6041,8 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             case Redo:
                 restoreHistory(true);
                 break;
+            case SmoothTrack:smoothAnimation(false);break;
+            case SmoothClip:smoothAnimation(true);break;
             case ApplyCurve:
                 setCurve();
                 break;
@@ -6962,6 +7011,14 @@ int smokeTest(HWND w, const fs::path& fixture) {
         !timelineContext) {
         return 145;
     }
+    boneIndex=0;renameBone=true;frameIndex=0;refreshTimeline();
+    SendDlgItemMessageW(w,CurveType,CB_SETCURSEL,static_cast<WPARAM>(mag::Ease::SmoothBezier),0);
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(CurveType,CBN_SELCHANGE),reinterpret_cast<LPARAM>(GetDlgItem(w,CurveType)));
+    if(boneKeys[0].curve(0).ease!=mag::Ease::SmoothBezier)return 151;
+    frameIndex=10;showFrame();if(SendDlgItemMessageW(w,CurveType,CB_GETCURSEL,0,0)!=13)return 152;
+    smoothAnimation(true);if(boneKeys[0].curve(20).ease!=mag::Ease::SmoothBezier)return 153;
+    auto roundtrip=mag::decodeProject(mag::encodeProject(savedProject()));
+    if(roundtrip.clips[roundtrip.active].animation.boneKeys[0].curve(20).ease!=mag::Ease::SmoothBezier)return 154;
     extendTimeline();
     if (model.frames.size() != 90 || frameIndex != 89) {
         return 134;
@@ -7073,6 +7130,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             if (msg.wParam == VK_RETURN && editing) {
                 int id = GetDlgCtrlID(GetFocus());
                 int command = id == FrameCount || id == FPS    ? Apply
+                              : id == BezierX1 || id == BezierY1 || id == BezierX2 || id == BezierY2 ? ApplyCurve
                               : id == CanvasW || id == CanvasH ? ApplyStage
                               : id == PosX || id == PosY || id == Angle || id == ScaleX ||
                                       id == ScaleY || id == Opacity
@@ -7096,6 +7154,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
                         break;
                     }
                 }
+                if(!command&&value==hot(VK_SPACE))command=Play;
                 if (!command && value == hot('Z', HOTKEYF_CONTROL | HOTKEYF_SHIFT)) {
                     command = Redo;
                 }
@@ -7107,7 +7166,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
                     continue;
                 }
                 if (command) {
-                    if (command == DeleteObjectTool && (msg.lParam & (1LL << 30))) {
+                    if ((command == DeleteObjectTool||command==Play) && (msg.lParam & (1LL << 30))) {
                         continue;
                     }
                     auto child = GetDlgItem(w, command);

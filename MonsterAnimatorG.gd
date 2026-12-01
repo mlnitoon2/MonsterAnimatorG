@@ -244,7 +244,7 @@ func load_bytes(data: PackedByteArray, asset_root: String = "res://", clip_name:
 				var y1 := m.f32()
 				var x2 := m.f32()
 				var y2 := m.f32()
-				if not m.valid or easing > 12 or direction > 3 or x1 < 0 or x1 > 1 or x2 < 0 or x2 > 1 or absf(y1) > 10 or absf(y2) > 10:
+				if not m.valid or easing > 13 or direction > 3 or x1 < 0 or x1 > 1 or x2 < 0 or x2 > 1 or absf(y1) > 10 or absf(y2) > 10:
 					return _fail("invalid IK curve")
 		var mesh_count := m.u32()
 		if mesh_count > 10000:

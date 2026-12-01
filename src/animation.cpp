@@ -299,7 +299,7 @@ Bytes payload(const Animation& a) {
                         meta.pose(*p);
                     }
                     auto c = track.curve(frame);
-                    check(static_cast<unsigned>(c.ease) <= 12 &&
+                    check(static_cast<unsigned>(c.ease) <= 13 &&
                           static_cast<unsigned>(c.direction) <= 3);
                     check(c.x1 >= 0 && c.x1 <= 1 && c.x2 >= 0 && c.x2 <= 1 && std::isfinite(c.y1) &&
                           std::isfinite(c.y2) && std::abs(c.y1) <= 10 && std::abs(c.y2) <= 10);

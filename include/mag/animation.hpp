@@ -29,7 +29,8 @@ enum class Ease : std::uint32_t {
     Back,
     Elastic,
     Bounce,
-    Bezier
+    Bezier,
+    SmoothBezier
 };
 enum class Direction : std::uint32_t { In, Out, InOut, OutIn };
 struct Curve {

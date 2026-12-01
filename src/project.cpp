@@ -262,7 +262,7 @@ std::vector<std::uint8_t> encodeProject(const Project& p, bool fast) {
                     meta.u32(pose->opacity > 0.5f ? 1 : 0);
                 }
                 auto curve = keys.curve(frame);
-                check(static_cast<unsigned>(curve.ease) <= 12 &&
+                check(static_cast<unsigned>(curve.ease) <= 13 &&
                       static_cast<unsigned>(curve.direction) <= 3 && curve.x1 >= 0 &&
                       curve.x1 <= 1 && curve.x2 >= 0 && curve.x2 <= 1 && std::isfinite(curve.y1) &&
                       std::isfinite(curve.y2) && std::abs(curve.y1) <= 10 &&
@@ -575,10 +575,7 @@ Frame constrainedFrame(const Animation& a, std::size_t frame,
         }
         auto p = *prev->second;
         if (next != keys.end() && next->second) {
-            const auto t = easeValue(keys.curve(prev->first),
-                                     float(frame - prev->first) / float(next->first - prev->first));
-            p.x = std::lerp(p.x, next->second->x, t);
-            p.y = std::lerp(p.y, next->second->y, t);
+            auto sample=sampleSegment(keys,prev,next,frame);p.x=sample.x;p.y=sample.y;
         }
         auto solution = solveFrame(a, f, tip, p.x, p.y, p.opacity > 0.5f);
         auto mid = a.bones.at(tip).parent, root = a.bones.at(mid).parent;
@@ -598,11 +595,7 @@ void trimIKTrack(KeyTrack& keys, std::size_t count) {
         if (previous->second && next->second) {
             for (auto frame = previous->first + 1; frame < count; ++frame) {
                 auto value = *previous->second;
-                auto t = easeValue(keys.curve(previous->first),
-                                   float(frame - previous->first) /
-                                       float(next->first - previous->first));
-                value.x = std::lerp(value.x, next->second->x, t);
-                value.y = std::lerp(value.y, next->second->y, t);
+                auto sample=sampleSegment(keys,previous,next,frame);value.x=sample.x;value.y=sample.y;
                 keys[frame] = value;
                 keys.curves[frame] = {};
             }

@@ -85,8 +85,7 @@ Bytes download(const wchar_t* host, const std::wstring& path, size_t limit) {
                              WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0)};
     require(session.h != nullptr, "Could not open HTTPS session.");
     WinHttpSetTimeouts(session.h, 5000, 5000, 10000, 15000);
-    Http connection{
-        WinHttpConnect(session.h, host, INTERNET_DEFAULT_HTTPS_PORT, 0)};
+    Http connection{WinHttpConnect(session.h, host, INTERNET_DEFAULT_HTTPS_PORT, 0)};
     require(connection.h != nullptr, "Could not connect to GitHub.");
     Http request{WinHttpOpenRequest(connection.h, L"GET", path.c_str(), nullptr, WINHTTP_NO_REFERER,
                                     WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE)};
@@ -121,8 +120,8 @@ Bytes download(const wchar_t* host, const std::wstring& path, size_t limit) {
 // Resolve main exactly once. Every manifest and payload request then uses
 // the same immutable Git commit, even when a new build is published mid-download.
 std::wstring publishedCommit() {
-    auto bytes = download(L"api.github.com",
-                          L"/repos/mlnitoon2/MonsterAnimatorG/git/ref/heads/main", 16384);
+    auto bytes =
+        download(L"api.github.com", L"/repos/mlnitoon2/MonsterAnimatorG/git/ref/heads/main", 16384);
     std::string json(bytes.begin(), bytes.end());
     auto object = json.find("\"object\"");
     require(object != std::string::npos, "Invalid published update reference.");
@@ -280,7 +279,8 @@ int run(int argc, wchar_t** argv) {
                                                      : downloadPayload(commit, names[i], maxFile);
         if (files[i].empty() || hash(files[i]) != m[i]) {
             std::wstring name(names[i]);
-            throw std::runtime_error("Update hash mismatch for " + std::string(name.begin(), name.end()) +
+            throw std::runtime_error("Update hash mismatch for " +
+                                     std::string(name.begin(), name.end()) +
                                      ". Nothing installed.");
         }
     }

@@ -4002,6 +4002,31 @@ void drawTransformBox(Graphics& g, const TransformBox& box) {
     }
     g.Restore(saved);
 }
+// A central body endpoint (e.g. neck at the top of the torso) is a handle
+// for the incoming body segment. Knee/foot joints remain independent.
+bool independentLimbJoint(std::uint32_t joint) {
+    const auto& name = model.bones.at(joint).name;
+    if (std::any_of(meshes.begin(), meshes.end(), [&](const auto& mesh) {
+            return mesh.rigid && mesh.secondBone == name;
+        })) return true;
+    for (const auto& [tip, keys] : ikTracks) {
+        if (tip >= model.bones.size()) continue;
+        auto knee = model.bones[tip].parent;
+        if (joint == tip || joint == knee) return true;
+        if (knee != mag::noBone && model.bones[knee].parent == joint) return true;
+    }
+    return false;
+}
+bool bodyEndpoint(std::uint32_t joint) {
+    auto parent = model.bones.at(joint).parent;
+    if (parent == mag::noBone || independentLimbJoint(joint)) return false;
+    // A joint ending a body segment and beginning the next segment is not a
+    // terminal head/hand handle. Do not infer a body role from arbitrary names.
+    return std::any_of(model.bones.begin(), model.bones.end(),
+                       [&](const auto& b) { return b.parent == joint; }) &&
+           std::any_of(model.sprites.begin(), model.sprites.end(),
+                       [&](const auto& art) { return art.bone == parent; });
+}
 bool beginDrag(POINT point) {
     auto r = rigRect();
     if (!PtInRect(&rigView, point)) {
@@ -4032,11 +4057,18 @@ bool beginDrag(POINT point) {
             const float distance =
                 std::hypot(point.x - (r.X + world[i].x * r.Width / model.width),
                            point.y - (r.Y + world[i].y * r.Height / model.height));
-            if (distance < best) {
-                best = distance;
+            // Ignore hidden coincident IK helper joints unless explicitly selected.
+            auto parent = model.bones[i].parent;
+            bool hidden = parent != mag::noBone &&
+                std::hypot((world[i].x - world[parent].x) * r.Width / model.width,
+                           (world[i].y - world[parent].y) * r.Height / model.height) <= 5 &&
+                (!renameBone || boneIndex != static_cast<int>(i));
+            if (!hidden && distance < best) {
                 if (target && target->bone && target->index == i && hit >= 0 && hit != 8) {
+                    best = distance;
                     continue;
                 }
+                best = distance;
                 target = mag::Target{true, i};
                 jointHit = true;
                 handleMode = 0;
@@ -4066,11 +4098,8 @@ bool beginDrag(POINT point) {
                     // A segment is controlled by its proximal bone. Only a rigid knee
                     // directly under the master is isolated, so the head/neck segment
                     // no longer silently redirects to the head joint.
-                    bool isolatedKnee =
-                        model.bones[parent].parent == mag::noBone &&
-                        std::any_of(meshes.begin(), meshes.end(), [&](const auto& m) {
-                            return m.rigid && m.secondBone == model.bones[i].name;
-                        });
+                    bool isolatedKnee = model.bones[parent].parent == mag::noBone &&
+                                        independentLimbJoint(i);
                     target = mag::Target{true, isolatedKnee ? i : parent};
                     handleMode = 1;
                 }
@@ -4120,10 +4149,23 @@ bool beginDrag(POINT point) {
     }
     const auto picked = *target;
     if (!editOffsets) {
-        // Joint clicks rotate the actual selected joint, never its parent.
-        // At the pivot there is no useful angular lever, so use relative drag distance.
+        // Keep selection on the actual joint. A torso endpoint is a lever for
+        // its incoming body segment; knees and terminal joints rotate locally.
+        // Ctrl explicitly requests local joint rotation even at a torso endpoint.
         if (jointHit && target->bone && model.bones[target->index].parent != mag::noBone) {
-            handleMode = 5;
+            auto parent = model.bones[target->index].parent;
+            if (bodyEndpoint(target->index) && !(GetKeyState(VK_CONTROL) & 0x8000)) {
+                const auto& a = world[parent];
+                const auto& b = world[target->index];
+                if (std::hypot(a.x - b.x, a.y - b.y) > 0.001f) {
+                    target = mag::Target{true, parent};
+                    handleMode = 1;
+                } else {
+                    handleMode = 5;
+                }
+            } else {
+                handleMode = 5;
+            }
         } else if (artHit && !target->bone && model.sprites[target->index].bone != mag::noBone) {
             target = mag::Target{true, model.sprites[target->index].bone};
             handleMode = 1;
@@ -7956,6 +7998,50 @@ int smokeTest(HWND w, const fs::path& fixture) {
     if (selectedTarget() || spriteIndex != -1 || boneIndex != -1 ||
         transformBox(previewFrame(30), rigRect())) {
         return 143;
+    }
+    // A neck endpoint must drive the body, not the head, while retaining neck
+    // selection. Test with a separate body sprite and a head descendant.
+    {
+        auto original = model;
+        auto originalBoneKeys = boneKeys, originalSpriteKeys = spriteKeys;
+        auto originalMeshes = meshes;
+        auto originalIK = ikTracks;
+        model.bones = {{"body", mag::noBone}, {"neck", 0}, {"head", 1},
+                       {"hip", 0}, {"knee", 3}, {"foot", 4}};
+        model.sprites = {{"body art", 0, 0, {0, 0, 1, 1}, 0, 0},
+                         {"head art", 0, 2, {0, 0, 1, 1}, 0, 0}};
+        for (auto& f : model.frames) {
+            f.bones = {mag::Pose{256, 256}, mag::Pose{0, -110}, mag::Pose{0, -70},
+                       mag::Pose{0, 30}, mag::Pose{0, 55}, mag::Pose{0, 55}};
+            f.sprites = {{0, mag::Pose{}}, {1, mag::Pose{}}};
+        }
+        meshes.clear();
+        ikTracks.clear();
+        captureKeys();
+        clearObjectSelection();
+        auto world = worldBones(model.frames[frameIndex]);
+        auto area = rigRect();
+        auto pt = [&](std::uint32_t i) {
+            return POINT{LONG(std::lround(area.X + world[i].x * area.Width / model.width)),
+                         LONG(std::lround(area.Y + world[i].y * area.Height / model.height))};
+        };
+        auto neck = pt(1);
+        if (!beginDrag(neck) || !dragTarget || dragTarget->index != 0 ||
+            !selectedTarget() || selectedTarget()->index != 1 || dragTransform != 1)
+            return 191;
+        moveDrag({neck.x + 35, neck.y});
+        if (std::abs(dragPreview.rotation - dragOriginal.rotation) < 0.1f) return 192;
+        finishDrag(false);
+        ReleaseCapture();
+        // The IK chain's knee is still independent, even with a child foot.
+        ikTracks[5][0] = mag::footTarget(model, model.frames[frameIndex], 5);
+        if (bodyEndpoint(4) || !independentLimbJoint(4)) return 193;
+        model = std::move(original);
+        boneKeys = std::move(originalBoneKeys);
+        spriteKeys = std::move(originalSpriteKeys);
+        meshes = std::move(originalMeshes);
+        ikTracks = std::move(originalIK);
+        clearObjectSelection();
     }
     // Range deletion affects keys, never the rig definitions.
     boneIndex = 0;

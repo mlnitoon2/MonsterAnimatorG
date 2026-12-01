@@ -116,6 +116,16 @@ func _run() -> void:
 	if not (end.origin - start.origin).is_equal_approx(Vector2(12, 0)) or not start.x.is_equal_approx(end.x) or not start.y.is_equal_approx(end.y):
 		quit(25)
 		return
+	var rigid_player = Player.play(args[0] + ".rigid.bin", panel, Vector2(100, 80), asset_root)
+	if rigid_player == null or not rigid_player.meshes.has(1):
+		quit(26)
+		return
+	rigid_player.pause()
+	if not rigid_player.meshes[1]["rigid"] or not is_equal_approx(rigid_player.meshes[1]["split"], 0.4):
+		quit(27)
+		return
+	rigid_player.seek(1)
+	await process_frame
 	panel.queue_free()
 	await process_frame
 	print("MAG_INTEROP_OK")

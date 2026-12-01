@@ -46,11 +46,10 @@ int main(int argc, char** argv) {
         decodedSpline.frames[21].bones[0].x != right.x) {
         return 152;
     }
-    auto rigid=mag::bindRigid(a,a.frames[0],1,0,1,true,0.4f);
-    auto entry=a.frames[0].sprites[1]; // locate sprite by ID
-    for(const auto& sp:a.frames[0].sprites)if(sp.sprite==1)entry=sp;
-    auto rest=mag::meshVertices(a,a.frames[0],entry,rigid);
-    auto bentFrame=a.frames[0];bentFrame.bones[1].rotation+=1.0f;
+    auto rigid=mag::bindRigid(a,a.frames[1],1,0,1,true,0.4f);
+    auto entry=a.frames[1].sprites[0];
+    auto rest=mag::meshVertices(a,a.frames[1],entry,rigid);
+    auto bentFrame=a.frames[1];bentFrame.bones[1].rotation+=1.0f;
     auto bent=mag::meshVertices(a,bentFrame,entry,rigid);
     if(rest.size()!=8||bent.size()!=8||rest[0].x!=bent[0].x||rest[0].y!=bent[0].y||std::abs(rest[2].v-0.4f)>0.0001f||std::hypot(bent[7].x-rest[7].x,bent[7].y-rest[7].y)<0.01f)return 155;
     mag::Project rigidProject{{{"rigid",a}},0};rigidProject.clips[0].meshes={rigid};
@@ -507,6 +506,7 @@ int main(int argc, char** argv) {
     }
     if (argc > 1) {
         auto fixture = std::filesystem::path(argv[1]);
+        mag::exportProject(fixture.string()+".rigid.bin",rigidProject);
         auto shadow = a;
         shadow.sprites[0].bone = mag::noBone;
         shadow.frames[1].sprites.push_back(shadow.frames[0].sprites[0]);

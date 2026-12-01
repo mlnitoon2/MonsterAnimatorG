@@ -4571,9 +4571,9 @@ void drawMeshOverlay(Graphics& g, const mag::Frame& frame, RectF r, float scale)
         }
     }
 }
-void draw(HDC dc,const RECT* invalid=nullptr) {
+void draw(HDC dc,HRGN invalid=nullptr) {
     Graphics g(dc);
-    auto needs=[&](const RECT& area){RECT intersection{};return !invalid||IntersectRect(&intersection,invalid,&area);};
+    auto needs=[&](const RECT& area){return !invalid||RectInRegion(invalid,&area);};
     g.SetInterpolationMode(InterpolationModeNearestNeighbor);
     g.SetPixelOffsetMode(PixelOffsetModeHalf);
     g.Clear(darkTheme ? Color(255, 29, 32, 39) : Color(255, 235, 239, 244));
@@ -6628,6 +6628,8 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             repaint();
             return 0;
         case WM_PAINT: {
+            HRGN invalid=CreateRectRgn(0,0,0,0);
+            if(invalid&&GetUpdateRgn(w,invalid,FALSE)==ERROR){DeleteObject(invalid);invalid=nullptr;}
             PAINTSTRUCT ps{};
             HDC dc = BeginPaint(w, &ps);
             // Double buffer the two viewports, then present them without touching child controls.
@@ -6640,10 +6642,11 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             }
             if (mem && bmp) {
                 HGDIOBJ old = SelectObject(mem, bmp);
-                draw(mem,&ps.rcPaint);
+                draw(mem,invalid);
                 BitBlt(dc,ps.rcPaint.left,ps.rcPaint.top,ps.rcPaint.right-ps.rcPaint.left,ps.rcPaint.bottom-ps.rcPaint.top,mem,ps.rcPaint.left,ps.rcPaint.top,SRCCOPY);
                 SelectObject(mem, old);
             }
+            if(invalid)DeleteObject(invalid);
             EndPaint(w, &ps);
             return 0;
         }
@@ -7192,6 +7195,13 @@ int smokeTest(HWND w, const fs::path& fixture) {
     if (model.frames.size() != 90 || frameIndex != 89) {
         return 134;
     }
+    dopeMode=true;layout(1440,880);
+    beginDope({dopeView.left+8,dopeView.top+35});
+    if(!timelineContext||dopeFirstRow!=0||dopeLastRow!=dopeRows()-1||dopeFirstFrame!=0||dopeLastFrame!=89)return 157;
+    beginDope({dopeView.left+122,dopeView.top+35});
+    if(!dopeAllDrag||dopeFirstRow!=0||dopeLastRow!=dopeRows()-1||dopeFirstFrame!=0||dopeLastFrame!=0)return 158;
+    moveDope({dopeView.right-10,dopeView.top+35});finishDope();ReleaseCapture();
+    if(dopeLastRow!=dopeRows()-1||dopeLastFrame!=89)return 159;
     return 0;
 }
 } // namespace

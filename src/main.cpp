@@ -2903,7 +2903,18 @@ void pinSelectedFoot(std::optional<PointF> position={}){
     if(boneIndex<0||!renameBone)throw std::runtime_error("Select the foot end joint in the Bones list.");
     auto next=savedProject();auto& c=next.clips[next.active];
     auto tipName=c.animation.bones[boneIndex].name;
+    auto oldCount=c.animation.bones.size();
     auto tip=mag::prepareFootChain(c,static_cast<std::uint32_t>(boneIndex),frameIndex);
+    if(c.sharedRig&&c.animation.bones.size()!=oldCount){
+        // Rebase each linked clip in its own reference pose instead of copying local offsets blindly.
+        for(std::size_t i=0;i<next.clips.size();++i)if(i!=next.active&&next.clips[i].sharedRig){
+            auto& other=next.clips[i];auto it=std::find_if(other.animation.bones.begin(),other.animation.bones.end(),[&](const auto& b){return b.name==tipName;});
+            if(it==other.animation.bones.end())throw std::runtime_error("Linked clip is missing the foot joint.");
+            mag::prepareFootChain(other,static_cast<std::uint32_t>(it-other.animation.bones.begin()),std::min<std::size_t>(frameIndex,other.animation.frames.size()-1));
+            if(other.animation.bones.size()!=c.animation.bones.size())throw std::runtime_error("Linked clips need matching leg hierarchies. Unlink before changing this rig.");
+            for(std::size_t j=0;j<c.animation.bones.size();++j)if(other.animation.bones[j].name!=c.animation.bones[j].name||other.animation.bones[j].parent!=c.animation.bones[j].parent)throw std::runtime_error("Linked leg hierarchy differs. Unlink before changing this rig.");
+        }
+    }
     auto sample=mag::constrainedFrame(c.animation,frameIndex,c.ik);
     auto p=mag::footTarget(c.animation,sample,tip);
     if(position){p.x=position->X;p.y=position->Y;}
@@ -2922,7 +2933,7 @@ void applyIK(POINT point){
     pinSelectedFoot(pos);
 }
 bool beginFootDrag(POINT p){
-    if(boneMode||rigOffsets()||SendDlgItemMessageW(mainWindow,PreviewMode,CB_GETCURSEL,0,0)!=0)return false;
+    if(boneMode||rigOffsets()||(inspectorPage==3&&SendDlgItemMessageW(mainWindow,MeshEdit,CB_GETCURSEL,0,0)>0)||SendDlgItemMessageW(mainWindow,PreviewMode,CB_GETCURSEL,0,0)!=0)return false;
     auto r=rigRect();int closest=-1;float distance=12;
     for(const auto& [tip,keys]:ikTracks)if(auto target=sampledFoot(keys,frameIndex)){
         float d=std::hypot(p.x-r.X-target->x*r.Width/model.width,p.y-r.Y-target->y*r.Height/model.height);
@@ -3489,6 +3500,7 @@ std::optional<TransformBox> transformBox(const mag::Frame& frame, const RectF& r
     std::uint32_t parent = mag::noBone;
     float left, top, right, bottom;
     if (target->bone) {
+        if(!rigOffsets()){auto it=ikTracks.find(target->index);if(it!=ikTracks.end()&&sampledFoot(it->second,frameIndex))return {};}
         if (target->index >= model.bones.size()) {
             return {};
         }
@@ -7250,6 +7262,19 @@ int smokeTest(HWND w, const fs::path& fixture) {
     if(!dopeAllDrag||dopeFirstRow!=0||dopeLastRow!=dopeRows()-1||dopeFirstFrame!=0||dopeLastFrame!=0)return 158;
     moveDope({dopeView.right-10,dopeView.top+35});finishDope();ReleaseCapture();
     if(dopeLastRow!=dopeRows()-1||dopeLastFrame!=89)return 159;
+    reset();model.bones={{"master",mag::noBone},{"hip",0},{"knee",1},{"foot",2}};
+    for(auto& f:model.frames)f.bones={mag::Pose{256,130},mag::Pose{},mag::Pose{0,70},mag::Pose{0,70}};
+    captureKeys();boneIndex=3;renameBone=true;refreshLists();refreshTimeline();pinSelectedFoot();
+    auto foot=sampledFoot(ikTracks.at(3),0).value();
+    frameIndex=30;auto master=model.frames[30].bones[0];master.y+=25;writeKey({true,0},master);
+    auto planted=mag::footTarget(model,previewFrame(30),3);
+    if(std::hypot(planted.x-foot.x,planted.y-foot.y)>0.01f)return 167;
+    auto stageRect=rigRect();float sc=stageRect.Width/model.width;
+    POINT pin{LONG(std::lround(stageRect.X+foot.x*sc)),LONG(std::lround(stageRect.Y+foot.y*sc))};
+    if(!beginFootDrag(pin))return 168;
+    moveFootDrag({pin.x+8,pin.y});finishFootDrag(true);ReleaseCapture();
+    if(!ikTracks.at(3).contains(30)||ikTracks.at(3).at(30)->x<=foot.x)return 169;
+    restoreHistory(false);if(ikTracks.at(3).contains(30))return 170;
     return 0;
 }
 } // namespace

@@ -4036,6 +4036,22 @@ bool bodyEndpoint(std::uint32_t joint) {
            std::any_of(model.sprites.begin(), model.sprites.end(),
                        [&](const auto& art) { return art.bone == parent; });
 }
+// A terminal artwork joint at the end of an otherwise empty connector is
+// a lever for that connector (e.g. the head tip rotates about the neck).
+// Do not redirect a joint attached directly to the master or an IK limb.
+bool terminalArtworkEndpoint(std::uint32_t joint) {
+    auto parent = model.bones.at(joint).parent;
+    if (parent == mag::noBone || model.bones[parent].parent == mag::noBone ||
+        independentLimbJoint(joint) || independentLimbJoint(parent)) return false;
+    if (std::any_of(model.bones.begin(), model.bones.end(),
+                    [&](const auto& b) { return b.parent == joint; })) return false;
+    if (std::count_if(model.bones.begin(), model.bones.end(),
+                      [&](const auto& b) { return b.parent == parent; }) != 1) return false;
+    if (std::any_of(model.sprites.begin(), model.sprites.end(),
+                    [&](const auto& art) { return art.bone == parent; })) return false;
+    return std::any_of(model.sprites.begin(), model.sprites.end(),
+                       [&](const auto& art) { return art.bone == joint; });
+}
 bool beginDrag(POINT point) {
     auto r = rigRect();
     if (!PtInRect(&rigView, point)) {
@@ -4158,13 +4174,16 @@ bool beginDrag(POINT point) {
         return false;
     }
     const auto picked = *target;
+    const bool localRotation = (GetKeyState(VK_CONTROL) & 0x8000) ||
+        SendDlgItemMessageW(mainWindow, GizmoMode, CB_GETCURSEL, 0, 0) == 1;
     if (!editOffsets) {
         // Keep selection on the actual joint. A torso endpoint is a lever for
         // its incoming body segment; knees and terminal joints rotate locally.
         // Ctrl explicitly requests local joint rotation even at a torso endpoint.
         if (jointHit && target->bone && model.bones[target->index].parent != mag::noBone) {
             auto parent = model.bones[target->index].parent;
-            if (bodyEndpoint(target->index) && !(GetKeyState(VK_CONTROL) & 0x8000)) {
+            if (!localRotation &&
+                (bodyEndpoint(target->index) || terminalArtworkEndpoint(target->index))) {
                 const auto& a = world[parent];
                 const auto& b = world[target->index];
                 if (std::hypot(a.x - b.x, a.y - b.y) > 0.001f) {
@@ -4177,7 +4196,10 @@ bool beginDrag(POINT point) {
                 handleMode = 5;
             }
         } else if (artHit && !target->bone && model.sprites[target->index].bone != mag::noBone) {
-            target = mag::Target{true, model.sprites[target->index].bone};
+            auto bone = model.sprites[target->index].bone;
+            if (!localRotation && terminalArtworkEndpoint(bone))
+                bone = model.bones[bone].parent;
+            target = mag::Target{true, bone};
             handleMode = 1;
         }
     }
@@ -8046,6 +8068,26 @@ int smokeTest(HWND w, const fs::path& fixture) {
         }
         finishDrag(false);
         ReleaseCapture();
+        // Head tip must rotate its connector at the neck, not the master or its own top pivot.
+        auto head = pt(2);
+        if (!terminalArtworkEndpoint(2) || !beginDrag(head) || !dragTarget ||
+            dragTarget->index != 1 || !selectedTarget() || selectedTarget()->index != 2 ||
+            dragTransform != 1) return 194;
+        auto rootBefore = model.frames[frameIndex].bones[0];
+        auto headBefore = model.frames[frameIndex].bones[2];
+        moveDrag({head.x + 35, head.y});
+        if (std::abs(dragPreview.rotation - dragOriginal.rotation) < 0.1f ||
+            model.frames[frameIndex].bones[0].rotation != rootBefore.rotation ||
+            model.frames[frameIndex].bones[2].rotation != headBefore.rotation) return 195;
+        finishDrag(false);
+        ReleaseCapture();
+        // The explicit Rotate mode still operates on the selected head joint locally.
+        SendDlgItemMessageW(w, GizmoMode, CB_SETCURSEL, 1, 0);
+        if (!beginDrag(head) || !dragTarget || dragTarget->index != 2 ||
+            dragTransform != 5) return 196;
+        finishDrag(false);
+        ReleaseCapture();
+        SendDlgItemMessageW(w, GizmoMode, CB_SETCURSEL, 0, 0);
         // The IK chain's knee is still independent, even with a child foot.
         ikTracks[5][0] = mag::footTarget(model, model.frames[frameIndex], 5);
         if (bodyEndpoint(4) || !independentLimbJoint(4)) {

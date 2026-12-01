@@ -234,7 +234,10 @@ enum Id {
     RigidSplit,
     RigidSplitLabel,
     PinFoot,
-    FootHint
+    FootHint,
+    TimelineScroll,
+    SquashLabel,
+    SquashSlider
 };
 struct Sheet {
     std::unique_ptr<Bitmap> bitmap;
@@ -341,6 +344,8 @@ fs::path recoveryPath;
 struct DopeEntry {
     mag::Target target;
     mag::KeyTrack keys;
+    std::string name;
+    mag::KeyTrack ik;
 };
 std::vector<DopeEntry> dopeClipboard;
 std::vector<std::uint32_t> groupVariants;
@@ -359,6 +364,10 @@ RECT timelineDivider{}, scenePane{}, inspectorPane{}, timelinePane{};
 bool showSheet = true;
 HFONT uiFont = nullptr, headingFont = nullptr;
 void layout(int w, int h);
+void syncTimelineScroll(bool follow = false);
+int visibleSpan();
+void copyDope();
+void pasteDope();
 void relayout();
 int dockMode = 0;
 bool splitting = false, recropMode = false, darkTheme = true;
@@ -563,7 +572,7 @@ LRESULT CALLBACK checkProc(HWND w, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, DWO
 void applyTheme() {
     BOOL dark = darkTheme ? TRUE : FALSE;
     DwmSetWindowAttribute(mainWindow, 20, &dark, sizeof(dark));
-    for (int id = NewFile; id <= FootHint; ++id) {
+    for (int id = NewFile; id <= SquashSlider; ++id) {
         auto c = GetDlgItem(mainWindow, id);
         if (c) {
             SetWindowTheme(c, darkTheme ? L"DarkMode_Explorer" : L"Explorer", nullptr);
@@ -955,7 +964,7 @@ void refreshInspector() {
     } else {
         set(QuickBindLabel, L"Bone attachment (keeps current pose)");
     }
-    mag::Curve curve;
+    mag::Curve curve{mag::Ease::SmoothBezier};
     if (target) {
         auto& keys = track(*target);
         auto it = keys.upper_bound(frameIndex);
@@ -1040,12 +1049,15 @@ void refreshInspector() {
         SendDlgItemMessageW(mainWindow, GroupSelect, CB_SETCURSEL, 0, 0);
     }
     EnableWindow(GetDlgItem(mainWindow, GroupApply), groupVariants.size() > 1 && !playing);
-    for (int id : {CopyKey, CopyTrack, PasteKeys}) {
-        EnableWindow(
-            GetDlgItem(mainWindow, id),
-            target.has_value() && !playing &&
-                (id != PasteKeys || (!keyClipboard.empty() && clipboardBone == target->bone)));
-    }
+    const bool range = timelineContext && dopeFirstRow >= 0 && dopeLastRow >= 0;
+    EnableWindow(GetDlgItem(mainWindow, CopyKey), !playing && (target.has_value() || range));
+    EnableWindow(GetDlgItem(mainWindow, CopyTrack), !playing && target.has_value());
+    EnableWindow(GetDlgItem(mainWindow, PasteKeys),
+                 !playing && (!dopeClipboard.empty() ||
+                              (!keyClipboard.empty() && target && clipboardBone == target->bone)));
+    EnableWindow(GetDlgItem(mainWindow, DopeCopy), !playing && (range || target.has_value()));
+    EnableWindow(GetDlgItem(mainWindow, DopePaste), !playing &&
+                 (!dopeClipboard.empty() || (!keyClipboard.empty() && target && clipboardBone == target->bone)));
     EnableWindow(GetDlgItem(mainWindow, DeleteObjectTool), target.has_value() && !playing);
     for (int id :
          {DuplicateSprite, SceneDuplicate, LayerBack, LayerForward, LayerFront, LayerBottom}) {
@@ -1075,6 +1087,7 @@ void enterPoseMode() {
 void showFrame() {
     frameIndex = std::clamp(frameIndex, 0, static_cast<int>(model.frames.size()) - 1);
     SendDlgItemMessageW(mainWindow, Timeline, TBM_SETPOS, TRUE, frameIndex);
+    syncTimelineScroll(true);
     set(FrameLabel, L"Frame " + std::to_wstring(frameIndex + 1) + L" / " +
                         std::to_wstring(model.frames.size()));
     if (!playing) {
@@ -1317,6 +1330,7 @@ void reset() {
     timelineContext = false;
     dopeFirstRow = dopeLastRow = -1;
     dopeClipboard.clear();
+    keyClipboard.clear();
     ikMode = false;
     project = {{{"idle", {}}}, 0};
     atlasZoom = {};
@@ -2018,10 +2032,8 @@ void applySettings() {
     }
     auto last = model.frames.back();
     model.frames.resize(count, last);
-    dopeSpan = std::min(dopeSpan, static_cast<int>(count));
-    dopeStart = std::clamp(
-        dopeStart, 0,
-        std::max(0, static_cast<int>(count) - (dopeSpan ? dopeSpan : static_cast<int>(count))));
+    if (dopeSpan > 0) dopeSpan = std::min(dopeSpan, static_cast<int>(count));
+    syncTimelineScroll();
     dopeFirstRow = dopeLastRow = -1;
     model.fps = fps;
     model.loop = IsDlgButtonChecked(mainWindow, Loop) == BST_CHECKED;
@@ -2042,7 +2054,7 @@ void extendTimeline() {
     remember();
     auto last = model.frames.back();
     model.frames.resize(count, last);
-    dopeStart = dopeSpan = 0;
+    if (dopeSpan < 0) dopeSpan = 0;
     frameIndex = static_cast<int>(count) - 1;
     dirty = true;
     enterPoseMode();
@@ -2201,6 +2213,7 @@ void createSprite() {
         f.sprites.push_back({static_cast<std::uint32_t>(spriteIndex), p});
     }
     spriteKeys.push_back({{0, p}});
+    spriteKeys.back().curves[0] = {mag::Ease::SmoothBezier};
     renameBone = false;
     dirty = true;
     set(NameField, wide(s.name));
@@ -2264,6 +2277,7 @@ void createBone(POINT point) {
         frame.bones.push_back(pose);
     }
     boneKeys.push_back({{0, pose}});
+    boneKeys.back().curves[0] = {mag::Ease::SmoothBezier};
     renameBone = true;
     boneIndex = static_cast<int>(model.bones.size() - 1);
     dirty = true;
@@ -2283,9 +2297,10 @@ void writeKey(mag::Target target, std::optional<mag::Pose> pose) {
     auto& keys = track(target);
     if (!keys.contains(frameIndex)) {
         auto prev = keys.upper_bound(frameIndex);
-        if (prev != keys.begin()) {
-            keys.curves[frameIndex] = keys.curve(std::prev(prev)->first);
-        }
+        keys.curves[frameIndex] = prev != keys.begin()
+            ? keys.curve(std::prev(prev)->first) : mag::Curve{mag::Ease::SmoothBezier};
+    } else if (!keys.curves.contains(frameIndex)) {
+        keys.curves[frameIndex] = {mag::Ease::SmoothBezier};
     }
     keys[frameIndex] = pose;
     mag::bakeTrack(model, target, keys);
@@ -2567,6 +2582,7 @@ void copyRange() {
         status(L"No authored keys in range.");
         return;
     }
+    dopeClipboard.clear();
     keyClipboard = std::move(copied);
     clipboardBone = target->bone;
     EnableWindow(GetDlgItem(mainWindow, PasteKeys), TRUE);
@@ -2642,6 +2658,10 @@ void applyGroup() {
     status(L"Expression group switched; other variants hidden at this frame.");
 }
 void copySelection(bool all) {
+    if (!all && timelineContext && dopeFirstRow >= 0 && dopeLastRow >= 0) {
+        copyDope();
+        return;
+    }
     const auto target = selectedTarget();
     if (!target) {
         return;
@@ -2653,9 +2673,12 @@ void copySelection(bool all) {
     auto copied = all ? mag::copyKeys(keys, keys.begin()->first, keys.rbegin()->first)
                       : mag::copyKeys(keys, frameIndex, frameIndex);
     if (copied.empty()) {
-        status(L"Select an authored key to copy, or use Copy track.");
-        return;
+        copied[0] = mag::poseAt(model, *target, frameIndex);
+        auto previous = keys.upper_bound(frameIndex);
+        copied.curves[0] = previous == keys.begin() ? mag::Curve{mag::Ease::SmoothBezier}
+                                                   : keys.curve(std::prev(previous)->first);
     }
+    dopeClipboard.clear();
     clipboardBone = target->bone;
     keyClipboard = std::move(copied);
     EnableWindow(GetDlgItem(mainWindow, PasteKeys), TRUE);
@@ -2663,6 +2686,10 @@ void copySelection(bool all) {
            L" key(s), including easing. Paste at the playhead.");
 }
 void pasteSelection() {
+    if (!dopeClipboard.empty()) {
+        pasteDope();
+        return;
+    }
     const auto target = selectedTarget();
     if (!target || keyClipboard.empty() || clipboardBone != target->bone) {
         status(L"Select a compatible bone or sprite track to paste.");
@@ -4086,8 +4113,25 @@ int dopeRow(POINT p) {
                       std::max(0, dopeRows() - 1));
 }
 int visibleSpan() {
-    return std::clamp(dopeSpan ? dopeSpan : static_cast<int>(model.frames.size()), 1,
-                      static_cast<int>(model.frames.size()));
+    const int total = std::max(1, static_cast<int>(model.frames.size()));
+    const int normal = std::max(2L, (dopeView.right - dopeView.left - 132) / 10 + 1);
+    return std::clamp(dopeSpan < 0 ? total : dopeSpan ? dopeSpan : normal, 1, total);
+}
+void syncTimelineScroll(bool follow) {
+    const int total = std::max(1, static_cast<int>(model.frames.size()));
+    const int span = visibleSpan();
+    if (follow && dopeMode) {
+        if (frameIndex < dopeStart) dopeStart = frameIndex;
+        if (frameIndex >= dopeStart + span) dopeStart = frameIndex - span + 1;
+    }
+    dopeStart = std::clamp(dopeStart, 0, total - span);
+    SCROLLINFO info{sizeof(SCROLLINFO), SIF_RANGE | SIF_PAGE | SIF_POS};
+    info.nMax = total - 1;
+    info.nPage = static_cast<UINT>(span);
+    info.nPos = dopeStart;
+    if (auto bar = GetDlgItem(mainWindow, TimelineScroll)) {
+        SetScrollInfo(bar, SB_CTL, &info, TRUE);
+    }
 }
 int dopeFrame(POINT p) {
     return std::clamp(
@@ -4148,9 +4192,25 @@ void beginDope(POINT p) {
                   row <= std::max(dopeFirstRow, dopeLastRow) &&
                   frame >= std::min(dopeFirstFrame, dopeLastFrame) &&
                   frame <= std::max(dopeFirstFrame, dopeLastFrame);
-    dopeMoving = (GetKeyState(VK_SHIFT) & 0x8000) && inside;
+    auto clicked = rowTarget(row);
+    bool onKey = track(clicked).contains(frame) ||
+                 (clicked.bone && ikTracks.contains(clicked.index) &&
+                  ikTracks.at(clicked.index).contains(frame));
+    bool selecting = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+    dopeMoving = p.x >= dopeView.left + 122 && !selecting &&
+                 (onKey || ((GetKeyState(VK_SHIFT) & 0x8000) && inside));
     dopeDelta = 0;
     if (dopeMoving) {
+        if (!inside) {
+            dopeFirstRow = dopeLastRow = row;
+            dopeFirstFrame = dopeLastFrame = frame;
+        }
+        frameIndex = frame;
+        renameBone = clicked.bone;
+        if (clicked.bone) boneIndex = clicked.index;
+        else spriteIndex = clicked.index;
+        refreshLists();
+        showFrame();
         dragStart = p;
         dopeDrag = true;
         SetCapture(mainWindow);
@@ -4184,7 +4244,9 @@ void beginDope(POINT p) {
 }
 void moveDope(POINT p) {
     if (dopeMoving) {
-        dopeDelta = dopeFrame(p) - dopeFrame(dragStart);
+        dopeDelta = std::clamp(dopeFrame(p) - dopeFrame(dragStart),
+                               -std::min(dopeFirstFrame, dopeLastFrame),
+                               static_cast<int>(model.frames.size()) - 1 - std::max(dopeFirstFrame, dopeLastFrame));
     } else {
         if (!dopeAllDrag) {
             dopeLastRow = dopeRow(p);
@@ -4230,6 +4292,7 @@ void finishDope() {
     dopeFirstFrame =
         std::clamp(dopeFirstFrame + delta, 0, static_cast<int>(model.frames.size()) - 1);
     dopeLastFrame = std::clamp(dopeLastFrame + delta, 0, static_cast<int>(model.frames.size()) - 1);
+    frameIndex = std::clamp(frameIndex + delta, 0, static_cast<int>(model.frames.size()) - 1);
     dirty = true;
     refreshTimeline();
     status(L"Selected keys moved, including IK target keys.");
@@ -4304,38 +4367,96 @@ void deleteTimelineKeys() {
 }
 void copyDope() {
     if (dopeFirstRow < 0 || dopeLastRow < 0) {
+        copySelection(false);
         return;
     }
-    dopeClipboard.clear();
+    std::vector<DopeEntry> copied;
     int first = std::min(dopeFirstFrame, dopeLastFrame),
         last = std::max(dopeFirstFrame, dopeLastFrame);
-    for (int row = std::min(dopeFirstRow, dopeLastRow);
+    for (int row = std::max(0, std::min(dopeFirstRow, dopeLastRow));
          row <= std::max(dopeFirstRow, dopeLastRow) && row < dopeRows(); ++row) {
-        auto target = rowTarget(row);
-        auto keys = mag::copyKeys(track(target), first, last);
-        if (!keys.empty()) {
-            dopeClipboard.push_back({target, std::move(keys)});
+        auto t = rowTarget(row);
+        auto keys = mag::copyKeys(track(t), first, last);
+        mag::KeyTrack ik;
+        if (t.bone && ikTracks.contains(t.index)) {
+            ik = mag::copyKeys(ikTracks.at(t.index), first, last);
+        }
+        if (keys.empty() && ik.empty() && first == last) {
+            keys[0] = mag::poseAt(model, t, first);
+            auto prev = track(t).upper_bound(first);
+            keys.curves[0] = prev == track(t).begin() ? mag::Curve{mag::Ease::SmoothBezier}
+                                                     : track(t).curve(std::prev(prev)->first);
+        }
+        if (!keys.empty() || !ik.empty()) {
+            copied.push_back({t, std::move(keys),
+                t.bone ? model.bones[t.index].name : model.sprites[t.index].name, std::move(ik)});
         }
     }
-    status(L"Copied selected keys across " + std::to_wstring(dopeClipboard.size()) + L" tracks.");
+    if (copied.empty()) {
+        status(L"No keys in selection.");
+        return;
+    }
+    dopeClipboard = std::move(copied);
+    keyClipboard.clear();
+    refreshInspector();
+    status(L"Copied keys and IK targets across " + std::to_wstring(dopeClipboard.size()) + L" tracks.");
 }
 void pasteDope() {
     if (dopeClipboard.empty()) {
+        pasteSelection();
         return;
     }
+    auto newBones = boneKeys, newSprites = spriteKeys;
+    auto newIK = ikTracks;
+    std::vector<mag::Target> changed;
+    const auto selected = selectedTarget();
+    const auto remaining = model.frames.size() - static_cast<std::size_t>(frameIndex);
     for (const auto& e : dopeClipboard) {
-        if (e.target.index >= (e.target.bone ? boneKeys.size() : spriteKeys.size()) ||
-            e.keys.rbegin()->first >= model.frames.size() - static_cast<std::size_t>(frameIndex)) {
-            throw std::runtime_error("Selection does not fit current rig/timeline.");
+        auto t = e.target;
+        if (dopeClipboard.size() == 1 && selected && selected->bone == t.bone) {
+            t = *selected;
+        } else {
+            bool found = false;
+            const auto count = t.bone ? model.bones.size() : model.sprites.size();
+            for (std::uint32_t i = 0; i < count; ++i) {
+                if ((t.bone ? model.bones[i].name : model.sprites[i].name) == e.name) {
+                    t.index = i;
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) throw std::runtime_error("Clipboard track missing from current rig.");
+        }
+        if ((!e.keys.empty() && e.keys.rbegin()->first >= remaining) ||
+            (!e.ik.empty() && e.ik.rbegin()->first >= remaining)) {
+            throw std::runtime_error("Copied keys extend past timeline. Add frames first.");
+        }
+        auto merge = [&](mag::KeyTrack& into, const mag::KeyTrack& from) {
+            for (const auto& [offset, pose] : from) {
+                into[frameIndex + offset] = pose;
+                into.curves[frameIndex + offset] = from.curve(offset);
+            }
+        };
+        if (!e.keys.empty()) {
+            merge((t.bone ? newBones : newSprites)[t.index], e.keys);
+            changed.push_back(t);
+        }
+        if (!e.ik.empty()) {
+            if (!t.bone || model.bones[t.index].parent == mag::noBone ||
+                model.bones[model.bones[t.index].parent].parent == mag::noBone) {
+                throw std::runtime_error("IK keys require a valid foot chain.");
+            }
+            merge(newIK[t.index], e.ik);
         }
     }
     remember();
-    for (const auto& e : dopeClipboard) {
-        mag::pasteKeys(model, e.target, track(e.target), e.keys, frameIndex);
-    }
+    boneKeys = std::move(newBones);
+    spriteKeys = std::move(newSprites);
+    ikTracks = std::move(newIK);
+    for (auto t : changed) mag::bakeTrack(model, t, track(t));
     dirty = true;
     refreshTimeline();
-    status(L"Multi-track keys pasted at playhead.");
+    status(L"Pasted selected tracks, timing, easing and IK targets at playhead.");
 }
 void drawDope(Graphics& g) {
     auto saved = g.Save();
@@ -5084,7 +5205,7 @@ void layout(int w, int h) {
             layoutBusy = false;
         }
     } guard;
-    bool visible[FootHint - NewFile + 1]{};
+    bool visible[SquashSlider - NewFile + 1]{};
     bool inspectorContent = false;
     int contentTop = 0, contentBottom = h - 36;
     auto p = [&](int id, int x, int y, int width, int height = 27) {
@@ -5096,7 +5217,7 @@ void layout(int w, int h) {
             (y < contentTop || y + (height > 100 ? 28 : height) > contentBottom)) {
             return;
         }
-        if (id >= NewFile && id <= FootHint) {
+        if (id >= NewFile && id <= SquashSlider) {
             visible[id - NewFile] = true;
         }
         RECT old{};
@@ -5245,6 +5366,8 @@ void layout(int w, int h) {
         twoFields(Angle, Opacity, AngleLabel, OpacityLabel);
         twoFields(ScaleX, ScaleY, ScaleXLabel, ScaleYLabel);
         pair(SetKey, DeleteKey);
+        lab(SquashLabel);
+        one(SquashSlider);
         if (!renameBone) {
             pair(FlipHorizontal, FlipVertical);
             lab(QuickBindLabel);
@@ -5405,13 +5528,16 @@ void layout(int w, int h) {
     }
     dopeView = {};
     if (dopeMode) {
-        dopeView = {margin, content, right - 8, std::max(content + 26, tail)};
+        p(Timeline, margin + 122, content, right - margin - 130, 22);
+        dopeView = {margin, content + 23, right - 8, std::max(content + 49, tail - 18)};
+        p(TimelineScroll, margin + 122, dopeView.bottom, right - margin - 130, 17);
+        syncTimelineScroll();
     } else {
         p(Timeline, margin, content, right - margin - 8, 28);
     }
     set(DopeToggle, dopeMode ? L"Hide tracks" : L"Show tracks");
     p(Status, margin, h - 27, w - 20, 24);
-    for (int id = NewFile; id <= FootHint; ++id) {
+    for (int id = NewFile; id <= SquashSlider; ++id) {
         if (!visible[id - NewFile]) {
             auto child = GetDlgItem(mainWindow, id);
             if (child && (GetWindowLongPtrW(child, GWL_STYLE) & WS_VISIBLE)) {
@@ -5851,6 +5977,11 @@ void createUI() {
     button(DopeToggle, dopeMode ? (dockMode == 2 ? L"Hide dope" : L"Sprite sheet") : L"Dope sheet");
     button(DopeCopy, L"Copy range");
     button(DopePaste, L"Paste range");
+    add(TimelineScroll, L"SCROLLBAR", L"", SBS_HORZ);
+    label(SquashLabel, L"Global squash / stretch (relative)");
+    add(SquashSlider, TRACKBAR_CLASSW, L"", WS_TABSTOP | TBS_HORZ | TBS_NOTICKS);
+    SendDlgItemMessageW(mainWindow, SquashSlider, TBM_SETRANGE, TRUE, MAKELPARAM(50, 200));
+    SendDlgItemMessageW(mainWindow, SquashSlider, TBM_SETPOS, TRUE, 100);
     add(GizmoMode, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP);
     for (auto n : {L"Pose", L"Rotate", L"Scale", L"Rig offsets"}) {
         SendDlgItemMessageW(mainWindow, GizmoMode, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(n));
@@ -6372,7 +6503,9 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 applyStructure(true);
                 break;
             case TimelineFit:
-                dopeStart = dopeSpan = 0;
+                dopeStart = 0;
+                dopeSpan = -1;
+                syncTimelineScroll();
                 repaint();
                 break;
             case Recover:
@@ -6656,7 +6789,64 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             }
             break;
         case WM_HSCROLL:
-            if (reinterpret_cast<HWND>(lp) == GetDlgItem(w, Timeline)) {
+            if (reinterpret_cast<HWND>(lp) == GetDlgItem(w, TimelineScroll)) {
+                SCROLLINFO si{sizeof(SCROLLINFO), SIF_ALL};
+                GetScrollInfo(GetDlgItem(w, TimelineScroll), SB_CTL, &si);
+                switch (LOWORD(wp)) {
+                case SB_LINELEFT: --dopeStart; break;
+                case SB_LINERIGHT: ++dopeStart; break;
+                case SB_PAGELEFT: dopeStart -= visibleSpan(); break;
+                case SB_PAGERIGHT: dopeStart += visibleSpan(); break;
+                case SB_THUMBTRACK: case SB_THUMBPOSITION: dopeStart = si.nTrackPos; break;
+                case SB_LEFT: dopeStart = 0; break;
+                case SB_RIGHT: dopeStart = static_cast<int>(model.frames.size()); break;
+                }
+                syncTimelineScroll();
+                repaint();
+            } else if (reinterpret_cast<HWND>(lp) == GetDlgItem(w, SquashSlider)) {
+                if (LOWORD(wp) == TB_ENDTRACK) {
+                    float factor = static_cast<float>(SendDlgItemMessageW(w, SquashSlider, TBM_GETPOS, 0, 0)) / 100.0f;
+                    SendDlgItemMessageW(w, SquashSlider, TBM_SETPOS, TRUE, 100);
+                    if (std::abs(factor - 1.0f) > 0.001f) {
+                        pausePlayback();
+                        PointF pivot(model.width * 0.5f, model.height * 0.5f);
+                        for (std::uint32_t i = 0; i < model.bones.size(); ++i) {
+                            if (model.bones[i].parent == mag::noBone) {
+                                const auto& p = model.frames[frameIndex].bones[i];
+                                pivot = {p.x, p.y};
+                                break;
+                            }
+                        }
+                        remember();
+                        auto apply = [&](mag::Target t) {
+                            auto p = mag::poseAt(model, t, frameIndex);
+                            if (!p) return;
+                            p->x = pivot.X + (p->x - pivot.X) / factor;
+                            p->y = pivot.Y + (p->y - pivot.Y) * factor;
+                            p->scaleX /= factor;
+                            p->scaleY *= factor;
+                            auto& keys = track(t);
+                            if (!keys.contains(frameIndex)) {
+                                auto prev = keys.upper_bound(frameIndex);
+                                keys.curves[frameIndex] = prev == keys.begin()
+                                    ? mag::Curve{mag::Ease::SmoothBezier} : keys.curve(std::prev(prev)->first);
+                            }
+                            keys[frameIndex] = p;
+                            mag::bakeTrack(model, t, keys);
+                        };
+                        for (std::uint32_t i = 0; i < model.bones.size(); ++i)
+                            if (model.bones[i].parent == mag::noBone) apply({true, i});
+                        for (std::uint32_t i = 0; i < model.sprites.size(); ++i)
+                            if (model.sprites[i].bone == mag::noBone &&
+                                std::none_of(follows.begin(), follows.end(), [&](const auto& f) {
+                                    return f.sprite == model.sprites[i].name;
+                                })) apply({false, i});
+                        dirty = true;
+                        refreshTimeline();
+                        status(L"Global squash/stretch keyed. Slider reset to neutral.");
+                    }
+                }
+            } else if (reinterpret_cast<HWND>(lp) == GetDlgItem(w, Timeline)) {
                 pausePlayback();
                 enterPoseMode();
                 timelineContext = true;
@@ -6806,6 +6996,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                     dopeScroll = std::clamp(dopeScroll - wheel * 3, 0,
                                             std::max(0, dopeRows() - dopeVisible()));
                 }
+                syncTimelineScroll();
                 repaint();
                 return 0;
             }
@@ -7537,6 +7728,9 @@ int smokeTest(HWND w, const fs::path& fixture) {
         dopeFirstFrame != 0 || dopeLastFrame != 89) {
         return 157;
     }
+    dopeStart = 0;
+    dopeSpan = -1;
+    syncTimelineScroll();
     beginDope({dopeView.left + 122, dopeView.top + 35});
     if (!dopeAllDrag || dopeFirstRow != 0 || dopeLastRow != dopeRows() - 1 || dopeFirstFrame != 0 ||
         dopeLastFrame != 0) {

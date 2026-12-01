@@ -572,7 +572,9 @@ LRESULT CALLBACK checkProc(HWND w, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, DWO
     return result;
 }
 LRESULT CALLBACK darkSliderProc(HWND w, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR kind) {
-    if (darkTheme && msg == WM_ERASEBKGND) return 1;
+    if (darkTheme && msg == WM_ERASEBKGND) {
+        return 1;
+    }
     if (darkTheme && msg == WM_PAINT) {
         PAINTSTRUCT ps{};
         HDC dc = BeginPaint(w, &ps);
@@ -602,7 +604,8 @@ LRESULT CALLBACK darkSliderProc(HWND w, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR
             int arrow = std::min(cross, length / 2);
             int trackLength = std::max(0, length - 2 * arrow);
             int total = std::max(1, si.nMax - si.nMin + 1);
-            int thumbLength = std::min(trackLength, std::max(12, int(double(trackLength) * si.nPage / total)));
+            int thumbLength =
+                std::min(trackLength, std::max(12, int(double(trackLength) * si.nPage / total)));
             int maxPos = std::max(1, total - int(si.nPage));
             int pos = arrow + int(double(trackLength - thumbLength) * (si.nPos - si.nMin) / maxPos);
             auto segment = [&](int a, int b, COLORREF color) {
@@ -615,18 +618,21 @@ LRESULT CALLBACK darkSliderProc(HWND w, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR
             SetBkMode(dc, TRANSPARENT);
             SetTextColor(dc, RGB(165, 179, 193));
             RECT a = vertical ? RECT{0, 0, cross, arrow} : RECT{0, 0, arrow, cross};
-            RECT b = vertical ? RECT{0, length-arrow, cross, length} : RECT{length-arrow, 0, length, cross};
-            DrawTextW(dc, vertical ? L"\u25B4" : L"\u25C2", 1, &a, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-            DrawTextW(dc, vertical ? L"\u25BE" : L"\u25B8", 1, &b, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            RECT b = vertical ? RECT{0, length - arrow, cross, length}
+                              : RECT{length - arrow, 0, length, cross};
+            DrawTextW(dc, vertical ? L"\u25B4" : L"\u25C2", 1, &a,
+                      DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            DrawTextW(dc, vertical ? L"\u25BE" : L"\u25B8", 1, &b,
+                      DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         }
         EndPaint(w, &ps);
         return 0;
     }
     auto result = DefSubclassProc(w, msg, wp, lp);
     if (darkTheme && (msg == WM_LBUTTONDOWN || msg == WM_LBUTTONUP || msg == WM_MOUSEMOVE ||
-        msg == WM_KEYDOWN || msg == WM_KEYUP || msg == WM_ENABLE || msg == WM_SIZE ||
-        msg == SBM_SETSCROLLINFO || msg == SBM_SETPOS || msg == TBM_SETPOS || msg == TBM_SETRANGE ||
-        msg == TBM_SETRANGEMIN || msg == TBM_SETRANGEMAX)) {
+                      msg == WM_KEYDOWN || msg == WM_KEYUP || msg == WM_ENABLE || msg == WM_SIZE ||
+                      msg == SBM_SETSCROLLINFO || msg == SBM_SETPOS || msg == TBM_SETPOS ||
+                      msg == TBM_SETRANGE || msg == TBM_SETRANGEMIN || msg == TBM_SETRANGEMAX)) {
         InvalidateRect(w, nullptr, FALSE);
     }
     return result;
@@ -960,8 +966,9 @@ void refreshInspector() {
         for (std::uint32_t i = 0; i < model.bones.size(); ++i) {
             if (model.bones[i].parent == mag::noBone) {
                 auto root = model.frames[frameIndex].bones[i];
-                if (std::abs(root.scaleX) > 1e-6f)
+                if (std::abs(root.scaleX) > 1e-6f) {
                     aspect = std::sqrt(std::abs(root.scaleY / root.scaleX));
+                }
                 break;
             }
         }
@@ -1822,8 +1829,9 @@ void activateClip(std::uint32_t index, bool keepWorkspace = false) {
     captureKeys();
     auto normalize = [](mag::KeyTrack& keys, bool preserveHold) {
         for (const auto& [frame, pose] : keys) {
-            if (!preserveHold || keys.curve(frame).ease != mag::Ease::Hold)
+            if (!preserveHold || keys.curve(frame).ease != mag::Ease::Hold) {
                 keys.curves[frame] = {mag::Ease::SmoothBezier};
+            }
         }
     };
     for (std::uint32_t i = 0; i < boneKeys.size(); ++i) {
@@ -1834,7 +1842,9 @@ void activateClip(std::uint32_t index, bool keepWorkspace = false) {
         normalize(spriteKeys[i], true);
         mag::bakeTrack(model, {false, i}, spriteKeys[i]);
     }
-    for (auto& [tip, keys] : ikTracks) normalize(keys, false);
+    for (auto& [tip, keys] : ikTracks) {
+        normalize(keys, false);
+    }
     for (const auto& f : follows) {
         for (std::uint32_t i = 0; i < model.sprites.size(); ++i) {
             if (model.sprites[i].name == f.sprite) {
@@ -2401,8 +2411,9 @@ void writeKey(mag::Target target, std::optional<mag::Pose> pose) {
     auto prev = keys.lower_bound(frameIndex);
     if (prev != keys.begin()) {
         --prev;
-        if (target.bone || keys.curve(prev->first).ease != mag::Ease::Hold)
+        if (target.bone || keys.curve(prev->first).ease != mag::Ease::Hold) {
             keys.curves[prev->first] = {mag::Ease::SmoothBezier};
+        }
     }
     keys.curves[frameIndex] = {mag::Ease::SmoothBezier};
     keys[frameIndex] = pose;
@@ -3959,8 +3970,9 @@ bool beginDrag(POINT point) {
                            point.y - (r.Y + world[i].y * r.Height / model.height));
             if (distance < best) {
                 best = distance;
-                if (target && target->bone && target->index == i && hit >= 0 && hit != 8)
+                if (target && target->bone && target->index == i && hit >= 0 && hit != 8) {
                     continue;
+                }
                 target = mag::Target{true, i};
                 jointHit = true;
                 handleMode = 0;
@@ -3990,7 +4002,8 @@ bool beginDrag(POINT point) {
                     // A segment is controlled by its proximal bone. Only a rigid knee
                     // directly under the master is isolated, so the head/neck segment
                     // no longer silently redirects to the head joint.
-                    bool isolatedKnee = model.bones[parent].parent == mag::noBone &&
+                    bool isolatedKnee =
+                        model.bones[parent].parent == mag::noBone &&
                         std::any_of(meshes.begin(), meshes.end(), [&](const auto& m) {
                             return m.rigid && m.secondBone == model.bones[i].name;
                         });
@@ -7005,16 +7018,23 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                             for (std::uint32_t i = 0; i < model.sprites.size(); ++i) {
                                 if (model.sprites[i].bone == mag::noBone) {
                                     reference = mag::poseAt(model, {false, i}, frameIndex);
-                                    if (reference) break;
+                                    if (reference) {
+                                        break;
+                                    }
                                 }
                             }
                         }
                         if (!reference || std::abs(reference->scaleX) < 1e-6f ||
-                            std::abs(reference->scaleY) < 1e-6f) return 0;
+                            std::abs(reference->scaleY) < 1e-6f) {
+                            return 0;
+                        }
                         pivot = {reference->x, reference->y};
-                        const float current = std::sqrt(std::abs(reference->scaleY / reference->scaleX));
+                        const float current =
+                            std::sqrt(std::abs(reference->scaleY / reference->scaleX));
                         factor = std::clamp(factor / current, 0.5f, 2.0f);
-                        if (std::abs(factor - 1.0f) < 0.001f) return 0;
+                        if (std::abs(factor - 1.0f) < 0.001f) {
+                            return 0;
+                        }
                         remember();
                         auto apply = [&](mag::Target t) {
                             auto p = mag::poseAt(model, t, frameIndex);

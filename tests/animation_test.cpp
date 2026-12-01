@@ -39,7 +39,9 @@ int main(int argc, char** argv) {
     mag::KeyTrack single{{0, mag::Pose{}}, {20, mag::Pose{20, 0}}};
     single.curves[0] = {mag::Ease::SmoothBezier};
     auto quarter = mag::sampleSegment(single, single.begin(), std::next(single.begin()), 5);
-    if (std::abs(quarter.x - 3.125f) > 0.001f) return 186;
+    if (std::abs(quarter.x - 3.125f) > 0.001f) {
+        return 186;
+    }
     auto spline = a;
     spline.frames.resize(51, a.frames[0]);
     spline.boneKeys[0] = smooth;

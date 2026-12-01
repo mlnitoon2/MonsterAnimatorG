@@ -369,7 +369,7 @@ void setupMenus() {
                        {0, L""},
                        {ImportSheet, L"Import &PNG..."},
                        {ImportClips, L"Add BIN clips..."},
-                       {AudioImport, L"Import reference WAV..."},
+                       {AudioImport, L"Import reference audio (WAV/MP3)..."},
                        {0, L""},
                        {ExportPNG, L"Export PNG sequence..."},
                        {ExportGIF, L"Export animated GIF..."},
@@ -485,7 +485,7 @@ void setupTooltips() {
         {IKRelease, L"Release persistent IK at this frame."},
         {DopeToggle, L"Drag-select keys. Shift-drag to move; Ctrl-wheel zoom; Shift-wheel pan."},
         {SelectionFilter, L"Choose whether viewport clicks select sprites, bones, or both."},
-        {AudioImport, L"Session-only PCM WAV. Audio and path are never saved."},
+        {AudioImport, L"Session-only WAV or MP3. Audio and path are never saved."},
         {LinkRig, L"Share rig definitions with other linked clips."},
         {SpeedSelect, L"Preview speed; authored FPS is unchanged."},
         {ShortcutSettings, L"Change keyboard shortcuts; settings saved locally."},
@@ -651,9 +651,9 @@ void createUI() {
     button(RenameClip, L"Rename");
     button(RemoveClip, L"Delete clip");
     button(ImportClips, L"Add BIN clips");
-    button(AudioImport, L"Import WAV");
-    button(AudioClear, L"Clear WAV");
-    label(AudioLabel, L"No WAV");
+    button(AudioImport, L"Import audio");
+    button(AudioClear, L"Clear audio");
+    label(AudioLabel, L"No audio");
     label(TempoLabel, L"BPM");
     edit(Tempo, L"120");
     button(ApplyTempo, L"Set BPM");

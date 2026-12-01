@@ -22,7 +22,7 @@ bool ikMode = false, audioOpen = false;
 int dragTransform = 0;
 RECT waveView{};
 float bpm = 120;
-std::string audioPath; // Session-only absolute WAV path.
+std::string audioPath; // Session-only absolute WAV or MP3 path.
 std::map<std::uint32_t, mag::KeyTrack> ikTracks;
 int footDrag = -1;
 mag::KeyTrack footBefore;

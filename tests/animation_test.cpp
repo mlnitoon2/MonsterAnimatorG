@@ -48,21 +48,30 @@ int main(int argc, char** argv) {
         baked[f] = mag::sampleSegment(single, single.begin(), std::next(single.begin()), f);
     }
     auto reduced = mag::reduceBakedKeys(baked);
-    if (reduced.size() != 2 || reduced.curve(0).ease != mag::Ease::SmoothBezier) return 187;
+    if (reduced.size() != 2 || reduced.curve(0).ease != mag::Ease::SmoothBezier) {
+        return 187;
+    }
     for (std::size_t f = 0; f <= 20; ++f) {
         auto p = mag::sampleSegment(reduced, reduced.begin(), std::next(reduced.begin()), f);
-        if (std::abs(p.x - baked.at(f)->x) > 0.5f) return 188;
+        if (std::abs(p.x - baked.at(f)->x) > 0.5f) {
+            return 188;
+        }
     }
     // Visibility boundaries and sparse authored keys must survive repair.
     mag::KeyTrack visibility;
-    for (std::size_t f = 0; f <= 30; ++f)
+    for (std::size_t f = 0; f <= 30; ++f) {
         visibility[f] = f >= 10 && f < 20 ? std::nullopt : std::optional<mag::Pose>(mag::Pose{});
+    }
     auto cleanedVisibility = mag::reduceBakedKeys(visibility);
     if (cleanedVisibility.size() >= visibility.size() || !cleanedVisibility.contains(9) ||
         !cleanedVisibility.contains(10) || !cleanedVisibility.contains(19) ||
         !cleanedVisibility.contains(20) || cleanedVisibility.at(10).has_value() ||
-        !cleanedVisibility.at(20).has_value()) return 189;
-    if (mag::reduceBakedKeys(smooth).size() != smooth.size()) return 190;
+        !cleanedVisibility.at(20).has_value()) {
+        return 189;
+    }
+    if (mag::reduceBakedKeys(smooth).size() != smooth.size()) {
+        return 190;
+    }
     auto spline = a;
     spline.frames.resize(51, a.frames[0]);
     spline.boneKeys[0] = smooth;

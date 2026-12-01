@@ -870,10 +870,12 @@ std::size_t repairImportedKeys(mag::Project& p) {
         if (a.boneKeys.size() != a.bones.size() || a.spriteKeys.size() != a.sprites.size()) {
             a.boneKeys.clear();
             a.spriteKeys.clear();
-            for (std::uint32_t i = 0; i < a.bones.size(); ++i)
+            for (std::uint32_t i = 0; i < a.bones.size(); ++i) {
                 a.boneKeys.push_back(mag::captureTrack(a, {true, i}));
-            for (std::uint32_t i = 0; i < a.sprites.size(); ++i)
+            }
+            for (std::uint32_t i = 0; i < a.sprites.size(); ++i) {
                 a.spriteKeys.push_back(mag::captureTrack(a, {false, i}));
+            }
         }
         auto repair = [&](mag::KeyTrack& k, mag::Target target) {
             // Validate against the same interpolation the editor uses after opening.
@@ -881,8 +883,9 @@ std::size_t repairImportedKeys(mag::Project& p) {
             // fitted tangents after the error check.
             auto baseline = k;
             for (const auto& [frame, pose] : baseline) {
-                if (baseline.curve(frame).ease != mag::Ease::Hold)
+                if (baseline.curve(frame).ease != mag::Ease::Hold) {
                     baseline.curves[frame] = {mag::Ease::SmoothBezier};
+                }
             }
             auto reduced = mag::reduceBakedKeys(baseline);
             if (reduced.size() < k.size()) {
@@ -891,8 +894,12 @@ std::size_t repairImportedKeys(mag::Project& p) {
                 k = std::move(reduced);
             }
         };
-        for (std::uint32_t i = 0; i < a.boneKeys.size(); ++i) repair(a.boneKeys[i], {true, i});
-        for (std::uint32_t i = 0; i < a.spriteKeys.size(); ++i) repair(a.spriteKeys[i], {false, i});
+        for (std::uint32_t i = 0; i < a.boneKeys.size(); ++i) {
+            repair(a.boneKeys[i], {true, i});
+        }
+        for (std::uint32_t i = 0; i < a.spriteKeys.size(); ++i) {
+            repair(a.spriteKeys[i], {false, i});
+        }
         // IK targets have discrete pin/release and bend-direction semantics. Do not reduce them.
     }
     return removed;
@@ -2111,8 +2118,10 @@ void openProjectPath(const fs::path& path) {
     project = std::move(next);
     activateClip(project.active);
     dirty = removed != 0;
-    if (removed) status(L"Imported BIN: removed " + std::to_wstring(removed) +
-                        L" redundant baked keys. Save BIN to keep the repair.");
+    if (removed) {
+        status(L"Imported BIN: removed " + std::to_wstring(removed) +
+               L" redundant baked keys. Save BIN to keep the repair.");
+    }
 }
 void importBin() {
     wchar_t path[32768]{};

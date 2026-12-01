@@ -67,11 +67,23 @@ void beginDope(POINT p) {
     timelineContext = true;
     dopeAllDrag = false;
     if (p.y >= dopeView.top + 26 && p.y < dopeView.top + 47 && dopeRows()) {
-        if (p.x >= dopeView.left + 122 && (GetKeyState(VK_SHIFT) & 0x8000)) {
+        if (p.x >= dopeView.left + 122 && !(GetKeyState(VK_CONTROL) & 0x8000)) {
             int f = dopeFrame(p);
-            if (dopeFirstRow == 0 && dopeLastRow == dopeRows() - 1 &&
-                f >= std::min(dopeFirstFrame, dopeLastFrame) &&
-                f <= std::max(dopeFirstFrame, dopeLastFrame)) {
+            bool range = (GetKeyState(VK_SHIFT) & 0x8000) &&
+                         dopeFirstRow == 0 && dopeLastRow == dopeRows() - 1 &&
+                         f >= std::min(dopeFirstFrame, dopeLastFrame) &&
+                         f <= std::max(dopeFirstFrame, dopeLastFrame);
+            bool onKey = std::any_of(boneKeys.begin(), boneKeys.end(), [&](const auto& k){ return k.contains(f); }) ||
+                         std::any_of(spriteKeys.begin(), spriteKeys.end(), [&](const auto& k){ return k.contains(f); }) ||
+                         std::any_of(ikTracks.begin(), ikTracks.end(), [&](const auto& k){ return k.second.contains(f); });
+            if (onKey || range) {
+                if (!range) {
+                    dopeFirstRow = 0;
+                    dopeLastRow = dopeRows() - 1;
+                    dopeFirstFrame = dopeLastFrame = f;
+                }
+                frameIndex = f;
+                showFrame();
                 dopeMoving = dopeDrag = dopeAllDrag = true;
                 dopeDelta = 0;
                 dragStart = p;
@@ -438,22 +450,18 @@ void drawDope(Graphics& g) {
         g.FillRectangle(&selection, a - 4, r.Y + 26, std::max(8.0f, b - a + 8), 21.0f);
     }
     std::vector<bool> aggregate(visibleSpan());
-    auto collect = [&](const mag::KeyTrack& keys) {
-        for (auto it = keys.lower_bound(dopeStart);
-             it != keys.end() && it->first < static_cast<std::size_t>(dopeStart + visibleSpan());
-             ++it) {
-            aggregate[it->first - dopeStart] = true;
+    auto collect = [&](const auto& keys, int row) {
+        for (const auto& [frame, value] : keys) {
+            int f = static_cast<int>(frame);
+            if (dopeMoving && row >= std::min(dopeFirstRow, dopeLastRow) &&
+                row <= std::max(dopeFirstRow, dopeLastRow) &&
+                f >= std::min(dopeFirstFrame, dopeLastFrame) && f <= std::max(dopeFirstFrame, dopeLastFrame)) f += dopeDelta;
+            if (f >= dopeStart && f < dopeStart + visibleSpan()) aggregate[f - dopeStart] = true;
         }
     };
-    for (const auto& keys : boneKeys) {
-        collect(keys);
-    }
-    for (const auto& keys : spriteKeys) {
-        collect(keys);
-    }
-    for (const auto& [tip, keys] : ikTracks) {
-        collect(keys);
-    }
+    for (int i = 0; i < static_cast<int>(boneKeys.size()); ++i) collect(boneKeys[i], i);
+    for (int i = 0; i < static_cast<int>(spriteKeys.size()); ++i) collect(spriteKeys[i], static_cast<int>(model.bones.size()) + i);
+    for (const auto& [tip, keys] : ikTracks) collect(keys, static_cast<int>(tip));
     int previousPixel = -100;
     for (int i = 0; i < visibleSpan(); ++i) {
         if (aggregate[i]) {

@@ -61,7 +61,7 @@ void GifWriter::add(std::span<const std::uint8_t> p) {
     byte(0);
     byte(8);
     // Reset dictionary before code width could grow past nine bits.
-    // Literal-only LZW is larger but valid, streaming, deterministic and low-memory.
+    // Use a bounded nine-bit LZW dictionary; frequent clear codes keep width fixed.
     std::vector<unsigned char> block;
     block.reserve(255);
     unsigned bits = 0, acc = 0;
@@ -83,16 +83,32 @@ void GifWriter::add(std::span<const std::uint8_t> p) {
         }
     };
     code(256);
-    unsigned count = 0;
+    std::vector<unsigned short> dictionary(512 * 256);
+    unsigned next = 258;
+    int prefix = -1;
     for (std::size_t i = 0; i < p.size(); i += 4) {
-        if (count == 250) {
-            code(256);
-            count = 0;
-        }
         unsigned c = (p[i + 2] & 0xe0) | ((p[i + 1] & 0xe0) >> 3) | (p[i] >> 6);
-        code(p[i + 3] < 128 ? 0 : std::min(255u, c + 1));
-        ++count;
+        c = p[i + 3] < 128 ? 0 : std::min(255u, c + 1);
+        if (prefix < 0) {
+            prefix = static_cast<int>(c);
+            continue;
+        }
+        auto index = static_cast<unsigned>(prefix) * 256 + c;
+        if (dictionary[index]) {
+            prefix = dictionary[index];
+            continue;
+        }
+        code(static_cast<unsigned>(prefix));
+        if (next < 510) {
+            dictionary[index] = static_cast<unsigned short>(next++);
+        } else {
+            code(256);
+            std::fill(dictionary.begin(), dictionary.end(), 0);
+            next = 258;
+        }
+        prefix = static_cast<int>(c);
     }
+    if (prefix >= 0) code(static_cast<unsigned>(prefix));
     code(257);
     if (bits) {
         push(acc & 255);

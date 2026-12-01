@@ -110,9 +110,9 @@ fs::path sequenceFile(const fs::path& output, std::size_t frame) {
     return output.parent_path() / (output.stem().wstring() + L"_" + index + L".png");
 }
 void exportImagesTo(const fs::path& output, bool gif) {
-    if (std::uint64_t(model.width) * model.height * model.frames.size() > 300000000ull) {
-        throw std::runtime_error(
-            "Image export exceeds 300 million total pixels; reduce canvas or frame count.");
+    // Export streams one frame at a time: only bound per-frame allocations.
+    if (std::uint64_t(model.width) * model.height > 64000000ull) {
+        throw std::runtime_error("Image export exceeds 64 million pixels per frame; reduce canvas.");
     }
     for (const auto& sheet : sheets) {
         if (!sheet.bitmap) {

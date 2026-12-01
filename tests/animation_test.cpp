@@ -771,6 +771,39 @@ int main(int argc, char** argv) {
             gif.add(px);
             gif.finish();
         }
+        // Large transparent canvas, moving artwork, exact non-RGB332 colors, and
+        // enough random colors to exercise 12-bit LZW and dictionary resets.
+        {
+            constexpr unsigned w = 512, h = 512;
+            mag::GifWriter gif(fixture.string() + ".quality.gif", w, h, 24, true);
+            std::vector<std::uint8_t> px(w * h * 4);
+            auto put = [&](unsigned x, unsigned y, unsigned r, unsigned g, unsigned b) {
+                auto i = (y * w + x) * 4;
+                px[i] = static_cast<std::uint8_t>(b);
+                px[i+1] = static_cast<std::uint8_t>(g);
+                px[i+2] = static_cast<std::uint8_t>(r);
+                px[i+3] = 255;
+            };
+            for (unsigned y = 20; y < 150; ++y)
+                for (unsigned x = 20; x < 180; ++x) put(x, y, 109, 167, 81);
+            gif.add(px);
+            std::fill(px.begin(), px.end(), 0);
+            for (unsigned y = 200; y < 330; ++y)
+                for (unsigned x = 210; x < 370; ++x) put(x, y, 203, 187, 43);
+            gif.add(px);
+            std::fill(px.begin(), px.end(), 0);
+            unsigned rng = 123456;
+            for (unsigned y = 60; y < 260; ++y)
+                for (unsigned x = 60; x < 260; ++x) {
+                    rng = rng * 1664525u + 1013904223u;
+                    unsigned v = (rng >> 16) & 255;
+                    put(x, y, v, v, v);
+                }
+            gif.add(px);
+            std::fill(px.begin(), px.end(), 0);
+            gif.add(px);
+            gif.finish();
+        }
         std::ifstream gifFile(gifPath, std::ios::binary);
         std::string gifData((std::istreambuf_iterator<char>(gifFile)), {});
         if (!gifData.starts_with("GIF89a") || gifData.back() != ';') {

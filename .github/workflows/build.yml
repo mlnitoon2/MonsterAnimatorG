@@ -75,6 +75,38 @@ jobs:
         run: |
           python -c "from PIL import Image; im=Image.open('build/interop.bin.gif'); assert im.n_frames==2 and im.size==(2,1); im.seek(1); assert im.convert('RGBA').getpixel((0,0))[3]==255 and im.convert('RGBA').getpixel((1,0))[3]==0; out=Image.open('build/smoke_assets/preview.gif'); assert out.n_frames==2; png=Image.open('build/smoke_assets/preview_00001.png'); assert png.convert('RGBA').getpixel((0,0))[3]>0"
           if ($LASTEXITCODE -ne 0) { throw "Image export validation failed" }
+          @'
+          from PIL import Image
+          from pathlib import Path
+          path = Path("build/interop.bin.quality.gif")
+          im = Image.open(path)
+          assert im.size == (512, 512) and im.n_frames == 4
+          im.seek(0)
+          rgba = im.convert("RGBA")
+          assert rgba.getpixel((30,30)) == (109,167,81,255)
+          assert rgba.getpixel((0,0))[3] == 0
+          im.seek(1)
+          rgba = im.convert("RGBA")
+          assert rgba.getpixel((30,30))[3] == 0
+          assert rgba.getpixel((220,220)) == (203,187,43,255)
+          im.seek(2)
+          rgba = im.convert("RGBA")
+          rng = 123456
+          max_error = 0
+          for y in range(60,260):
+              for x in range(60,260):
+                  rng = (rng * 1664525 + 1013904223) & 0xffffffff
+                  v = (rng >> 16) & 255
+                  pixel = rgba.getpixel((x,y))
+                  assert pixel[3] == 255
+                  max_error = max(max_error, *(abs(channel-v) for channel in pixel[:3]))
+          assert max_error <= 7, max_error
+          assert rgba.getpixel((300,300))[3] == 0
+          im.seek(3)
+          assert im.convert("RGBA").getbbox() is None
+          assert path.stat().st_size < 80000, path.stat().st_size
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { throw "GIF color, compression or transparency regression" }
 
       - name: Godot binary interoperability
         shell: pwsh

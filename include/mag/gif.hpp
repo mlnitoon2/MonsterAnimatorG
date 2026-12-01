@@ -4,7 +4,7 @@
 #include <fstream>
 #include <span>
 namespace mag {
-// Streaming GIF89a writer, fixed 255-color palette plus transparent index.
+// Streaming GIF89a writer, adaptive per-frame palette plus transparent index.
 // BGRA input, top-down tightly packed. Partial alpha is thresholded.
 class GifWriter {
     std::ofstream out;

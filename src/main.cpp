@@ -4042,13 +4042,21 @@ bool bodyEndpoint(std::uint32_t joint) {
 bool terminalArtworkEndpoint(std::uint32_t joint) {
     auto parent = model.bones.at(joint).parent;
     if (parent == mag::noBone || model.bones[parent].parent == mag::noBone ||
-        independentLimbJoint(joint) || independentLimbJoint(parent)) return false;
+        independentLimbJoint(joint) || independentLimbJoint(parent)) {
+        return false;
+    }
     if (std::any_of(model.bones.begin(), model.bones.end(),
-                    [&](const auto& b) { return b.parent == joint; })) return false;
+                    [&](const auto& b) { return b.parent == joint; })) {
+        return false;
+    }
     if (std::count_if(model.bones.begin(), model.bones.end(),
-                      [&](const auto& b) { return b.parent == parent; }) != 1) return false;
+                      [&](const auto& b) { return b.parent == parent; }) != 1) {
+        return false;
+    }
     if (std::any_of(model.sprites.begin(), model.sprites.end(),
-                    [&](const auto& art) { return art.bone == parent; })) return false;
+                    [&](const auto& art) { return art.bone == parent; })) {
+        return false;
+    }
     return std::any_of(model.sprites.begin(), model.sprites.end(),
                        [&](const auto& art) { return art.bone == joint; });
 }
@@ -4175,7 +4183,7 @@ bool beginDrag(POINT point) {
     }
     const auto picked = *target;
     const bool localRotation = (GetKeyState(VK_CONTROL) & 0x8000) ||
-        SendDlgItemMessageW(mainWindow, GizmoMode, CB_GETCURSEL, 0, 0) == 1;
+                               SendDlgItemMessageW(mainWindow, GizmoMode, CB_GETCURSEL, 0, 0) == 1;
     if (!editOffsets) {
         // Keep selection on the actual joint. A torso endpoint is a lever for
         // its incoming body segment; knees and terminal joints rotate locally.
@@ -4197,8 +4205,9 @@ bool beginDrag(POINT point) {
             }
         } else if (artHit && !target->bone && model.sprites[target->index].bone != mag::noBone) {
             auto bone = model.sprites[target->index].bone;
-            if (!localRotation && terminalArtworkEndpoint(bone))
+            if (!localRotation && terminalArtworkEndpoint(bone)) {
                 bone = model.bones[bone].parent;
+            }
             target = mag::Target{true, bone};
             handleMode = 1;
         }
@@ -8072,19 +8081,24 @@ int smokeTest(HWND w, const fs::path& fixture) {
         auto head = pt(2);
         if (!terminalArtworkEndpoint(2) || !beginDrag(head) || !dragTarget ||
             dragTarget->index != 1 || !selectedTarget() || selectedTarget()->index != 2 ||
-            dragTransform != 1) return 194;
+            dragTransform != 1) {
+            return 194;
+        }
         auto rootBefore = model.frames[frameIndex].bones[0];
         auto headBefore = model.frames[frameIndex].bones[2];
         moveDrag({head.x + 35, head.y});
         if (std::abs(dragPreview.rotation - dragOriginal.rotation) < 0.1f ||
             model.frames[frameIndex].bones[0].rotation != rootBefore.rotation ||
-            model.frames[frameIndex].bones[2].rotation != headBefore.rotation) return 195;
+            model.frames[frameIndex].bones[2].rotation != headBefore.rotation) {
+            return 195;
+        }
         finishDrag(false);
         ReleaseCapture();
         // The explicit Rotate mode still operates on the selected head joint locally.
         SendDlgItemMessageW(w, GizmoMode, CB_SETCURSEL, 1, 0);
-        if (!beginDrag(head) || !dragTarget || dragTarget->index != 2 ||
-            dragTransform != 5) return 196;
+        if (!beginDrag(head) || !dragTarget || dragTarget->index != 2 || dragTransform != 5) {
+            return 196;
+        }
         finishDrag(false);
         ReleaseCapture();
         SendDlgItemMessageW(w, GizmoMode, CB_SETCURSEL, 0, 0);

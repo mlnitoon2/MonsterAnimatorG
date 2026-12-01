@@ -876,7 +876,15 @@ std::size_t repairImportedKeys(mag::Project& p) {
                 a.spriteKeys.push_back(mag::captureTrack(a, {false, i}));
         }
         auto repair = [&](mag::KeyTrack& k, mag::Target target) {
-            auto reduced = mag::reduceBakedKeys(k);
+            // Validate against the same interpolation the editor uses after opening.
+            // Otherwise converting neighboring legacy curves later could change the
+            // fitted tangents after the error check.
+            auto baseline = k;
+            for (const auto& [frame, pose] : baseline) {
+                if (baseline.curve(frame).ease != mag::Ease::Hold)
+                    baseline.curves[frame] = {mag::Ease::SmoothBezier};
+            }
+            auto reduced = mag::reduceBakedKeys(baseline);
             if (reduced.size() < k.size()) {
                 removed += k.size() - reduced.size();
                 mag::bakeTrack(a, target, reduced);
@@ -1862,7 +1870,7 @@ void activateClip(std::uint32_t index, bool keepWorkspace = false) {
         }
     };
     for (std::uint32_t i = 0; i < boneKeys.size(); ++i) {
-        normalize(boneKeys[i], false);
+        normalize(boneKeys[i], true);
         mag::bakeTrack(model, {true, i}, boneKeys[i]);
     }
     for (std::uint32_t i = 0; i < spriteKeys.size(); ++i) {

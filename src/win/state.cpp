@@ -77,7 +77,7 @@ std::optional<mag::Target> dragTarget;
 mag::Pose dragOriginal, dragPreview;
 PointF dragLocal;
 Affine dragParent;
-PointF dragHandleLocal{}, dragAnchorLocal{};
+PointF dragHandleLocal{}, dragAnchorLocal{}, dragCenterLocal{};
 int dragAxisX = 0, dragAxisY = 0;
 float dragLastAngle = 0, dragAngleSum = 0;
 bool panning = false, panAtlas = false;

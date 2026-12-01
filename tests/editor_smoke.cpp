@@ -347,6 +347,32 @@ int smokeTest(HWND w, const fs::path& fixture) {
     if (side.scaleY != original.scaleY) {
         return 88;
     }
+    // Ctrl-style center anchoring: the true geometric center stays fixed,
+    // even with a non-centered pivot, rotation and a flipped axis.
+    const PointF center{(handle.X + anchor.X) / 2, (handle.Y + anchor.Y) / 2};
+    const auto centerBefore = transform(original).apply(center.X, center.Y);
+    for (bool keepRatio : {false, true}) {
+        auto centered = resizePose(original, handle, center, 1, 1, {15, -8}, keepRatio);
+        auto centerAfter = transform(centered).apply(center.X, center.Y);
+        if (std::hypot(centerBefore.X - centerAfter.X, centerBefore.Y - centerAfter.Y) >
+                0.001f || centered.scaleX >= 0 || centered.scaleY <= 0 ||
+            (keepRatio && std::abs(centered.scaleX / original.scaleX -
+                                   centered.scaleY / original.scaleY) > 0.0001f)) {
+            return 225;
+        }
+    }
+    // Drag the bottom-middle handle inward: top and bottom contract symmetrically.
+    const mag::Pose straight{20, 30, 0, 2, 3, 1};
+    auto centeredSide = resizePose(straight, {2, 8}, {2, 3}, 0, 1, {0, -5}, false);
+    auto topBefore = transform(straight).apply(2, -2);
+    auto bottomBefore = transform(straight).apply(2, 8);
+    auto topAfter = transform(centeredSide).apply(2, -2);
+    auto bottomAfter = transform(centeredSide).apply(2, 8);
+    if (centeredSide.scaleX != straight.scaleX ||
+        std::abs(topAfter.Y - topBefore.Y - 5) > 0.001f ||
+        std::abs(bottomAfter.Y - bottomBefore.Y + 5) > 0.001f) {
+        return 226;
+    }
     SendDlgItemMessageW(w, MeshEdit, CB_SETCURSEL, 0, 0);
     frameIndex = 1;
     spriteIndex = 1;

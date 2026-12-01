@@ -466,7 +466,8 @@ void setupTooltips() {
          L"Select <no bone> to detach, or a bone to attach. Keeps the current world pose."},
         {UnbindSprite,
          L"Detach the selected sprite from its bone without moving its current pose."},
-        {PlaceTool, L"Return to normal posing (V or Escape); drag to record a transform key."},
+        {PlaceTool, L"Return to normal posing (V or Escape). Drag to key transforms; Ctrl-resize "
+                    L"from the center, Shift-resize proportionally."},
         {BoneParentSelect,
          L"Choose the parent for subsequent new bones. New joints do not change this selection."},
         {FollowBind, L"Select shadow sprite, then body bone. Follows translation only; X-only "

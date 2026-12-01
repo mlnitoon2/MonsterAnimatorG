@@ -366,7 +366,7 @@ extern std::optional<mag::Target> dragTarget;
 extern mag::Pose dragOriginal, dragPreview;
 extern PointF dragLocal;
 extern Affine dragParent;
-extern PointF dragHandleLocal, dragAnchorLocal;
+extern PointF dragHandleLocal, dragAnchorLocal, dragCenterLocal;
 extern int dragAxisX, dragAxisY;
 extern float dragLastAngle, dragAngleSum;
 extern bool panning, panAtlas;

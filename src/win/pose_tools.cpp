@@ -463,8 +463,10 @@ bool beginDrag(POINT point) {
     dragLastAngle = std::atan2(dragLocal.Y - pose->y, dragLocal.X - pose->x);
     if (handleMode == 4) {
         dragHandleLocal = box->localHandles[hit];
-        dragAnchorLocal =
-            target->bone && !editOffsets ? PointF(0, 0) : box->localHandles[(hit + 4) % 8];
+        const auto opposite = box->localHandles[(hit + 4) % 8];
+        dragCenterLocal = PointF((dragHandleLocal.X + opposite.X) * 0.5f,
+                                (dragHandleLocal.Y + opposite.Y) * 0.5f);
+        dragAnchorLocal = target->bone && !editOffsets ? PointF(0, 0) : opposite;
         dragAxisX = hit != 1 && hit != 5;
         dragAxisY = hit != 3 && hit != 7;
     }
@@ -528,8 +530,11 @@ void moveDrag(POINT point) {
             dragPreview.rotation = std::round(dragPreview.rotation / (pi / 12)) * (pi / 12);
         }
     } else if (dragTransform == 4) {
-        dragPreview = resizePose(dragOriginal, dragHandleLocal, dragAnchorLocal, dragAxisX,
-                                 dragAxisY, {local.X - dragLocal.X, local.Y - dragLocal.Y},
+        // Ctrl anchors the resize at the box center, not the sprite's possibly
+        // off-center pivot. Evaluate modifiers every move so they can change mid-drag.
+        const auto anchor = (GetKeyState(VK_CONTROL) & 0x8000) ? dragCenterLocal : dragAnchorLocal;
+        dragPreview = resizePose(dragOriginal, dragHandleLocal, anchor, dragAxisX, dragAxisY,
+                                 {local.X - dragLocal.X, local.Y - dragLocal.Y},
                                  (GetKeyState(VK_SHIFT) & 0x8000) != 0);
     } else if (dragTransform == 2) {
         auto a = std::hypot(dragLocal.X - dragOriginal.x, dragLocal.Y - dragOriginal.y);

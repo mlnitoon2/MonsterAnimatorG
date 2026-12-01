@@ -3158,8 +3158,9 @@ void placeSprite(POINT point) {
     status(L"Position key created on the current frame.");
 }
 void bindSelectedMesh() {
-    if (spriteIndex < 0) {
-        throw std::runtime_error("Select a sprite.");
+    auto selected = selectedTarget();
+    if (!selected || selected->bone) {
+        throw std::runtime_error("Select the actual leg sprite in Sprites before clicking Bind bend.");
     }
     BOOL a = FALSE, b = FALSE;
     auto first = GetDlgItemInt(mainWindow, MeshFirst, &a, FALSE),
@@ -3189,8 +3190,9 @@ void bindSelectedMesh() {
     dirty = true;
     refreshTimeline();
     SendDlgItemMessageW(mainWindow, MeshEdit, CB_SETCURSEL, rigid ? 0 : 1, 0);
-    status(rigid ? L"Rigid joint bound. Each half rotates with its bone; Pose to animate."
-                 : L"Mesh bound. Drag vertices in the rig, or select Paint weights.");
+    status((rigid ? L"Rigid split bound: " : L"Mesh bound: ") +
+           wide(model.sprites[spriteIndex].name) + L" (" + wide(model.bones[first - 1].name) +
+           L" / " + wide(model.bones[second - 1].name) + L"). Save BIN to retain the binding.");
 }
 void clearSelectedMesh() {
     if (spriteIndex < 0) {
@@ -3863,7 +3865,9 @@ bool beginDrag(POINT point) {
                 float d = std::hypot(point.x - ax - u * dx, point.y - ay - u * dy);
                 if (d < best) {
                     best = d;
-                    target = mag::Target{true, parent};
+                    // A segment leaving the master must not rotate the entire rig.
+                    // For other segments, the proximal joint controls the segment.
+                    target = mag::Target{true, model.bones[parent].parent == mag::noBone ? i : parent};
                     handleMode = 1;
                 }
             }
@@ -3912,11 +3916,10 @@ bool beginDrag(POINT point) {
     }
     const auto picked = *target;
     if (!editOffsets) {
-        // A joint is the endpoint of its parent's segment. Rotate that parent,
-        // not the child's local translation. Attached art drives its own bone.
+        // Joint clicks rotate the actual selected joint, never its parent.
+        // At the pivot there is no useful angular lever, so use relative drag distance.
         if (jointHit && target->bone && model.bones[target->index].parent != mag::noBone) {
-            target = mag::Target{true, model.bones[target->index].parent};
-            handleMode = 1;
+            handleMode = 5;
         } else if (artHit && !target->bone && model.sprites[target->index].bone != mag::noBone) {
             target = mag::Target{true, model.sprites[target->index].bone};
             handleMode = 1;
@@ -3991,7 +3994,14 @@ void moveDrag(POINT point) {
     auto v = canvasPoint(point);
     auto local = dragParent.inverse(v.X, v.Y);
     dragPreview = dragOriginal;
-    if (dragTransform == 1) {
+    if (dragTransform == 5) {
+        const auto r = rigRect();
+        const float pixels = (local.X - dragLocal.X) * r.Width / model.width;
+        dragPreview.rotation += pixels * 0.025f;
+        if (GetKeyState(VK_SHIFT) & 0x8000) {
+            dragPreview.rotation = std::round(dragPreview.rotation / (pi / 12)) * (pi / 12);
+        }
+    } else if (dragTransform == 1) {
         auto angle = std::atan2(local.Y - dragOriginal.y, local.X - dragOriginal.x);
         if (std::hypot(local.X - dragOriginal.x, local.Y - dragOriginal.y) < 0.001f) {
             return;
@@ -5782,7 +5792,7 @@ void createUI() {
                    L"Rigid horizontal (elbow)"}) {
         SendDlgItemMessageW(mainWindow, MeshAxis, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(n));
     }
-    SendDlgItemMessageW(mainWindow, MeshAxis, CB_SETCURSEL, 0, 0);
+    SendDlgItemMessageW(mainWindow, MeshAxis, CB_SETCURSEL, 2, 0);
     label(RigidSplitLabel, L"Rigid split (auto or 0.01-0.99)");
     edit(RigidSplit, L"auto");
     button(MeshBind, L"Bind bend");
@@ -7347,7 +7357,7 @@ int smokeTest(HWND w, const fs::path& fixture) {
     if (std::abs(model.frames[30].bones[0].x - base.x) > 0.001f || frameIndex != 30) {
         return 133;
     }
-    // Drag the child's endpoint, not its offset. Parent rotates and child art follows.
+    // Drag a child joint: its own rotation changes, without rotating the master.
     auto r = rigRect();
     auto oldWorld = worldBones(model.frames[30]);
     auto oldChild = model.frames[30].bones[2];
@@ -7355,14 +7365,12 @@ int smokeTest(HWND w, const fs::path& fixture) {
     float scale = r.Width / model.width;
     POINT joint{LONG(std::lround(r.X + oldWorld[2].x * scale)),
                 LONG(std::lround(r.Y + oldWorld[2].y * scale))};
-    POINT rotated{
-        LONG(std::lround(r.X + (oldWorld[0].x - (oldWorld[2].y - oldWorld[0].y)) * scale)),
-        LONG(std::lround(r.Y + (oldWorld[0].y + (oldWorld[2].x - oldWorld[0].x)) * scale))};
+    POINT rotated{joint.x + 40, joint.y};
     boneIndex = 2;
     renameBone = true;
     refreshTimeline();
-    if (!beginDrag(joint) || !dragTarget || !dragTarget->bone || dragTarget->index != 0 ||
-        dragTransform != 1 || !selectedTarget() || !selectedTarget()->bone ||
+    if (!beginDrag(joint) || !dragTarget || !dragTarget->bone || dragTarget->index != 2 ||
+        dragTransform != 5 || !selectedTarget() || !selectedTarget()->bone ||
         selectedTarget()->index != 2) {
         return 136;
     }
@@ -7371,13 +7379,14 @@ int smokeTest(HWND w, const fs::path& fixture) {
     ReleaseCapture();
     auto newWorld = worldBones(model.frames[30]);
     auto newChild = model.frames[30].bones[2];
-    if (std::abs(model.frames[30].bones[0].rotation - base.rotation) < 0.5f ||
+    if (std::abs(model.frames[30].bones[0].rotation - base.rotation) > 0.001f ||
+        std::abs(newChild.rotation - oldChild.rotation) < 0.5f ||
         oldChild.x != newChild.x || oldChild.y != newChild.y) {
         return 137;
     }
     auto newArt = model.frames[30].sprites[0].pose;
     if (newArt.x != oldArt.x || newArt.y != oldArt.y || newArt.rotation != oldArt.rotation ||
-        std::abs(newWorld[2].a - oldWorld[2].a) < 0.5f) {
+        std::abs(newWorld[2].a - oldWorld[2].a) < 0.25f) {
         return 138;
     }
     if (std::abs(std::hypot(newWorld[2].x - newWorld[0].x, newWorld[2].y - newWorld[0].y) -

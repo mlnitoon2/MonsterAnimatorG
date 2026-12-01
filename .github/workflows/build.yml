@@ -81,7 +81,11 @@ jobs:
           $url = "https://github.com/godotengine/godot/releases/download/4.4.1-stable/Godot_v4.4.1-stable_win64.exe.zip"
           Invoke-WebRequest $url -OutFile godot.zip
           Invoke-WebRequest "https://github.com/godotengine/godot/releases/download/4.4.1-stable/SHA512-SUMS.txt" -OutFile godot-checksums.txt
-          $matches = @(Get-Content godot-checksums.txt | Where-Object { $_ -match '^[0-9a-fA-F]{128}\s+\*?Godot_v4\.4\.1-stable_win64\.exe\.zip
+          $checksumLines = @(Get-Content godot-checksums.txt | Where-Object { $_ -match '^[0-9a-fA-F]{128}\s+\*?(?:\./)?Godot_v4\.4\.1-stable_win64\.exe\.zip$' })
+          if ($checksumLines.Count -ne 1) { throw "Godot checksum missing or ambiguous" }
+          $expected = ($checksumLines[0] -split '\s+')[0]
+          if ((Get-FileHash godot.zip -Algorithm SHA512).Hash -ne $expected) { throw "Godot checksum mismatch" }
+          Expand-Archive godot.zip -DestinationPath godot-runtime
           Copy-Item MonsterAnimatorG.gd tests/godot/MonsterAnimatorG.gd
           $godot = Resolve-Path godot-runtime/Godot_v4.4.1-stable_win64_console.exe
           $fixture = Resolve-Path build/interop.bin
@@ -120,6 +124,7 @@ jobs:
           & $scanner -SignatureUpdate
           if ($LASTEXITCODE -ne 0) { throw "Defender intelligence update failed" }
           Get-MpComputerStatus | Select-Object AMEngineVersion, AntivirusSignatureVersion, AntivirusSignatureLastUpdated | Format-List
+          $beforeScan = (Get-FileHash MonsterAnimatorG.zip -Algorithm SHA256).Hash
           foreach ($target in @('dist', 'MonsterAnimatorG.zip', 'verify-package')) {
             $path = (Resolve-Path $target).Path
             # Custom scans with remediation disabled scan archives and ignore exclusions.
@@ -131,6 +136,7 @@ jobs:
             if ((Get-FileHash "dist/$name").Hash -ne (Get-FileHash "verify-package/$name").Hash) { throw "Package changed during scan" }
           }
           $hash = (Get-FileHash MonsterAnimatorG.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($hash -ne $beforeScan) { throw "ZIP changed during scan" }
           "$hash  MonsterAnimatorG.zip" | Set-Content MonsterAnimatorG.zip.sha256 -Encoding ascii
           Write-Host "Verified ZIP SHA-256: $hash"
 

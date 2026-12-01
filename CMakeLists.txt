@@ -12,7 +12,7 @@ if(NOT ZLIB_FOUND)
     include(FetchContent)
     set(ZLIB_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
     FetchContent_Declare(zlib GIT_REPOSITORY https://github.com/madler/zlib.git
-        GIT_TAG 51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf # zlib v1.3.1)
+        GIT_TAG 51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf) # zlib v1.3.1
     FetchContent_MakeAvailable(zlib)
     set(MAG_ZLIB zlibstatic)
     target_include_directories(zlibstatic PUBLIC "$<BUILD_INTERFACE:${zlib_SOURCE_DIR}>" "$<BUILD_INTERFACE:${zlib_BINARY_DIR}>")

@@ -145,7 +145,9 @@ float easeValue(const Curve& c, float t) {
     if (c.ease == Ease::Hold) {
         return 0;
     }
-    if(c.ease==Ease::SmoothBezier)return t*t*(3-2*t); // standalone preview; tracks use sampleSegment
+    if (c.ease == Ease::SmoothBezier) {
+        return t * t * (3 - 2 * t); // standalone preview; tracks use sampleSegment
+    }
     if (c.ease == Ease::Linear) {
         return t;
     }
@@ -184,34 +186,51 @@ Pose interpolate(const Pose& a, const Pose& b, float t) {
             std::clamp(std::lerp(a.opacity, b.opacity, t), 0.0f, 1.0f)};
 }
 
-Pose sampleSegment(const KeyTrack& keys,KeyTrack::const_iterator left,KeyTrack::const_iterator right,std::size_t frame){
-    if(frame<=left->first)return *left->second;
-    if(frame>=right->first)return *right->second;
-    const auto curve=keys.curve(left->first);
-    const double h=double(right->first-left->first),u=double(frame-left->first)/h;
-    if(curve.ease!=Ease::SmoothBezier)return interpolate(*left->second,*right->second,easeValue(curve,float(u)));
+Pose sampleSegment(const KeyTrack& keys, KeyTrack::const_iterator left,
+                   KeyTrack::const_iterator right, std::size_t frame) {
+    if (frame <= left->first) {
+        return *left->second;
+    }
+    if (frame >= right->first) {
+        return *right->second;
+    }
+    const auto curve = keys.curve(left->first);
+    const double h = double(right->first - left->first), u = double(frame - left->first) / h;
+    if (curve.ease != Ease::SmoothBezier) {
+        return interpolate(*left->second, *right->second, easeValue(curve, float(u)));
+    }
     // Shape-preserving cubic Bezier (Hermite form). Adjacent smooth segments
     // share the same time derivative, including unevenly spaced keys.
-    auto tangent=[](double a,double b,double ha,double hb){
-        if(a==0||b==0||std::signbit(a)!=std::signbit(b))return 0.0;
-        double w1=2*hb+ha,w2=hb+2*ha;return (w1+w2)/(w1/a+w2/b);
+    auto tangent = [](double a, double b, double ha, double hb) {
+        if (a == 0 || b == 0 || std::signbit(a) != std::signbit(b)) {
+            return 0.0;
+        }
+        double w1 = 2 * hb + ha, w2 = hb + 2 * ha;
+        return (w1 + w2) / (w1 / a + w2 / b);
     };
-    auto channel=[&](float Pose::*member){
-        double y0=(*left->second).*member,y1=(*right->second).*member,d=(y1-y0)/h,m0=0,m1=0;
-        if(left!=keys.begin()){
-            auto prev=std::prev(left);
-            if(prev->second&&keys.curve(prev->first).ease==Ease::SmoothBezier){
-                double hp=double(left->first-prev->first);m0=tangent((y0-((*prev->second).*member))/hp,d,hp,h);
+    auto channel = [&](float Pose::*member) {
+        double y0 = (*left->second).*member, y1 = (*right->second).*member, d = (y1 - y0) / h,
+               m0 = 0, m1 = 0;
+        if (left != keys.begin()) {
+            auto prev = std::prev(left);
+            if (prev->second && keys.curve(prev->first).ease == Ease::SmoothBezier) {
+                double hp = double(left->first - prev->first);
+                m0 = tangent((y0 - ((*prev->second).*member)) / hp, d, hp, h);
             }
         }
-        auto next=std::next(right);
-        if(next!=keys.end()&&next->second&&keys.curve(right->first).ease==Ease::SmoothBezier){
-            double hn=double(next->first-right->first);m1=tangent(d,(((*next->second).*member)-y1)/hn,h,hn);
+        auto next = std::next(right);
+        if (next != keys.end() && next->second &&
+            keys.curve(right->first).ease == Ease::SmoothBezier) {
+            double hn = double(next->first - right->first);
+            m1 = tangent(d, (((*next->second).*member) - y1) / hn, h, hn);
         }
-        double v=1-u;
-        return float(v*v*v*y0+3*v*v*u*(y0+h*m0/3)+3*v*u*u*(y1-h*m1/3)+u*u*u*y1);
+        double v = 1 - u;
+        return float(v * v * v * y0 + 3 * v * v * u * (y0 + h * m0 / 3) +
+                     3 * v * u * u * (y1 - h * m1 / 3) + u * u * u * y1);
     };
-    return {channel(&Pose::x),channel(&Pose::y),channel(&Pose::rotation),channel(&Pose::scaleX),channel(&Pose::scaleY),std::clamp(channel(&Pose::opacity),0.0f,1.0f)};
+    return {channel(&Pose::x),        channel(&Pose::y),
+            channel(&Pose::rotation), channel(&Pose::scaleX),
+            channel(&Pose::scaleY),   std::clamp(channel(&Pose::opacity), 0.0f, 1.0f)};
 }
 std::optional<Pose> poseAt(const Animation& a, Target target, std::size_t frame) {
     const auto& f = a.frames.at(frame);
@@ -277,7 +296,7 @@ void bakeTrack(Animation& a, Target target, const KeyTrack& keys) {
         if (next != keys.end() && next != prev && i >= prev->first) {
             p = (!prev->second || !next->second)
                     ? prev->second
-                    : std::optional<Pose>(sampleSegment(keys,prev,next,i));
+                    : std::optional<Pose>(sampleSegment(keys, prev, next, i));
         }
         auto& f = a.frames[i];
         if (target.bone) {
@@ -523,7 +542,7 @@ KeyTrack limitRotation(const Animation& a, std::uint32_t bone, const KeyTrack& k
         }
         bool overshoot = false;
         for (auto frame = it->first + 1; frame < next->first; ++frame) {
-            auto p=sampleSegment(limited,it,next,frame);
+            auto p = sampleSegment(limited, it, next, frame);
             if (p.rotation < minimum || p.rotation > maximum) {
                 overshoot = true;
                 break;
@@ -533,7 +552,7 @@ KeyTrack limitRotation(const Animation& a, std::uint32_t bone, const KeyTrack& k
             continue;
         }
         for (auto frame = it->first + 1; frame < next->first; ++frame) {
-            auto p=sampleSegment(limited,it,next,frame);
+            auto p = sampleSegment(limited, it, next, frame);
             p.rotation = std::clamp(p.rotation, minimum, maximum);
             sample[frame] = p;
             sample.curves[frame] = {};

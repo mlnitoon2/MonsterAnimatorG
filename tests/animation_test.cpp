@@ -26,15 +26,26 @@ int main(int argc, char** argv) {
     }
     a.boneKeys[0].curves[0] = {mag::Ease::Bezier, mag::Direction::OutIn, 0.2f, -0.5f, 0.8f, 1.5f};
     // Smooth tracks share tangents through unevenly spaced intermediate keys.
-    mag::KeyTrack smooth{{0,mag::Pose{}},{20,mag::Pose{20,10,0.5f,1,1,1}},{50,mag::Pose{50,25,1.0f,1,1,0.5f}}};
-    smooth.curves[0]=smooth.curves[20]={mag::Ease::SmoothBezier};
-    auto mid=smooth.find(20),first=smooth.begin(),last=smooth.find(50);
-    auto left=mag::sampleSegment(smooth,first,mid,19),right=mag::sampleSegment(smooth,mid,last,21);
-    if(std::abs((20-left.x)-(right.x-20))>0.15f||left.x>=20||right.x<=20)return 151;
-    auto spline=a;spline.frames.resize(51,a.frames[0]);spline.boneKeys[0]=smooth;
-    mag::bakeTrack(spline,{true,0},smooth);
-    auto decodedSpline=mag::decode(mag::encode(spline));
-    if(decodedSpline.boneKeys[0].curve(20).ease!=mag::Ease::SmoothBezier||decodedSpline.frames[20].bones[0].x!=20||decodedSpline.frames[21].bones[0].x!=right.x)return 152;
+    mag::KeyTrack smooth{{0, mag::Pose{}},
+                         {20, mag::Pose{20, 10, 0.5f, 1, 1, 1}},
+                         {50, mag::Pose{50, 25, 1.0f, 1, 1, 0.5f}}};
+    smooth.curves[0] = smooth.curves[20] = {mag::Ease::SmoothBezier};
+    auto mid = smooth.find(20), first = smooth.begin(), last = smooth.find(50);
+    auto left = mag::sampleSegment(smooth, first, mid, 19),
+         right = mag::sampleSegment(smooth, mid, last, 21);
+    if (std::abs((20 - left.x) - (right.x - 20)) > 0.15f || left.x >= 20 || right.x <= 20) {
+        return 151;
+    }
+    auto spline = a;
+    spline.frames.resize(51, a.frames[0]);
+    spline.boneKeys[0] = smooth;
+    mag::bakeTrack(spline, {true, 0}, smooth);
+    auto decodedSpline = mag::decode(mag::encode(spline));
+    if (decodedSpline.boneKeys[0].curve(20).ease != mag::Ease::SmoothBezier ||
+        decodedSpline.frames[20].bones[0].x != 20 ||
+        decodedSpline.frames[21].bones[0].x != right.x) {
+        return 152;
+    }
     const auto data = mag::encode(a);
     const auto b = mag::decode(data);
     if (b.builddate != a.builddate || b.creationdate != a.creationdate || b.loop ||

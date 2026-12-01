@@ -575,7 +575,9 @@ Frame constrainedFrame(const Animation& a, std::size_t frame,
         }
         auto p = *prev->second;
         if (next != keys.end() && next->second) {
-            auto sample=sampleSegment(keys,prev,next,frame);p.x=sample.x;p.y=sample.y;
+            auto sample = sampleSegment(keys, prev, next, frame);
+            p.x = sample.x;
+            p.y = sample.y;
         }
         auto solution = solveFrame(a, f, tip, p.x, p.y, p.opacity > 0.5f);
         auto mid = a.bones.at(tip).parent, root = a.bones.at(mid).parent;
@@ -595,7 +597,9 @@ void trimIKTrack(KeyTrack& keys, std::size_t count) {
         if (previous->second && next->second) {
             for (auto frame = previous->first + 1; frame < count; ++frame) {
                 auto value = *previous->second;
-                auto sample=sampleSegment(keys,previous,next,frame);value.x=sample.x;value.y=sample.y;
+                auto sample = sampleSegment(keys, previous, next, frame);
+                value.x = sample.x;
+                value.y = sample.y;
                 keys[frame] = value;
                 keys.curves[frame] = {};
             }

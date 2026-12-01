@@ -17,7 +17,8 @@ void changePivot(Animation& a, std::uint32_t sprite, float x, float y, KeyTrack&
 
 Pose interpolate(const Pose& a, const Pose& b, float t);
 // Sample a segment using neighboring authored keys for continuous auto-Bezier tangents.
-Pose sampleSegment(const KeyTrack& keys, KeyTrack::const_iterator left, KeyTrack::const_iterator right, std::size_t frame);
+Pose sampleSegment(const KeyTrack& keys, KeyTrack::const_iterator left,
+                   KeyTrack::const_iterator right, std::size_t frame);
 std::optional<Pose> poseAt(const Animation& a, Target target, std::size_t frame);
 KeyTrack captureTrack(const Animation& a, Target target);
 void bakeTrack(Animation& a, Target target, const KeyTrack& keys);

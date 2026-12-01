@@ -292,6 +292,24 @@ int main(int argc, char** argv) {
             return 35;
         }
     }
+    // Two independent legs must keep their feet planted without rotating the master.
+    mag::Clip legs{"legs",{}};
+    auto& la=legs.animation;
+    la.bones={{"master",mag::noBone},{"left hip",0},{"left knee",1},{"left foot",2},{"right hip",0},{"right knee",4},{"right foot",5}};
+    la.frames={{{mag::Pose{},mag::Pose{-5,0},mag::Pose{0,10},mag::Pose{0,10},mag::Pose{5,0},mag::Pose{0,10},mag::Pose{0,10}},{} }};
+    auto l=mag::footTarget(la,la.frames[0],3),r=mag::footTarget(la,la.frames[0],6);
+    la.frames.push_back(la.frames[0]);la.frames[1].bones[0].y=5;
+    legs.ik[3][0]=l;legs.ik[6][0]=r;
+    auto crouch=mag::constrainedFrame(la,1,legs.ik);
+    auto left=mag::footTarget(la,crouch,3),right=mag::footTarget(la,crouch,6);
+    if(std::hypot(left.x-l.x,left.y-l.y)>0.001f||std::hypot(right.x-r.x,right.y-r.y)>0.001f||crouch.bones[0].rotation!=0||crouch.bones[0].y!=5)return 160;
+    auto moved=r;moved.x+=3;legs.ik[6][1]=moved;
+    auto step=mag::footTarget(la,mag::constrainedFrame(la,1,legs.ik),6);
+    if(std::hypot(step.x-moved.x,step.y-moved.y)>0.001f)return 161;
+    mag::Clip direct{"direct",arm};
+    auto newTip=mag::prepareFootChain(direct,2);
+    auto knee=direct.animation.bones[newTip].parent,upper=direct.animation.bones[knee].parent;
+    if(direct.animation.bones.size()!=4||direct.animation.bones[upper].parent!=0)return 162;
     auto far = mag::solveIK(arm, 0, 2, 100, 0, false);
     if (far.reachable || std::abs(far.root.rotation) > 0.001f ||
         std::abs(far.middle.rotation) > 0.001f) {

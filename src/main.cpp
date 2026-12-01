@@ -231,7 +231,8 @@ enum Id {
     SmoothTrack,
     SmoothClip,
     SmoothChannel,
-    RigidSplit, RigidSplitLabel
+    RigidSplit, RigidSplitLabel,
+    PinFoot, FootHint
 };
 struct Sheet {
     std::unique_ptr<Bitmap> bitmap;
@@ -275,6 +276,10 @@ RECT waveView{};
 float bpm = 120;
 std::string audioPath; // Session-only absolute WAV path.
 std::map<std::uint32_t, mag::KeyTrack> ikTracks;
+int footDrag=-1;
+mag::KeyTrack footBefore;
+mag::Pose footStart,footPreview;
+PointF footMouse{};
 std::vector<mag::MeshBinding> meshes;
 std::vector<mag::FollowBinding> follows;
 std::string placementParent;
@@ -556,7 +561,7 @@ LRESULT CALLBACK checkProc(HWND w, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, DWO
 void applyTheme() {
     BOOL dark = darkTheme ? TRUE : FALSE;
     DwmSetWindowAttribute(mainWindow, 20, &dark, sizeof(dark));
-    for (int id = NewFile; id <= RigidSplitLabel; ++id) {
+    for (int id = NewFile; id <= FootHint; ++id) {
         auto c = GetDlgItem(mainWindow, id);
         if (c) {
             SetWindowTheme(c, darkTheme ? L"DarkMode_Explorer" : L"Explorer", nullptr);
@@ -589,7 +594,7 @@ void repaint() {
                   : ikMode       ? L"CANVAS / Place IK target"
                   : rigOffsets() ? L"RIG OFFSETS / Adjust joints and artwork"
                                  : L"POSE / Drag limb to rotate; root to move");
-    if(playing||dragTarget||scrubbingTimeline||meshDrag>=0){
+    if(playing||dragTarget||scrubbingTimeline||meshDrag>=0||footDrag>=0){
         InvalidateRect(mainWindow,&rigView,FALSE);InvalidateRect(mainWindow,&dopeView,FALSE);
         if(waveView.bottom>waveView.top)InvalidateRect(mainWindow,&waveView,FALSE);
         return;
@@ -920,6 +925,9 @@ void refreshInspector() {
     EnableWindow(GetDlgItem(mainWindow, UnbindSprite),
                  target && !target->bone && !playing &&
                      model.sprites[target->index].bone != mag::noBone);
+    bool canPin=target&&target->bone&&model.bones[target->index].parent!=mag::noBone&&model.bones[model.bones[target->index].parent].parent!=mag::noBone;
+    EnableWindow(GetDlgItem(mainWindow,PinFoot),canPin&&!playing);
+    set(FootHint,canPin?L"Pin foot: drag the gold target to animate its position.":L"Select a foot joint below a knee and upper bone.");
     EnableWindow(GetDlgItem(mainWindow, ConnectRoots),
                  target && target->bone && model.bones[target->index].parent == mag::noBone &&
                      !playing &&
@@ -2884,28 +2892,79 @@ void attachSprite() {
                ? L"Sprite unbound."
                : L"Sprite bound: it inherits bone motion, rotation, scale and opacity.");
 }
-void applyIK(POINT point) {
-    if (boneIndex < 0) {
-        throw std::runtime_error("Select an end joint with two ancestors.");
+std::optional<mag::Pose> sampledFoot(const mag::KeyTrack& keys,std::size_t frame){
+    auto next=keys.upper_bound(frame);if(next==keys.begin())return {};
+    auto prev=std::prev(next);if(!prev->second)return {};
+    auto p=*prev->second;
+    if(next!=keys.end()&&next->second){auto v=mag::sampleSegment(keys,prev,next,frame);p.x=v.x;p.y=v.y;}
+    return p;
+}
+void pinSelectedFoot(std::optional<PointF> position={}){
+    if(boneIndex<0||!renameBone)throw std::runtime_error("Select the foot end joint in the Bones list.");
+    auto next=savedProject();auto& c=next.clips[next.active];
+    auto tipName=c.animation.bones[boneIndex].name;
+    auto tip=mag::prepareFootChain(c,static_cast<std::uint32_t>(boneIndex));
+    auto sample=mag::constrainedFrame(c.animation,frameIndex,c.ik);
+    auto p=mag::footTarget(c.animation,sample,tip);
+    if(position){p.x=position->X;p.y=position->Y;}
+    // Pin from the current frame onwards, with independent world-space coordinates.
+    c.ik[tip][frameIndex]=p;
+    c.ik[tip].curves[frameIndex]={mag::Ease::Linear};
+    (void)mag::constrainedFrame(c.animation,frameIndex,c.ik);
+    mag::syncSharedRig(next,next.active);
+    remember();project=std::move(next);activateClip(project.active,true);
+    for(int i=0;i<static_cast<int>(model.bones.size());++i)if(model.bones[i].name==tipName)boneIndex=i;
+    renameBone=true;enterPoseMode();refreshLists();refreshTimeline();dirty=true;
+    status(L"Foot pinned in stage space. Drag its gold target; move master to bend the leg.");
+}
+void applyIK(POINT point){
+    auto r=rigRect();PointF pos{(point.x-r.X)*model.width/r.Width,(point.y-r.Y)*model.height/r.Height};
+    pinSelectedFoot(pos);
+}
+bool beginFootDrag(POINT p){
+    if(boneMode||rigOffsets()||SendDlgItemMessageW(mainWindow,PreviewMode,CB_GETCURSEL,0,0)!=0)return false;
+    auto r=rigRect();int closest=-1;float distance=12;
+    for(const auto& [tip,keys]:ikTracks)if(auto target=sampledFoot(keys,frameIndex)){
+        float d=std::hypot(p.x-r.X-target->x*r.Width/model.width,p.y-r.Y-target->y*r.Height/model.height);
+        if(d<distance){closest=static_cast<int>(tip);distance=d;footStart=*target;}
     }
-    auto r = rigRect();
-    auto tip = static_cast<std::uint32_t>(boneIndex);
-    mag::Pose target;
-    target.x = (point.x - r.X) * model.width / r.Width;
-    target.y = (point.y - r.Y) * model.height / r.Height;
-    target.opacity = IsDlgButtonChecked(mainWindow, IKFlip) == BST_CHECKED ? 1.0f : 0.0f;
-    auto solution = mag::solveIK(model, frameIndex, tip, target.x, target.y, target.opacity > 0.5f);
-    auto next = ikTracks;
-    next[tip][frameIndex] = target;
-    next[tip].curves[frameIndex] = graphCurve();
-    (void)mag::constrainedFrame(model, frameIndex, next);
-    remember();
-    ikTracks = std::move(next);
-    dirty = true;
-    refreshTimeline();
-    status(solution.reachable
-               ? L"Persistent IK target keyed. Interpolates through subsequent frames."
-               : L"IK target keyed outside reach; solver clamps the limb.");
+    if(closest<0)return false;
+    footDrag=closest;footBefore=ikTracks[closest];footPreview=footStart;
+    footMouse=PointF((p.x-r.X)*model.width/r.Width,(p.y-r.Y)*model.height/r.Height);
+    boneIndex=closest;renameBone=true;ikMode=false;refreshLists();refreshTimeline();SetCapture(mainWindow);return true;
+}
+void moveFootDrag(POINT point){
+    if(footDrag<0)return;
+    auto r=rigRect();footPreview=footStart;
+    footPreview.x+=(point.x-r.X)*model.width/r.Width-footMouse.X;
+    footPreview.y+=(point.y-r.Y)*model.height/r.Height-footMouse.Y;
+    auto& k=ikTracks[footDrag];k[frameIndex]=footPreview;
+    if(!footBefore.contains(frameIndex)){
+        auto it=footBefore.upper_bound(frameIndex);
+        if(it!=footBefore.begin())k.curves[frameIndex]=footBefore.curve(std::prev(it)->first);
+    }
+    repaint();
+}
+void finishFootDrag(bool commit){
+    if(footDrag<0)return;
+    auto id=footDrag;footDrag=-1;ikTracks[id]=std::move(footBefore);
+    if(commit&&(footPreview.x!=footStart.x||footPreview.y!=footStart.y)){
+        auto keys=ikTracks[id];
+        auto it=keys.upper_bound(frameIndex);
+        if(!keys.contains(frameIndex)&&it!=keys.begin())keys.curves[frameIndex]=keys.curve(std::prev(it)->first);
+        keys[frameIndex]=footPreview;
+        auto next=ikTracks;next[id]=keys;
+        (void)mag::constrainedFrame(model,frameIndex,next);
+        remember();ikTracks[id]=std::move(keys);dirty=true;refreshTimeline();
+        status(L"Foot target key recorded.");
+    }else repaint();
+}
+void flipFootBend(){
+    if(boneIndex<0)return;
+    auto it=ikTracks.find(boneIndex);if(it==ikTracks.end())return;
+    auto p=sampledFoot(it->second,frameIndex);if(!p)return;
+    remember();p->opacity=p->opacity>0.5f?0:1;it->second[frameIndex]=*p;
+    dirty=true;refreshTimeline();status(L"IK bend direction flipped.");
 }
 void releaseIK() {
     if (boneIndex < 0 || !ikTracks.contains(static_cast<std::uint32_t>(boneIndex))) {
@@ -3201,6 +3260,9 @@ void connectSelectedRoots() {
     auto next = savedProject();
     auto& active = next.clips[next.active];
     auto name = active.animation.bones[target->index].name;
+    std::size_t cleaned=0;
+    // Linked clips must keep an identical topology; only clean standalone rigs.
+    if(!active.sharedRig)cleaned=mag::cleanRootConnectors(active,target->index,frameIndex);
     for (std::size_t i = 0; i < next.clips.size(); ++i) {
         auto& c = next.clips[i];
         if (i != next.active && !(active.sharedRig && c.sharedRig)) {
@@ -3222,8 +3284,7 @@ void connectSelectedRoots() {
     SendDlgItemMessageW(mainWindow, GizmoMode, CB_SETCURSEL, 0, 0);
     refreshTimeline();
     dirty = true;
-    status(L"Connected all root chains to " + wide(name) +
-           L". Current pose retained; move the root to move the monster.");
+    status(L"Connected to "+wide(name)+L"; removed "+std::to_wstring(cleaned)+L" redundant connectors. Limb joints retained for IK.");
 }
 void applyStructure(bool reparent) {
     auto target = selectedTarget();
@@ -4716,28 +4777,9 @@ void draw(HDC dc,HRGN invalid=nullptr) {
     }
     if (preview != 1) {
         SolidBrush joint(Color(255, 80, 216, 240)), selected(Color(255, 248, 190, 80));
-        for (const auto& [tip, keys] : ikTracks) {
-            auto it = keys.upper_bound(frameIndex);
-            if (it == keys.begin()) {
-                continue;
-            }
-            --it;
-            if (!it->second) {
-                continue;
-            }
-            auto p = *it->second;
-            auto next = std::next(it);
-            if (next != keys.end() && next->second) {
-                auto t = mag::easeValue(keys.curve(it->first), float(frameIndex - it->first) /
-                                                                   float(next->first - it->first));
-                p.x = std::lerp(p.x, next->second->x, t);
-                p.y = std::lerp(p.y, next->second->y, t);
-            }
-            float x = r.X + p.x * scale, y = r.Y + p.y * scale;
-            g.DrawEllipse(&yellow, x - 7, y - 7, 14.0f, 14.0f);
-            if (tip < world.size()) {
-                g.DrawLine(&yellow, x, y, r.X + world[tip].x * scale, r.Y + world[tip].y * scale);
-            }
+        for(const auto& [tip,keys]:ikTracks)if(auto p=sampledFoot(keys,frameIndex)){
+            float x=r.X+p->x*scale,y=r.Y+p->y*scale;
+            if(tip<world.size())g.DrawLine(&yellow,x,y,r.X+world[tip].x*scale,r.Y+world[tip].y*scale);
         }
         for (std::size_t i = 0; i < world.size(); ++i) {
             const float x = r.X + world[i].x * scale, y = r.Y + world[i].y * scale;
@@ -4745,8 +4787,11 @@ void draw(HDC dc,HRGN invalid=nullptr) {
             if (p != mag::noBone) {
                 g.DrawLine(&cyan, r.X + world[p].x * scale, r.Y + world[p].y * scale, x, y);
             }
-            g.FillEllipse(i == static_cast<std::size_t>(boneIndex) ? &selected : &joint, x - 5,
-                          y - 5, 10.0f, 10.0f);
+            if(p==mag::noBone||std::hypot(x-(r.X+world[p].x*scale),y-(r.Y+world[p].y*scale))>5||i==static_cast<std::size_t>(boneIndex))g.FillEllipse(i==static_cast<std::size_t>(boneIndex)?&selected:&joint,x-5,y-5,10.0f,10.0f);
+        }
+        for(const auto& [tip,keys]:ikTracks)if(auto p=sampledFoot(keys,frameIndex)){
+            float x=r.X+p->x*scale,y=r.Y+p->y*scale;SolidBrush pin(Color(255,244,180,83));Pen outline(Color(255,40,32,22),1.5f);
+            g.FillRectangle(&pin,x-7,y-7,14.0f,14.0f);g.DrawRectangle(&outline,x-7,y-7,14.0f,14.0f);g.DrawLine(&outline,x-4,y,x+4,y);g.DrawLine(&outline,x,y-4,x,y+4);
         }
     }
     if (preview == 0) {
@@ -4793,7 +4838,7 @@ void layout(int w, int h) {
             layoutBusy = false;
         }
     } guard;
-    bool visible[RigidSplitLabel - NewFile + 1]{};
+    bool visible[FootHint - NewFile + 1]{};
     bool inspectorContent = false;
     int contentTop = 0, contentBottom = h - 36;
     auto p = [&](int id, int x, int y, int width, int height = 27) {
@@ -4805,7 +4850,7 @@ void layout(int w, int h) {
             (y < contentTop || y + (height > 100 ? 28 : height) > contentBottom)) {
             return;
         }
-        if (id >= NewFile && id <= RigidSplitLabel) {
+        if (id >= NewFile && id <= FootHint) {
             visible[id - NewFile] = true;
         }
         RECT old{};
@@ -4967,7 +5012,7 @@ void layout(int w, int h) {
             pair(Recrop, TrimExisting);
         } else {
             lab(QuickBindLabel, 40);
-            one(ConnectRoots);
+            one(ConnectRoots);one(PinFoot);
         }
         one(DeleteObjectTool);
         break;
@@ -5006,7 +5051,7 @@ void layout(int w, int h) {
         pair(ParentField, ReparentTool);
         one(ConnectRoots);
         pair(LinkRig, SyncRig);
-        pair(IKFlip, IKRelease);
+        lab(FootHint,38);one(PinFoot);pair(IKFlip, IKRelease);
         lab(LimitLabel);
         pair(RotationMin, RotationMax);
         one(LimitApply);
@@ -5116,7 +5161,7 @@ void layout(int w, int h) {
     }
     set(DopeToggle, dopeMode ? L"Hide tracks" : L"Show tracks");
     p(Status, margin, h - 27, w - 20, 24);
-    for (int id = NewFile; id <= RigidSplitLabel; ++id) {
+    for (int id = NewFile; id <= FootHint; ++id) {
         if (!visible[id - NewFile]) {
             auto child = GetDlgItem(mainWindow, id);
             if (child && (GetWindowLongPtrW(child, GWL_STYLE) & WS_VISIBLE)) {
@@ -5128,7 +5173,7 @@ void layout(int w, int h) {
     refreshTabPaint();
 }
 void autoSave() {
-    if (!dirty || playing || dragTarget || dragging || dopeDrag || graphHandle || meshDrag >= 0 ||
+    if (!dirty || playing ||footDrag>=0|| dragTarget || dragging || dopeDrag || graphHandle || meshDrag >= 0 ||
         recoveryPath.empty()) {
         return;
     }
@@ -5299,6 +5344,7 @@ void setupTooltips() {
         {MeshWeight, L"Brush target: 0 = first bone; 1 = second bone."},
         {MeshReset, L"Reset geometry and weights to the original gradient."},
         {IKTool, L"Select end joint (two ancestors), then click a world-space target."},
+        {PinFoot,L"Pin the selected foot end joint at its current stage position. Drag gold targets to key them."},
         {IKRelease, L"Release persistent IK at this frame."},
         {DopeToggle, L"Drag-select keys. Shift-drag to move; Ctrl-wheel zoom; Shift-wheel pan."},
         {SelectionFilter, L"Choose whether viewport clicks select sprites, bones, or both."},
@@ -5546,7 +5592,7 @@ void createUI() {
     SendDlgItemMessageW(mainWindow, DockSelect, CB_SETCURSEL, dockMode, 0);
     add(LinkRig, L"BUTTON", L"Link rig", WS_TABSTOP | BS_AUTOCHECKBOX);
     button(SyncRig, L"Sync rig");
-    button(IKRelease, L"Release IK");
+    button(IKRelease,L"Release IK");button(PinFoot,L"Pin foot / IK");label(FootHint,L"Drag gold foot target");
     button(DopeToggle, dopeMode ? (dockMode == 2 ? L"Hide dope" : L"Sprite sheet") : L"Dope sheet");
     button(DopeCopy, L"Copy range");
     button(DopePaste, L"Paste range");
@@ -6140,11 +6186,10 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 SendDlgItemMessageW(w, MeshEdit, CB_SETCURSEL, 0, 0);
                 ikMode = true;
                 boneMode = placeMode = false;
-                status(L"Select tip bone in list; click target in rig. Shift/Control drag "
-                       L"rotates/scales in move mode.");
+                status(L"Select foot end joint, click Pin foot or click a target position. Drag gold targets to animate.");
                 break;
-            case IKFlip:
-                break;
+            case PinFoot:pinSelectedFoot();break;
+            case IKFlip:flipFootBend();break;
             case CopyRange:
                 copyRange();
                 break;
@@ -6414,6 +6459,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             if (PtInRect(&rigView, p) || PtInRect(&atlasView, p)) {
                 clearTimelineSelection();
             }
+            if(PtInRect(&rigView,p)&&beginFootDrag(p))return 0;
             if (PtInRect(&rigView, p) && beginMeshEdit(p)) {
                 return 0;
             }
@@ -6535,7 +6581,8 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return 0;
         case WM_MOUSEMOVE:
-            if (scrubbingTimeline) {
+            if(footDrag>=0)moveFootDrag({GET_X_LPARAM(lp),GET_Y_LPARAM(lp)});
+            else if (scrubbingTimeline) {
                 frameIndex = snapFrame(dopeFrame({GET_X_LPARAM(lp), GET_Y_LPARAM(lp)}));
                 showFrame();
             } else if (meshDrag >= 0) {
@@ -6571,7 +6618,8 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return 0;
         case WM_LBUTTONUP:
-            if (scrubbingTimeline) {
+            if(footDrag>=0){try{moveFootDrag({GET_X_LPARAM(lp),GET_Y_LPARAM(lp)});finishFootDrag(true);}catch(...){ReleaseCapture();throw;}ReleaseCapture();}
+            else if (scrubbingTimeline) {
                 scrubbingTimeline = false;
                 ReleaseCapture();
             } else if (meshDrag >= 0) {
@@ -6615,7 +6663,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return 0;
         case WM_CAPTURECHANGED:
-            scrubbingTimeline = false;
+            finishFootDrag(false);scrubbingTimeline = false;
             finishMeshEdit(false);
             splitting = false;
             dopeDrag = false;
@@ -7291,9 +7339,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             bool editing = lstrcmpiW(cls, L"Edit") == 0 || lstrcmpiW(cls, L"ComboBox") == 0 ||
                            lstrcmpiW(cls, L"ComboLBox") == 0;
             if (msg.wParam == VK_ESCAPE &&
-                (meshDrag >= 0 || graphHandle || dragTarget || dragging || panning || dopeDrag ||
+                (footDrag>=0||meshDrag >= 0 || graphHandle || dragTarget || dragging || panning || dopeDrag ||
                  splitting || scrubbingTimeline)) {
-                finishMeshEdit(false);
+                finishFootDrag(false);finishMeshEdit(false);
                 finishCurveDrag(false);
                 finishDrag(false);
                 dragging = panning = dopeDrag = dopeMoving = splitting = scrubbingTimeline = false;

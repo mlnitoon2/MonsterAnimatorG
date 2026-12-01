@@ -894,6 +894,77 @@ void connectRoots(Clip& clip, std::uint32_t root, std::size_t referenceFrame) {
         reparentBone(clip, id, parent);
     }
 }
+// Remove only genuinely redundant, unused connector roots. Never discard a knee,
+// an influencing joint, or an authored animated track merely because it is nearby.
+std::size_t cleanRootConnectors(Clip& clip,std::uint32_t root,std::size_t referenceFrame){
+    auto& a=clip.animation;ensureTracks(a);
+    check(root<a.bones.size()&&a.bones[root].parent==noBone&&referenceFrame<a.frames.size());
+    auto master=a.bones[root].name;
+    std::size_t removed=0;
+    for(;;){
+        bool changed=false;
+        for(std::uint32_t i=0;i<a.bones.size();++i){
+            if(a.bones[i].name==master||a.bones[i].parent!=noBone||a.boneKeys[i].size()!=1)continue;
+            auto n=a.bones[i].name;
+            if(std::any_of(a.sprites.begin(),a.sprites.end(),[&](const auto& s){return s.bone==i;})||
+               std::any_of(clip.meshes.begin(),clip.meshes.end(),[&](const auto& m){return m.firstBone==n||m.secondBone==n||m.parent==n;})||
+               std::any_of(clip.follows.begin(),clip.follows.end(),[&](const auto& f){return f.bone==n;})||!clip.ik.empty())continue;
+            std::uint32_t child=noBone;unsigned count=0;
+            for(std::uint32_t j=0;j<a.bones.size();++j)if(a.bones[j].parent==i){child=j;++count;}
+            if(count!=1)continue;
+            auto m=std::find_if(a.bones.begin(),a.bones.end(),[&](const auto& b){return b.name==master;});
+            auto masterId=static_cast<std::uint32_t>(m-a.bones.begin());
+            auto r=world(a,a.frames[referenceFrame],masterId),c=world(a,a.frames[referenceFrame],i),d=world(a,a.frames[referenceFrame],child);
+            const double tolerance=std::max(1.0,std::min(a.width,a.height)*0.015);
+            if(std::hypot(r.x-c.x,r.y-c.y)>tolerance||std::hypot(c.x-d.x,c.y-d.y)>tolerance)continue;
+            auto keys=rebaseBoneKeys(a,child,masterId,referenceFrame,a.boneKeys[child]);
+            bakeTrack(a,{true,child},keys);a.boneKeys[child]=std::move(keys);
+            reparentBone(clip,child,masterId);
+            auto old=std::find_if(a.bones.begin(),a.bones.end(),[&](const auto& b){return b.name==n;});
+            deleteBoneSubtree(clip,static_cast<std::uint32_t>(old-a.bones.begin()));
+            ++removed;changed=true;break;
+        }
+        if(!changed)break;
+    }
+    return removed;
+}
+std::uint32_t prepareFootChain(Clip& clip,std::uint32_t tip){
+    auto& a=clip.animation;ensureTracks(a);
+    check(tip<a.bones.size(),"Select a foot joint");
+    auto mid=a.bones[tip].parent;check(mid!=noBone,"Foot needs a knee and upper joint");
+    auto upper=a.bones[mid].parent;check(upper!=noBone,"Foot needs a knee and upper joint");
+    auto tipName=a.bones[tip].name;
+    if(a.bones[upper].parent==noBone){
+        // A private coincident upper joint isolates this limb from the master.
+        // Keep the master and existing knee; never solve by rotating the body.
+        check(a.bones.size()<1024,"Bone limit reached");
+        std::string name=a.bones[mid].name;
+        if(name.size()>980)name="limb";
+        name+=" IK upper";auto base=name;
+        for(unsigned n=2;std::any_of(a.bones.begin(),a.bones.end(),[&](const auto& b){return b.name==name;});++n)name=base+" "+std::to_string(n);
+        auto oldUpper=a.bones[upper].name,midName=a.bones[mid].name;
+        auto newId=static_cast<std::uint32_t>(a.bones.size());
+        a.bones.push_back({name,upper});a.boneKeys.push_back({{0,Pose{}}});
+        for(auto& f:a.frames)f.bones.push_back(Pose{});
+        // Rigid/smooth leg artwork already bound to master + knee now uses the private upper.
+        for(auto& m:clip.meshes)if(m.firstBone==oldUpper&&m.secondBone==midName)m.firstBone=name;
+        reparentBone(clip,mid,newId);
+        for(std::uint32_t i=0;i<a.bones.size();++i)if(a.bones[i].name==tipName){tip=i;break;}
+    }
+    mid=a.bones[tip].parent;upper=a.bones[mid].parent;
+    for(const auto& [other,keys]:clip.ik)if(other!=tip){
+        auto k=a.bones.at(other).parent;if(k==noBone)continue;auto u=a.bones[k].parent;
+        check(k!=mid&&k!=upper&&u!=mid&&u!=upper,"This IK chain shares a rotating bone with another foot. Use separate leg chains.");
+    }
+    return tip;
+}
+Pose footTarget(const Animation& a,const Frame& frame,std::uint32_t tip){
+    auto mid=a.bones.at(tip).parent;check(mid!=noBone,"Foot needs a knee");
+    auto upper=a.bones.at(mid).parent;check(upper!=noBone,"Foot needs an upper joint");
+    auto end=world(a,frame,tip);const auto& q=frame.bones[mid];const auto& e=frame.bones[tip];auto lower=local(q);
+    double x=lower.a*e.x+lower.c*e.y,y=lower.b*e.x+lower.d*e.y;
+    Pose p;p.x=float(end.x);p.y=float(end.y);p.opacity=q.x*y-q.y*x<0?1.0f:0.0f;return p;
+}
 KeyTrack moveKeys(const KeyTrack& track, std::size_t first, std::size_t last, int offset,
                   std::size_t frameCount) {
     check(first <= last, "Invalid key range");

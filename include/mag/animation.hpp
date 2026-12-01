@@ -74,7 +74,7 @@ struct Frame {
 struct Animation {
     std::uint64_t builddate = 0, creationdate = 0; // UTC Unix seconds.
     bool loop = true;
-    std::uint32_t fps = 30, width = 1, height = 1;
+    std::uint32_t fps = 24, width = 1, height = 1;
     std::vector<Atlas> atlases;
     std::vector<Bone> bones;
     std::vector<Sprite> sprites;

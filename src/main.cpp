@@ -571,6 +571,66 @@ LRESULT CALLBACK checkProc(HWND w, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, DWO
     }
     return result;
 }
+LRESULT CALLBACK darkSliderProc(HWND w, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR kind) {
+    if (darkTheme && msg == WM_ERASEBKGND) return 1;
+    if (darkTheme && msg == WM_PAINT) {
+        PAINTSTRUCT ps{};
+        HDC dc = BeginPaint(w, &ps);
+        RECT r{};
+        GetClientRect(w, &r);
+        auto fill = [&](RECT rect, COLORREF color) {
+            auto b = CreateSolidBrush(color);
+            FillRect(dc, &rect, b);
+            DeleteObject(b);
+        };
+        fill(r, RGB(29, 32, 39));
+        if (kind == 0) {
+            RECT channel{}, thumb{};
+            SendMessageW(w, TBM_GETCHANNELRECT, 0, reinterpret_cast<LPARAM>(&channel));
+            SendMessageW(w, TBM_GETTHUMBRECT, 0, reinterpret_cast<LPARAM>(&thumb));
+            LONG y = (r.top + r.bottom) / 2;
+            fill({channel.left, y - 2, channel.right, y + 2}, RGB(53, 61, 74));
+            fill({channel.left, y - 2, (thumb.left + thumb.right) / 2, y + 2}, RGB(49, 117, 132));
+            InflateRect(&thumb, -2, -2);
+            fill(thumb, IsWindowEnabled(w) ? RGB(100, 163, 174) : RGB(62, 70, 80));
+        } else {
+            bool vertical = kind == 2;
+            SCROLLINFO si{sizeof(si), SIF_ALL};
+            GetScrollInfo(w, SB_CTL, &si);
+            int length = vertical ? r.bottom : r.right;
+            int cross = vertical ? r.right : r.bottom;
+            int arrow = std::min(cross, length / 2);
+            int trackLength = std::max(0, length - 2 * arrow);
+            int total = std::max(1, si.nMax - si.nMin + 1);
+            int thumbLength = std::min(trackLength, std::max(12, int(double(trackLength) * si.nPage / total)));
+            int maxPos = std::max(1, total - int(si.nPage));
+            int pos = arrow + int(double(trackLength - thumbLength) * (si.nPos - si.nMin) / maxPos);
+            auto segment = [&](int a, int b, COLORREF color) {
+                fill(vertical ? RECT{2, a, cross - 2, b} : RECT{a, 2, b, cross - 2}, color);
+            };
+            segment(0, arrow, RGB(42, 48, 58));
+            segment(length - arrow, length, RGB(42, 48, 58));
+            segment(arrow, length - arrow, RGB(33, 38, 47));
+            segment(pos, pos + thumbLength, RGB(74, 86, 102));
+            SetBkMode(dc, TRANSPARENT);
+            SetTextColor(dc, RGB(165, 179, 193));
+            RECT a = vertical ? RECT{0, 0, cross, arrow} : RECT{0, 0, arrow, cross};
+            RECT b = vertical ? RECT{0, length-arrow, cross, length} : RECT{length-arrow, 0, length, cross};
+            DrawTextW(dc, vertical ? L"\u25B4" : L"\u25C2", 1, &a, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            DrawTextW(dc, vertical ? L"\u25BE" : L"\u25B8", 1, &b, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        }
+        EndPaint(w, &ps);
+        return 0;
+    }
+    auto result = DefSubclassProc(w, msg, wp, lp);
+    if (darkTheme && (msg == WM_LBUTTONDOWN || msg == WM_LBUTTONUP || msg == WM_MOUSEMOVE ||
+        msg == WM_KEYDOWN || msg == WM_KEYUP || msg == WM_ENABLE || msg == WM_SIZE ||
+        msg == SBM_SETSCROLLINFO || msg == SBM_SETPOS || msg == TBM_SETPOS || msg == TBM_SETRANGE ||
+        msg == TBM_SETRANGEMIN || msg == TBM_SETRANGEMAX)) {
+        InvalidateRect(w, nullptr, FALSE);
+    }
+    return result;
+}
 void applyTheme() {
     BOOL dark = darkTheme ? TRUE : FALSE;
     DwmSetWindowAttribute(mainWindow, 20, &dark, sizeof(dark));
@@ -646,6 +706,11 @@ HWND add(int id, const wchar_t* cls, const wchar_t* title, DWORD style = 0, DWOR
     }
     if (lstrcmpiW(cls, L"LISTBOX") == 0) {
         SendMessageW(c, LB_SETITEMHEIGHT, 0, 25);
+    }
+    if (lstrcmpiW(cls, TRACKBAR_CLASSW) == 0) {
+        SetWindowSubclass(c, darkSliderProc, 3, 0);
+    } else if (lstrcmpiW(cls, L"SCROLLBAR") == 0) {
+        SetWindowSubclass(c, darkSliderProc, 3, (style & SBS_VERT) ? 2 : 1);
     }
     return c;
 }
@@ -890,6 +955,19 @@ void refreshInspector() {
     }
     const auto target = selectedTarget();
     auto pose = target ? mag::poseAt(model, *target, frameIndex) : std::nullopt;
+    if (GetFocus() != GetDlgItem(mainWindow, SquashSlider)) {
+        float aspect = 1.0f;
+        for (std::uint32_t i = 0; i < model.bones.size(); ++i) {
+            if (model.bones[i].parent == mag::noBone) {
+                auto root = model.frames[frameIndex].bones[i];
+                if (std::abs(root.scaleX) > 1e-6f)
+                    aspect = std::sqrt(std::abs(root.scaleY / root.scaleX));
+                break;
+            }
+        }
+        SendDlgItemMessageW(mainWindow, SquashSlider, TBM_SETPOS, TRUE,
+                            std::clamp(int(std::lround(aspect * 100)), 80, 125));
+    }
     const auto p = pose.value_or(mag::Pose{});
     for (int id :
          {PosX, PosY, Angle, ScaleX, ScaleY, Opacity, SetKey, DeleteKey, PrevKey, NextKey}) {
@@ -974,7 +1052,7 @@ void refreshInspector() {
             curve = keys.curve(std::prev(it)->first);
         }
     }
-    SendDlgItemMessageW(mainWindow, CurveType, CB_SETCURSEL, static_cast<WPARAM>(curve.ease), 0);
+    SendDlgItemMessageW(mainWindow, CurveType, CB_SETCURSEL, 0, 0);
     SendDlgItemMessageW(mainWindow, CurveDir, CB_SETCURSEL, static_cast<WPARAM>(curve.direction),
                         0);
     set(BezierX1, decimal(curve.x1));
@@ -1344,6 +1422,7 @@ void reset() {
     model.width = 512;
     model.height = 512;
     mag::initialize(model);
+    model.fps = 24;
     model.frames.resize(60, model.frames.front());
     captureKeys();
     renameBone = false;
@@ -1741,6 +1820,21 @@ void activateClip(std::uint32_t index, bool keepWorkspace = false) {
     follows = clip.follows;
     meshDrag = meshVertex = -1;
     captureKeys();
+    auto normalize = [](mag::KeyTrack& keys, bool preserveHold) {
+        for (const auto& [frame, pose] : keys) {
+            if (!preserveHold || keys.curve(frame).ease != mag::Ease::Hold)
+                keys.curves[frame] = {mag::Ease::SmoothBezier};
+        }
+    };
+    for (std::uint32_t i = 0; i < boneKeys.size(); ++i) {
+        normalize(boneKeys[i], false);
+        mag::bakeTrack(model, {true, i}, boneKeys[i]);
+    }
+    for (std::uint32_t i = 0; i < spriteKeys.size(); ++i) {
+        normalize(spriteKeys[i], true);
+        mag::bakeTrack(model, {false, i}, spriteKeys[i]);
+    }
+    for (auto& [tip, keys] : ikTracks) normalize(keys, false);
     for (const auto& f : follows) {
         for (std::uint32_t i = 0; i < model.sprites.size(); ++i) {
             if (model.sprites[i].name == f.sprite) {
@@ -2303,13 +2397,14 @@ void createBone(POINT point) {
 void writeKey(mag::Target target, std::optional<mag::Pose> pose) {
     remember();
     auto& keys = track(target);
-    if (!keys.contains(frameIndex)) {
-        auto prev = keys.upper_bound(frameIndex);
-        keys.curves[frameIndex] = prev != keys.begin() ? keys.curve(std::prev(prev)->first)
-                                                       : mag::Curve{mag::Ease::SmoothBezier};
-    } else if (!keys.curves.contains(frameIndex)) {
-        keys.curves[frameIndex] = {mag::Ease::SmoothBezier};
+    // Both adjacent segments must use the spline, not just the newly written key.
+    auto prev = keys.lower_bound(frameIndex);
+    if (prev != keys.begin()) {
+        --prev;
+        if (target.bone || keys.curve(prev->first).ease != mag::Ease::Hold)
+            keys.curves[prev->first] = {mag::Ease::SmoothBezier};
     }
+    keys.curves[frameIndex] = {mag::Ease::SmoothBezier};
     keys[frameIndex] = pose;
     mag::bakeTrack(model, target, keys);
     dirty = true;
@@ -2371,19 +2466,7 @@ void applyRotationLimits() {
     status(L"Rotation limits baked into the selected bone track.");
 }
 mag::Curve readCurve() {
-    mag::Curve c;
-    const auto e = SendDlgItemMessageW(mainWindow, CurveType, CB_GETCURSEL, 0, 0);
-    const auto d = SendDlgItemMessageW(mainWindow, CurveDir, CB_GETCURSEL, 0, 0);
-    if (e < 0 || e > 13 || d < 0 || d > 3) {
-        throw std::invalid_argument("Select a curve.");
-    }
-    c.ease = static_cast<mag::Ease>(e);
-    c.direction = static_cast<mag::Direction>(d);
-    c.x1 = fieldFloat(BezierX1, 0, 1);
-    c.y1 = fieldFloat(BezierY1, -10, 10);
-    c.x2 = fieldFloat(BezierX2, 0, 1);
-    c.y2 = fieldFloat(BezierY2, -10, 10);
-    return c;
+    return {mag::Ease::SmoothBezier};
 }
 mag::Curve graphCurve() {
     try {
@@ -2998,7 +3081,7 @@ void pinSelectedFoot(std::optional<PointF> position = {}) {
     }
     // Pin from the current frame onwards, with independent world-space coordinates.
     c.ik[tip][frameIndex] = p;
-    c.ik[tip].curves[frameIndex] = {mag::Ease::Linear};
+    c.ik[tip].curves[frameIndex] = {mag::Ease::SmoothBezier};
     (void)mag::constrainedFrame(c.animation, frameIndex, c.ik);
     mag::syncSharedRig(next, next.active);
     remember();
@@ -3867,8 +3950,8 @@ bool beginDrag(POINT point) {
             jointHit = target->bone && hit == 8;
         }
     }
-    // Joint handles take precedence over sprites; Alt selects sprite through joints.
-    if (!target && filter != 1 && !(GetKeyState(VK_MENU) & 0x8000)) {
+    // A real joint must win over an unrelated overlapping transform handle.
+    if (filter != 1 && !(GetKeyState(VK_MENU) & 0x8000)) {
         float best = 10;
         for (std::uint32_t i = 0; i < world.size(); ++i) {
             const float distance =
@@ -3876,8 +3959,12 @@ bool beginDrag(POINT point) {
                            point.y - (r.Y + world[i].y * r.Height / model.height));
             if (distance < best) {
                 best = distance;
+                if (target && target->bone && target->index == i && hit >= 0 && hit != 8)
+                    continue;
                 target = mag::Target{true, i};
                 jointHit = true;
+                handleMode = 0;
+                hit = -1;
             }
         }
         // Clicking a visible limb segment also selects its rotating parent.
@@ -3900,10 +3987,14 @@ bool beginDrag(POINT point) {
                 float d = std::hypot(point.x - ax - u * dx, point.y - ay - u * dy);
                 if (d < best) {
                     best = d;
-                    // A segment leaving the master must not rotate the entire rig.
-                    // For other segments, the proximal joint controls the segment.
-                    target =
-                        mag::Target{true, model.bones[parent].parent == mag::noBone ? i : parent};
+                    // A segment is controlled by its proximal bone. Only a rigid knee
+                    // directly under the master is isolated, so the head/neck segment
+                    // no longer silently redirects to the head joint.
+                    bool isolatedKnee = model.bones[parent].parent == mag::noBone &&
+                        std::any_of(meshes.begin(), meshes.end(), [&](const auto& m) {
+                            return m.rigid && m.secondBone == model.bones[i].name;
+                        });
+                    target = mag::Target{true, isolatedKnee ? i : parent};
                     handleMode = 1;
                 }
             }
@@ -5439,18 +5530,7 @@ void layout(int w, int h) {
     case 1: // Easing
         lab(CurveLabel);
         combo(CurveType);
-        lab(DirectionLabel);
-        combo(CurveDir);
-        lab(BezierLabel);
-        {
-            int f = (iw - 9) / 4;
-            int ids[] = {BezierX1, BezierY1, BezierX2, BezierY2};
-            for (int i = 0; i < 4; ++i) {
-                p(ids[i], ix + i * (f + 3), y, f, 27);
-            }
-            y += 34;
-        }
-        one(ApplyCurve);
+        // Only the smooth spline is exposed; old curve fields remain for format compatibility.
         pair(SmoothTrack, SmoothClip);
         combo(SmoothChannel);
         if (y >= contentTop && y + 170 <= contentBottom) {
@@ -6030,9 +6110,9 @@ void createUI() {
     button(DopeCopy, L"Copy range");
     button(DopePaste, L"Paste range");
     add(TimelineScroll, L"SCROLLBAR", L"", SBS_HORZ);
-    label(SquashLabel, L"Global squash / stretch (relative)");
+    label(SquashLabel, L"Global squash / stretch (80-125%)");
     add(SquashSlider, TRACKBAR_CLASSW, L"", WS_TABSTOP | TBS_HORZ | TBS_NOTICKS);
-    SendDlgItemMessageW(mainWindow, SquashSlider, TBM_SETRANGE, TRUE, MAKELPARAM(50, 200));
+    SendDlgItemMessageW(mainWindow, SquashSlider, TBM_SETRANGE, TRUE, MAKELPARAM(80, 125));
     SendDlgItemMessageW(mainWindow, SquashSlider, TBM_SETPOS, TRUE, 100);
     add(GizmoMode, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP);
     for (auto n : {L"Pose", L"Rotate", L"Scale", L"Rig offsets"}) {
@@ -6074,7 +6154,7 @@ void createUI() {
     label(FramesLabel, L"Frames");
     edit(FrameCount, L"1", true);
     label(FPSLabel, L"FPS");
-    edit(FPS, L"30", true);
+    edit(FPS, L"24", true);
     label(CanvasLabel, L"Stage");
     button(ApplyStage, L"Set size");
     edit(CanvasW, L"512", true);
@@ -6117,21 +6197,18 @@ void createUI() {
     edit(ScaleX, L"1");
     edit(ScaleY, L"1");
     edit(Opacity, L"1");
-    label(CurveLabel, L"Outgoing easing");
+    label(CurveLabel, L"Interpolation");
     add(CurveType, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL);
-    for (auto name :
-         {L"Linear", L"Hold", L"Sine", L"Quad", L"Cubic", L"Quart", L"Quint", L"Expo", L"Circ",
-          L"Back", L"Elastic", L"Bounce", L"Bezier (custom segment)", L"Bezier (smooth)"}) {
-        SendDlgItemMessageW(mainWindow, CurveType, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(name));
-    }
+    SendDlgItemMessageW(mainWindow, CurveType, CB_ADDSTRING, 0,
+                        reinterpret_cast<LPARAM>(L"Bezier (smooth)"));
     label(DirectionLabel, L"Direction");
     add(CurveDir, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP);
     for (auto name : {L"In", L"Out", L"InOut", L"OutIn"}) {
         SendDlgItemMessageW(mainWindow, CurveDir, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(name));
     }
     label(BezierLabel, L"Custom segment handles: X1 / Y1 / X2 / Y2");
-    button(SmoothTrack, L"Smooth track");
-    button(SmoothClip, L"Smooth clip");
+    button(SmoothTrack, L"Rebuild track");
+    button(SmoothClip, L"Rebuild clip");
     add(SmoothChannel, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP);
     for (auto name : {L"Graph: X position", L"Graph: Y position", L"Graph: Rotation",
                       L"Graph: Scale X", L"Graph: Scale Y", L"Graph: Opacity"}) {
@@ -6914,18 +6991,30 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                     float factor =
                         static_cast<float>(SendDlgItemMessageW(w, SquashSlider, TBM_GETPOS, 0, 0)) /
                         100.0f;
-                    SendDlgItemMessageW(w, SquashSlider, TBM_SETPOS, TRUE, 100);
-                    if (std::abs(factor - 1.0f) > 0.001f &&
-                        (!model.bones.empty() || !model.sprites.empty())) {
+                    if (!model.bones.empty() || !model.sprites.empty()) {
                         pausePlayback();
                         PointF pivot(model.width * 0.5f, model.height * 0.5f);
+                        std::optional<mag::Pose> reference;
                         for (std::uint32_t i = 0; i < model.bones.size(); ++i) {
                             if (model.bones[i].parent == mag::noBone) {
-                                const auto& p = model.frames[frameIndex].bones[i];
-                                pivot = {p.x, p.y};
+                                reference = model.frames[frameIndex].bones[i];
                                 break;
                             }
                         }
+                        if (!reference) {
+                            for (std::uint32_t i = 0; i < model.sprites.size(); ++i) {
+                                if (model.sprites[i].bone == mag::noBone) {
+                                    reference = mag::poseAt(model, {false, i}, frameIndex);
+                                    if (reference) break;
+                                }
+                            }
+                        }
+                        if (!reference || std::abs(reference->scaleX) < 1e-6f ||
+                            std::abs(reference->scaleY) < 1e-6f) return 0;
+                        pivot = {reference->x, reference->y};
+                        const float current = std::sqrt(std::abs(reference->scaleY / reference->scaleX));
+                        factor = std::clamp(factor / current, 0.5f, 2.0f);
+                        if (std::abs(factor - 1.0f) < 0.001f) return 0;
                         remember();
                         auto apply = [&](mag::Target t) {
                             auto p = mag::poseAt(model, t, frameIndex);
@@ -6961,7 +7050,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                         }
                         dirty = true;
                         refreshTimeline();
-                        status(L"Global squash/stretch keyed. Slider reset to neutral.");
+                        status(L"Global squash/stretch keyed (absolute aspect).");
                     }
                 }
             } else if (reinterpret_cast<HWND>(lp) == GetDlgItem(w, Timeline)) {
@@ -7582,7 +7671,7 @@ int smokeTest(HWND w, const fs::path& fixture) {
         }
     }
     reset();
-    if (model.frames.size() != 60) {
+    if (model.frames.size() != 60 || model.fps != 24) {
         return 128;
     }
     dockMode = 0;
@@ -7814,8 +7903,7 @@ int smokeTest(HWND w, const fs::path& fixture) {
     renameBone = true;
     frameIndex = 0;
     refreshTimeline();
-    SendDlgItemMessageW(w, CurveType, CB_SETCURSEL, static_cast<WPARAM>(mag::Ease::SmoothBezier),
-                        0);
+    SendDlgItemMessageW(w, CurveType, CB_SETCURSEL, 0, 0);
     SendMessageW(w, WM_COMMAND, MAKEWPARAM(CurveType, CBN_SELCHANGE),
                  reinterpret_cast<LPARAM>(GetDlgItem(w, CurveType)));
     if (boneKeys[0].curve(0).ease != mag::Ease::SmoothBezier) {
@@ -7823,7 +7911,7 @@ int smokeTest(HWND w, const fs::path& fixture) {
     }
     frameIndex = 10;
     showFrame();
-    if (SendDlgItemMessageW(w, CurveType, CB_GETCURSEL, 0, 0) != 13) {
+    if (SendDlgItemMessageW(w, CurveType, CB_GETCURSEL, 0, 0) != 0) {
         return 152;
     }
     smoothAnimation(true);
@@ -7836,14 +7924,14 @@ int smokeTest(HWND w, const fs::path& fixture) {
         return 154;
     }
     extendTimeline();
-    if (model.frames.size() != 90 || frameIndex != 89) {
+    if (model.frames.size() != 84 || frameIndex != 83) {
         return 134;
     }
     dopeMode = true;
     layout(1440, 880);
     beginDope({dopeView.left + 8, dopeView.top + 35});
     if (!timelineContext || dopeFirstRow != 0 || dopeLastRow != dopeRows() - 1 ||
-        dopeFirstFrame != 0 || dopeLastFrame != 89) {
+        dopeFirstFrame != 0 || dopeLastFrame != 83) {
         return 157;
     }
     dopeStart = 0;
@@ -7857,7 +7945,7 @@ int smokeTest(HWND w, const fs::path& fixture) {
     moveDope({dopeView.right - 10, dopeView.top + 35});
     finishDope();
     ReleaseCapture();
-    if (dopeLastRow != dopeRows() - 1 || dopeLastFrame != 89) {
+    if (dopeLastRow != dopeRows() - 1 || dopeLastFrame != 83) {
         return 159;
     }
     // Copy a range across multiple tracks using the standard clipboard path.

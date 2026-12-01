@@ -99,7 +99,7 @@ void moveMeshEdit(POINT p) {
             status(L"Cannot move vertex in this singular pose.");
         }
     } else if (mode == 2) {
-        auto points = mag::meshVertices(model, f, *entry, mesh);
+        auto points = mag::meshVertices(model, f, *entry, mag::sampleMesh(mesh, frameIndex));
         float scale = r.Width / model.width;
         for (std::size_t i = 0; i < points.size(); ++i) {
             float distance =
@@ -138,7 +138,7 @@ bool beginMeshEdit(POINT p) {
         SendDlgItemMessageW(mainWindow, MeshEdit, CB_SETCURSEL, 0, 0);
         return false;
     }
-    auto points = mag::meshVertices(model, f, *entry, mag::sampleMesh(meshes[index], frameIndex));
+    auto points = mag::meshVertices(model, f, *entry, mode == 1 ? meshes[index] : mag::sampleMesh(meshes[index], frameIndex));
     auto r = rigRect();
     float scale = r.Width / model.width;
     float nearest = mode == 2 ? 30 : 14;
@@ -199,6 +199,16 @@ void resetMeshWeights() {
         return;
     }
     remember();
+    if (SendDlgItemMessageW(mainWindow, MeshEdit, CB_GETCURSEL, 0, 0) == 3) {
+        auto& mesh = meshes[index];
+        mag::initializeMeshVertices(mesh);
+        if (mesh.deformationKeys.empty() && frameIndex != 0) mesh.deformationKeys[0] = mesh.vertices;
+        mesh.deformationKeys[frameIndex] = mesh.vertices;
+        dirty = true;
+        refreshTimeline();
+        status(L"Rest shape keyed at the current frame.");
+        return;
+    }
     meshes[index].vertices.clear();
     meshes[index].deformationKeys.clear();
     mag::initializeMeshVertices(meshes[index]);

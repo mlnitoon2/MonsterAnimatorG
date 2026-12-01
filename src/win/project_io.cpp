@@ -361,6 +361,9 @@ void applySettings() {
             ++it;
         }
     }
+    for (auto& mesh : meshes) {
+        mesh.deformationKeys.erase(mesh.deformationKeys.lower_bound(count), mesh.deformationKeys.end());
+    }
     auto last = model.frames.back();
     model.frames.resize(count, last);
     if (dopeSpan > 0) {

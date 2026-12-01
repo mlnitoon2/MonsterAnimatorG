@@ -206,7 +206,8 @@ void drawMeshOverlay(Graphics& g, const mag::Frame& frame, RectF r, float scale)
     if (!entry) {
         return;
     }
-    auto mesh = mag::sampleMesh(meshes[index], frameIndex);
+    auto mesh = SendDlgItemMessageW(mainWindow, MeshEdit, CB_GETCURSEL, 0, 0) == 1 ?
+                    meshes[index] : mag::sampleMesh(meshes[index], frameIndex);
     if (mesh.rigid) {
         return;
     }
@@ -353,7 +354,11 @@ void draw(HDC dc, HRGN invalid) {
                 ImageAttributes attr;
                 attr.SetColorMatrix(&cm);
                 if (auto mesh = meshFor(s)) {
-                    drawWeighted(g, sample, entry, mag::sampleMesh(*mesh, sampleIndex), sheet.bitmap.get(), attr, r.X, r.Y,
+                    const bool restEdit = !playing && preview == 0 && inspectorPage == 3 &&
+                                          sampleIndex == static_cast<std::size_t>(frameIndex) &&
+                                          static_cast<int>(entry.sprite) == spriteIndex &&
+                                          SendDlgItemMessageW(mainWindow, MeshEdit, CB_GETCURSEL, 0, 0) == 1;
+                    drawWeighted(g, sample, entry, restEdit ? *mesh : mag::sampleMesh(*mesh, sampleIndex), sheet.bitmap.get(), attr, r.X, r.Y,
                                  scale);
                 } else {
                     g.DrawImage(

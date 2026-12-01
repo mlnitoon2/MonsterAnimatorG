@@ -67,7 +67,7 @@ void deleteBoneSubtree(Clip& clip, std::uint32_t bone);
 void reparentBone(Clip& clip, std::uint32_t bone, std::uint32_t parent);
 void connectRoots(Clip& clip, std::uint32_t root, std::size_t referenceFrame);
 std::size_t cleanRootConnectors(Clip& clip,std::uint32_t root,std::size_t referenceFrame);
-std::uint32_t prepareFootChain(Clip& clip,std::uint32_t tip);
+std::uint32_t prepareFootChain(Clip& clip,std::uint32_t tip,std::size_t referenceFrame=0);
 Pose footTarget(const Animation& a,const Frame& frame,std::uint32_t tip);
 KeyTrack moveKeys(const KeyTrack& track, std::size_t first, std::size_t last, int offset,
                   std::size_t frameCount);

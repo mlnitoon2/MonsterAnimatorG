@@ -928,28 +928,48 @@ std::size_t cleanRootConnectors(Clip& clip,std::uint32_t root,std::size_t refere
     }
     return removed;
 }
-std::uint32_t prepareFootChain(Clip& clip,std::uint32_t tip){
+std::uint32_t prepareFootChain(Clip& clip,std::uint32_t tip,std::size_t referenceFrame){
     auto& a=clip.animation;ensureTracks(a);
-    check(tip<a.bones.size(),"Select a foot joint");
-    auto mid=a.bones[tip].parent;check(mid!=noBone,"Foot needs a knee and upper joint");
-    auto upper=a.bones[mid].parent;check(upper!=noBone,"Foot needs a knee and upper joint");
+    check(tip<a.bones.size()&&referenceFrame<a.frames.size(),"Select a foot joint");
+    auto mid=a.bones[tip].parent;check(mid!=noBone,"Select a child foot joint, not the master.");
+    auto upper=a.bones[mid].parent;
     auto tipName=a.bones[tip].name;
-    if(a.bones[upper].parent==noBone){
-        // A private coincident upper joint isolates this limb from the master.
-        // Keep the master and existing knee; never solve by rotating the body.
-        check(a.bones.size()<1024,"Bone limit reached");
-        std::string name=a.bones[mid].name;
-        if(name.size()>980)name="limb";
-        name+=" IK upper";auto base=name;
+    auto index=[&](const std::string& name){
+        for(std::uint32_t i=0;i<a.bones.size();++i)if(a.bones[i].name==name)return i;
+        throw std::invalid_argument("Missing limb joint");
+    };
+    auto addJoint=[&](const std::string& seed,const std::string& suffix,std::uint32_t parent,Pose pose){
+        check(a.bones.size()<1024&&std::uint64_t(a.frames.size())*(4+24*(a.bones.size()+1)+28*a.sprites.size())<=maxPayload/2,"Bone limit reached");
+        std::string name=(seed.size()>970?std::string("limb"):seed)+suffix,base=name;
         for(unsigned n=2;std::any_of(a.bones.begin(),a.bones.end(),[&](const auto& b){return b.name==name;});++n)name=base+" "+std::to_string(n);
+        auto id=static_cast<std::uint32_t>(a.bones.size());
+        a.bones.push_back({name,parent});a.boneKeys.push_back({{0,pose}});
+        for(auto& f:a.frames)f.bones.push_back(pose);
+        return id;
+    };
+    // A foot immediately below the master, or a hip coincident with the master,
+    // has only one effective segment. Add a real knee halfway along that segment.
+    const auto& reference=a.frames[referenceFrame];
+    bool single=upper==noBone||(a.bones[upper].parent==noBone&&std::hypot(reference.bones[mid].x,reference.bones[mid].y)<std::max(1.0,std::min(a.width,a.height)*0.015));
+    if(single){
+        auto hip=mid;
+        if(upper==noBone){
+            auto id=addJoint(tipName," IK upper",mid,Pose{});
+            reparentBone(clip,tip,id);tip=index(tipName);hip=a.bones[tip].parent;
+        }
+        auto end=a.frames[referenceFrame].bones[tip];
+        check(std::hypot(end.x,end.y)>1e-4,"Foot and hip overlap; position the foot away from its parent.");
+        Pose kneePose;kneePose.x=end.x*0.5f;kneePose.y=end.y*0.5f;
+        auto kneeId=addJoint(tipName," IK knee",hip,kneePose);
+        auto keys=rebaseBoneKeys(a,tip,kneeId,referenceFrame,a.boneKeys[tip]);
+        bakeTrack(a,{true,tip},keys);a.boneKeys[tip]=std::move(keys);
+        reparentBone(clip,tip,kneeId);tip=index(tipName);
+    }else if(a.bones[upper].parent==noBone){
         auto oldUpper=a.bones[upper].name,midName=a.bones[mid].name;
-        auto newId=static_cast<std::uint32_t>(a.bones.size());
-        a.bones.push_back({name,upper});a.boneKeys.push_back({{0,Pose{}}});
-        for(auto& f:a.frames)f.bones.push_back(Pose{});
-        // Rigid/smooth leg artwork already bound to master + knee now uses the private upper.
+        auto newId=addJoint(midName," IK upper",upper,Pose{});
+        auto name=a.bones[newId].name;
         for(auto& m:clip.meshes)if(m.firstBone==oldUpper&&m.secondBone==midName)m.firstBone=name;
-        reparentBone(clip,mid,newId);
-        for(std::uint32_t i=0;i<a.bones.size();++i)if(a.bones[i].name==tipName){tip=i;break;}
+        reparentBone(clip,mid,newId);tip=index(tipName);
     }
     mid=a.bones[tip].parent;upper=a.bones[mid].parent;
     for(const auto& [other,keys]:clip.ik)if(other!=tip){

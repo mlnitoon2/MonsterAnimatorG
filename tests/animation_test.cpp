@@ -50,8 +50,8 @@ int main(int argc, char** argv) {
     auto entry=a.frames[1].sprites[0];
     auto rest=mag::meshVertices(a,a.frames[1],entry,rigid);
     auto bentFrame=a.frames[1];bentFrame.bones[1].rotation+=1.0f;
-    auto bent=mag::meshVertices(a,bentFrame,entry,rigid);
-    if(rest.size()!=8||bent.size()!=8||rest[0].x!=bent[0].x||rest[0].y!=bent[0].y||std::abs(rest[2].v-0.4f)>0.0001f||std::hypot(bent[7].x-rest[7].x,bent[7].y-rest[7].y)<0.01f)return 155;
+    auto rigidBent=mag::meshVertices(a,bentFrame,entry,rigid);
+    if(rest.size()!=8||rigidBent.size()!=8||rest[0].x!=rigidBent[0].x||rest[0].y!=rigidBent[0].y||std::abs(rest[2].v-0.4f)>0.0001f||std::hypot(rigidBent[7].x-rest[7].x,rigidBent[7].y-rest[7].y)<0.01f)return 155;
     mag::Project rigidProject{{{"rigid",a}},0};rigidProject.clips[0].meshes={rigid};
     auto rigidDecoded=mag::decodeProject(mag::encodeProject(rigidProject));
     if(!rigidDecoded.clips[0].meshes[0].rigid||rigidDecoded.clips[0].meshes[0].split!=0.4f)return 156;
@@ -292,6 +292,7 @@ int main(int argc, char** argv) {
             return 35;
         }
     }
+    {
     // Two independent legs must keep their feet planted without rotating the master.
     mag::Clip legs{"legs",{}};
     auto& la=legs.animation;
@@ -310,6 +311,24 @@ int main(int argc, char** argv) {
     auto newTip=mag::prepareFootChain(direct,2);
     auto knee=direct.animation.bones[newTip].parent,upper=direct.animation.bones[knee].parent;
     if(direct.animation.bones.size()!=4||direct.animation.bones[upper].parent!=0)return 162;
+    }
+    {
+        mag::Clip shortLeg{"short",{}};
+        auto& a=shortLeg.animation;a.width=a.height=100;
+        a.bones={{"master",mag::noBone},{"foot",0}};
+        a.frames={{{mag::Pose{},mag::Pose{0,20}}, {}}};
+        auto tip=mag::prepareFootChain(shortLeg,1);
+        if(a.bones.size()!=4||a.bones[a.bones[a.bones[tip].parent].parent].parent!=0)return 163;
+        auto pin=mag::footTarget(a,a.frames[0],tip);if(std::abs(pin.y-20)>0.001f)return 164;
+        a.frames[0].bones[0].y=5;
+        auto solved=mag::footTarget(a,mag::constrainedFrame(a,0,{{tip,{{0,pin}}}}),tip);
+        if(std::hypot(solved.x-pin.x,solved.y-pin.y)>0.001f)return 165;
+        mag::Clip redundant{"redundant",{}};
+        auto& rig=redundant.animation;rig.width=rig.height=100;
+        rig.bones={{"master",mag::noBone},{"connector",mag::noBone},{"hip",1},{"knee",2},{"foot",3}};
+        rig.frames={{{mag::Pose{},mag::Pose{},mag::Pose{0.5f,0},mag::Pose{0,10},mag::Pose{0,10}}, {}}};
+        if(mag::cleanRootConnectors(redundant,0,0)!=1||rig.bones.size()!=4||rig.bones[1].name!="hip"||rig.bones[1].parent!=0)return 166;
+    }
     auto far = mag::solveIK(arm, 0, 2, 100, 0, false);
     if (far.reachable || std::abs(far.root.rotation) > 0.001f ||
         std::abs(far.middle.rotation) > 0.001f) {

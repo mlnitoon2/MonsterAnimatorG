@@ -925,9 +925,9 @@ void refreshInspector() {
     EnableWindow(GetDlgItem(mainWindow, UnbindSprite),
                  target && !target->bone && !playing &&
                      model.sprites[target->index].bone != mag::noBone);
-    bool canPin=target&&target->bone&&model.bones[target->index].parent!=mag::noBone&&model.bones[model.bones[target->index].parent].parent!=mag::noBone;
+    bool canPin=target&&target->bone&&model.bones[target->index].parent!=mag::noBone;
     EnableWindow(GetDlgItem(mainWindow,PinFoot),canPin&&!playing);
-    set(FootHint,canPin?L"Pin foot: drag the gold target to animate its position.":L"Select a foot joint below a knee and upper bone.");
+    set(FootHint,canPin?L"Pin foot: drag the gold target to animate its position.":L"Select a foot joint below the master.");
     EnableWindow(GetDlgItem(mainWindow, ConnectRoots),
                  target && target->bone && model.bones[target->index].parent == mag::noBone &&
                      !playing &&
@@ -2903,7 +2903,7 @@ void pinSelectedFoot(std::optional<PointF> position={}){
     if(boneIndex<0||!renameBone)throw std::runtime_error("Select the foot end joint in the Bones list.");
     auto next=savedProject();auto& c=next.clips[next.active];
     auto tipName=c.animation.bones[boneIndex].name;
-    auto tip=mag::prepareFootChain(c,static_cast<std::uint32_t>(boneIndex));
+    auto tip=mag::prepareFootChain(c,static_cast<std::uint32_t>(boneIndex),frameIndex);
     auto sample=mag::constrainedFrame(c.animation,frameIndex,c.ik);
     auto p=mag::footTarget(c.animation,sample,tip);
     if(position){p.x=position->X;p.y=position->Y;}

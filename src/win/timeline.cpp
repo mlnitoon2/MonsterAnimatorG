@@ -374,7 +374,14 @@ void copyDope() {
         auto keys = mag::copyKeys(track(t), first, last);
         mag::KeyTrack ik;
         if (t.bone && ikTracks.contains(t.index)) {
-            ik = mag::copyKeys(ikTracks.at(t.index), first, last);
+            const auto& source = ikTracks.at(t.index);
+            ik = mag::copyKeys(source, first, last);
+            if (first == last && ik.empty()) {
+                ik[0] = sampledFoot(source, first);
+                auto prev = source.upper_bound(first);
+                ik.curves[0] = prev == source.begin() ? mag::Curve{mag::Ease::SmoothBezier}
+                                                     : source.curve(std::prev(prev)->first);
+            }
         }
         std::map<std::size_t, std::vector<mag::MeshVertex>> deform;
         if (!t.bone) {
@@ -392,16 +399,20 @@ void copyDope() {
                 }
             }
         }
-        if (keys.empty() && ik.empty() && deform.empty() && first == last) {
+        // Auxiliary mesh or IK keys must not suppress the evaluated transform.
+        if (keys.empty() && first == last) {
             keys[0] = mag::poseAt(model, t, first);
             auto prev = track(t).upper_bound(first);
             keys.curves[0] = prev == track(t).begin() ? mag::Curve{mag::Ease::SmoothBezier}
                                                       : track(t).curve(std::prev(prev)->first);
         }
         if (!keys.empty() || !ik.empty() || !deform.empty()) {
+            const auto size = first == last && dopeFirstRow == dopeLastRow && keys.contains(0)
+                                  ? spriteVisualSize(t, first, keys.at(0))
+                                  : std::optional<PointF>{};
             copied.push_back({t, std::move(keys),
                               t.bone ? model.bones[t.index].name : model.sprites[t.index].name,
-                              std::move(ik), std::move(deform)});
+                              std::move(ik), std::move(deform), size});
         }
     }
     if (copied.empty()) {
@@ -411,6 +422,7 @@ void copyDope() {
     clipboardSingleRow = dopeFirstRow == dopeLastRow;
     dopeClipboard = std::move(copied);
     keyClipboard.clear();
+    clipboardSpriteSize.reset();
     refreshInspector();
     status(L"Copied keys and IK targets across " + std::to_wstring(dopeClipboard.size()) +
            L" tracks.");
@@ -457,7 +469,9 @@ void pasteDope() {
             }
         };
         if (!e.keys.empty()) {
-            merge((t.bone ? newBones : newSprites)[t.index], e.keys);
+            auto keys = e.keys;
+            preserveSpriteSize(t, frameIndex, keys, e.spriteSize);
+            merge((t.bone ? newBones : newSprites)[t.index], keys);
             changed.push_back(t);
         }
         if (!e.ik.empty()) {

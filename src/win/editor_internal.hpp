@@ -277,6 +277,7 @@ struct DopeEntry {
     std::string name;
     mag::KeyTrack ik;
     std::map<std::size_t, std::vector<mag::MeshVertex>> deform;
+    std::optional<PointF> spriteSize;
 };
 struct ViewZoom {
     float zoom = 1, x = 0, y = 0;
@@ -372,6 +373,11 @@ extern float dragLastAngle, dragAngleSum;
 extern bool panning, panAtlas;
 extern POINT panLast;
 extern mag::KeyTrack keyClipboard;
+extern std::optional<PointF> clipboardSpriteSize;
+std::optional<PointF> spriteVisualSize(mag::Target target, std::size_t frame,
+                                      const std::optional<mag::Pose>& pose);
+void preserveSpriteSize(mag::Target target, std::size_t frame, mag::KeyTrack& copied,
+                        const std::optional<PointF>& size);
 extern bool clipboardBone;
 extern int graphHandle;
 extern GraphMap dragGraph;

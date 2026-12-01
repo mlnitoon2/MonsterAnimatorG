@@ -759,6 +759,55 @@ int smokeTest(HWND w, const fs::path& fixture) {
         boneKeys[0].curve(55).ease != boneKeys[0].curve(20).ease) {
         return 182;
     }
+    // Single-sprite copy preserves displayed size despite a changed parent scale.
+    {
+        const mag::Target art{false, 0};
+        const mag::Target parent{true, 2};
+        auto originalParent = mag::poseAt(model, parent, 20).value();
+        auto originalSprite = mag::poseAt(model, art, 20).value();
+        originalParent.scaleX = 2;
+        originalParent.scaleY = 2;
+        originalSprite.scaleX = -1.25f;
+        originalSprite.scaleY = 0.75f;
+        frameIndex = 20;
+        writeKey(parent, originalParent);
+        writeKey(art, originalSprite);
+        frameIndex = 40;
+        auto smaller = originalParent;
+        smaller.scaleX = smaller.scaleY = 1;
+        writeKey(parent, smaller);
+        spriteIndex = 0;
+        renameBone = false;
+        clearTimelineSelection();
+        frameIndex = 20;
+        const auto size = spriteVisualSize(art, 20, mag::poseAt(model, art, 20));
+        copySelection(false);
+        frameIndex = 40;
+        pasteSelection();
+        const auto pasted = mag::poseAt(model, art, 40);
+        const auto pastedSize = spriteVisualSize(art, 40, pasted);
+        if (!size || !pastedSize || std::abs(size->X - pastedSize->X) > 0.001f ||
+            std::abs(size->Y - pastedSize->Y) > 0.001f || !pasted || pasted->scaleX >= 0) {
+            return 227;
+        }
+        restoreHistory(false);
+        frameIndex = 20;
+        timelineContext = true;
+        dopeFirstRow = dopeLastRow = static_cast<int>(model.bones.size());
+        dopeFirstFrame = dopeLastFrame = 20;
+        copySelection(false);
+        frameIndex = 40;
+        pasteSelection();
+        const auto timelineSize = spriteVisualSize(art, 40, mag::poseAt(model, art, 40));
+        if (!timelineSize || std::abs(size->X - timelineSize->X) > 0.001f ||
+            std::abs(size->Y - timelineSize->Y) > 0.001f) {
+            return 228;
+        }
+        restoreHistory(false);
+        restoreHistory(false);
+        restoreHistory(false);
+        restoreHistory(false);
+    }
     // Move the pasted key with a normal drag and keep its curve.
     frameIndex = 55;
     dopeFirstRow = dopeLastRow = 0;

@@ -83,6 +83,7 @@ float dragLastAngle = 0, dragAngleSum = 0;
 bool panning = false, panAtlas = false;
 POINT panLast{};
 mag::KeyTrack keyClipboard;
+std::optional<PointF> clipboardSpriteSize;
 bool clipboardBone = false;
 int graphHandle = 0;
 GraphMap dragGraph;

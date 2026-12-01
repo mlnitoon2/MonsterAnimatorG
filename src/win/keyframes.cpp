@@ -89,6 +89,52 @@ void applyRotationLimits() {
     status(L"Rotation limits baked into the selected bone track.");
 }
 
+// Measure the displayed lengths of the sprite's transformed local axes.
+static PointF spriteAxisFactors(mag::Target target, std::size_t frame, float rotation) {
+    const auto& sprite = model.sprites.at(target.index);
+    Affine parent{};
+    if (sprite.bone != mag::noBone) {
+        parent = worldBones(previewFrame(frame)).at(sprite.bone);
+    }
+    auto axes = compose(parent, transform(mag::Pose{0, 0, rotation, 1, 1, 1}));
+    return {std::hypot(axes.a, axes.b) * sprite.crop.width,
+            std::hypot(axes.c, axes.d) * sprite.crop.height};
+}
+std::optional<PointF> spriteVisualSize(mag::Target target, std::size_t frame,
+                                      const std::optional<mag::Pose>& pose) {
+    if (target.bone || !pose) {
+        return {};
+    }
+    const auto& sprite = model.sprites.at(target.index);
+    if (std::any_of(meshes.begin(), meshes.end(),
+                    [&](const auto& mesh) { return mesh.sprite == sprite.name; })) {
+        // A mesh has multiple independent bone transforms, not one rigid size.
+        return {};
+    }
+    auto factors = spriteAxisFactors(target, frame, pose->rotation);
+    return PointF(factors.X * std::abs(pose->scaleX), factors.Y * std::abs(pose->scaleY));
+}
+void preserveSpriteSize(mag::Target target, std::size_t frame, mag::KeyTrack& copied,
+                        const std::optional<PointF>& size) {
+    if (target.bone || !size || copied.size() != 1 || !copied.contains(0) || !copied.at(0)) {
+        return;
+    }
+    const auto current = spriteVisualSize(target, frame, copied.at(0));
+    if (!current) {
+        return;
+    }
+    auto& p = *copied.at(0);
+    const auto factors = spriteAxisFactors(target, frame, p.rotation);
+    if (factors.X > 1e-6f && factors.Y > 1e-6f) {
+        const float x = std::copysign(size->X / factors.X, p.scaleX);
+        const float y = std::copysign(size->Y / factors.Y, p.scaleY);
+        if (std::isfinite(x) && std::isfinite(y) &&
+            std::abs(x) <= 1000 && std::abs(y) <= 1000) {
+            p.scaleX = x;
+            p.scaleY = y;
+        }
+    }
+}
 void copyRange() {
     auto target = selectedTarget();
     if (!target) {
@@ -106,6 +152,10 @@ void copyRange() {
         return;
     }
     dopeClipboard.clear();
+    clipboardSpriteSize.reset();
+    if (first == last && copied.contains(0)) {
+        clipboardSpriteSize = spriteVisualSize(*target, first - 1, copied.at(0));
+    }
     keyClipboard = std::move(copied);
     clipboardBone = target->bone;
     EnableWindow(GetDlgItem(mainWindow, PasteKeys), TRUE);
@@ -202,6 +252,10 @@ void copySelection(bool all) {
                                                     : keys.curve(std::prev(previous)->first);
     }
     dopeClipboard.clear();
+    clipboardSpriteSize.reset();
+    if (!all && copied.contains(0)) {
+        clipboardSpriteSize = spriteVisualSize(*target, frameIndex, copied.at(0));
+    }
     clipboardBone = target->bone;
     keyClipboard = std::move(copied);
     EnableWindow(GetDlgItem(mainWindow, PasteKeys), TRUE);
@@ -223,8 +277,10 @@ void pasteSelection() {
         status(L"Copied keys extend past the timeline. Increase frame count first.");
         return;
     }
+    auto copied = keyClipboard;
+    preserveSpriteSize(*target, frameIndex, copied, clipboardSpriteSize);
     remember();
-    mag::pasteKeys(model, *target, track(*target), keyClipboard, frameIndex);
+    mag::pasteKeys(model, *target, track(*target), copied, frameIndex);
     dirty = true;
     refreshTimeline();
     status(L"Pasted keys and easing at the playhead.");

@@ -66,9 +66,9 @@ void deleteSprite(Clip& clip, std::uint32_t sprite);
 void deleteBoneSubtree(Clip& clip, std::uint32_t bone);
 void reparentBone(Clip& clip, std::uint32_t bone, std::uint32_t parent);
 void connectRoots(Clip& clip, std::uint32_t root, std::size_t referenceFrame);
-std::size_t cleanRootConnectors(Clip& clip,std::uint32_t root,std::size_t referenceFrame);
-std::uint32_t prepareFootChain(Clip& clip,std::uint32_t tip,std::size_t referenceFrame=0);
-Pose footTarget(const Animation& a,const Frame& frame,std::uint32_t tip);
+std::size_t cleanRootConnectors(Clip& clip, std::uint32_t root, std::size_t referenceFrame);
+std::uint32_t prepareFootChain(Clip& clip, std::uint32_t tip, std::size_t referenceFrame = 0);
+Pose footTarget(const Animation& a, const Frame& frame, std::uint32_t tip);
 KeyTrack moveKeys(const KeyTrack& track, std::size_t first, std::size_t last, int offset,
                   std::size_t frameCount);
 MeshBinding bindMesh(const Animation& a, std::size_t frame, std::uint32_t sprite,
@@ -77,7 +77,9 @@ MeshBinding bindMesh(const Animation& a, std::size_t frame, std::uint32_t sprite
 MeshBinding bindMesh(const Animation& a, const Frame& frame, std::uint32_t sprite,
                      std::uint32_t first, std::uint32_t second, bool vertical,
                      std::uint32_t divisions);
-MeshBinding bindRigid(const Animation& a,const Frame& frame,std::uint32_t sprite,std::uint32_t first,std::uint32_t second,bool vertical,float splitOverride=-1);
+MeshBinding bindRigid(const Animation& a, const Frame& frame, std::uint32_t sprite,
+                      std::uint32_t first, std::uint32_t second, bool vertical,
+                      float splitOverride = -1);
 bool validMesh(const Animation& a, const MeshBinding& mesh);
 std::vector<MeshPoint> meshVertices(const Animation& a, const Frame& f, const SpritePose& pose,
                                     const MeshBinding& mesh);

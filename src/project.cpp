@@ -287,14 +287,16 @@ std::vector<std::uint8_t> encodeProject(const Project& p, bool fast) {
             meta.str(m.secondBone);
             meta.str(m.parent);
             meta.u32(m.divisions);
-            meta.u32((m.vertical?1u:0u)|(m.rigid?2u:0u));
+            meta.u32((m.vertical ? 1u : 0u) | (m.rigid ? 2u : 0u));
             for (auto v : m.first) {
                 meta.u32(std::bit_cast<std::uint32_t>(v));
             }
             for (auto v : m.second) {
                 meta.u32(std::bit_cast<std::uint32_t>(v));
             }
-            if(m.rigid)meta.u32(std::bit_cast<std::uint32_t>(m.split));
+            if (m.rigid) {
+                meta.u32(std::bit_cast<std::uint32_t>(m.split));
+            }
             auto vertices = m;
             initializeMeshVertices(vertices);
             meta.u32(static_cast<std::uint32_t>(vertices.vertices.size()));
@@ -435,14 +437,17 @@ Project decodeProject(std::span<const std::uint8_t> b) {
                 m.divisions = reader.u32();
                 auto vertical = reader.u32();
                 check(vertical <= 3);
-                m.vertical = (vertical&1)!=0;m.rigid=(vertical&2)!=0;
+                m.vertical = (vertical & 1) != 0;
+                m.rigid = (vertical & 2) != 0;
                 for (auto& v : m.first) {
                     v = std::bit_cast<float>(reader.u32());
                 }
                 for (auto& v : m.second) {
                     v = std::bit_cast<float>(reader.u32());
                 }
-                if(m.rigid)m.split=std::bit_cast<float>(reader.u32());
+                if (m.rigid) {
+                    m.split = std::bit_cast<float>(reader.u32());
+                }
                 {
                     auto n = reader.u32();
                     check(m.divisions >= 2 && m.divisions <= 32 && n == (m.divisions + 1) * 2);
@@ -896,94 +901,177 @@ void connectRoots(Clip& clip, std::uint32_t root, std::size_t referenceFrame) {
 }
 // Remove only genuinely redundant, unused connector roots. Never discard a knee,
 // an influencing joint, or an authored animated track merely because it is nearby.
-std::size_t cleanRootConnectors(Clip& clip,std::uint32_t root,std::size_t referenceFrame){
-    auto& a=clip.animation;ensureTracks(a);
-    check(root<a.bones.size()&&a.bones[root].parent==noBone&&referenceFrame<a.frames.size());
-    auto master=a.bones[root].name;
-    std::size_t removed=0;
-    for(;;){
-        bool changed=false;
-        for(std::uint32_t i=0;i<a.bones.size();++i){
-            if(a.bones[i].name==master||a.bones[i].parent!=noBone||a.boneKeys[i].size()!=1)continue;
-            auto n=a.bones[i].name;
-            if(std::any_of(a.sprites.begin(),a.sprites.end(),[&](const auto& s){return s.bone==i;})||
-               std::any_of(clip.meshes.begin(),clip.meshes.end(),[&](const auto& m){return m.firstBone==n||m.secondBone==n||m.parent==n;})||
-               std::any_of(clip.follows.begin(),clip.follows.end(),[&](const auto& f){return f.bone==n;})||!clip.ik.empty())continue;
-            std::uint32_t child=noBone;unsigned count=0;
-            for(std::uint32_t j=0;j<a.bones.size();++j)if(a.bones[j].parent==i){child=j;++count;}
-            if(count!=1)continue;
-            auto m=std::find_if(a.bones.begin(),a.bones.end(),[&](const auto& b){return b.name==master;});
-            auto masterId=static_cast<std::uint32_t>(m-a.bones.begin());
-            auto r=world(a,a.frames[referenceFrame],masterId),c=world(a,a.frames[referenceFrame],i),d=world(a,a.frames[referenceFrame],child);
-            const double tolerance=std::max(1.0,std::min(a.width,a.height)*0.015);
-            if(std::hypot(r.x-c.x,r.y-c.y)>tolerance||std::hypot(c.x-d.x,c.y-d.y)>tolerance)continue;
-            auto keys=rebaseBoneKeys(a,child,masterId,referenceFrame,a.boneKeys[child]);
-            bakeTrack(a,{true,child},keys);a.boneKeys[child]=std::move(keys);
-            reparentBone(clip,child,masterId);
-            auto old=std::find_if(a.bones.begin(),a.bones.end(),[&](const auto& b){return b.name==n;});
-            deleteBoneSubtree(clip,static_cast<std::uint32_t>(old-a.bones.begin()));
-            ++removed;changed=true;break;
+std::size_t cleanRootConnectors(Clip& clip, std::uint32_t root, std::size_t referenceFrame) {
+    auto& a = clip.animation;
+    ensureTracks(a);
+    check(root < a.bones.size() && a.bones[root].parent == noBone &&
+          referenceFrame < a.frames.size());
+    auto master = a.bones[root].name;
+    std::size_t removed = 0;
+    for (;;) {
+        bool changed = false;
+        for (std::uint32_t i = 0; i < a.bones.size(); ++i) {
+            if (a.bones[i].name == master || a.bones[i].parent != noBone ||
+                a.boneKeys[i].size() != 1) {
+                continue;
+            }
+            auto n = a.bones[i].name;
+            if (std::any_of(a.sprites.begin(), a.sprites.end(),
+                            [&](const auto& s) { return s.bone == i; }) ||
+                std::any_of(clip.meshes.begin(), clip.meshes.end(),
+                            [&](const auto& m) {
+                                return m.firstBone == n || m.secondBone == n || m.parent == n;
+                            }) ||
+                std::any_of(clip.follows.begin(), clip.follows.end(),
+                            [&](const auto& f) { return f.bone == n; }) ||
+                !clip.ik.empty()) {
+                continue;
+            }
+            std::uint32_t child = noBone;
+            unsigned count = 0;
+            for (std::uint32_t j = 0; j < a.bones.size(); ++j) {
+                if (a.bones[j].parent == i) {
+                    child = j;
+                    ++count;
+                }
+            }
+            if (count != 1) {
+                continue;
+            }
+            auto m = std::find_if(a.bones.begin(), a.bones.end(),
+                                  [&](const auto& b) { return b.name == master; });
+            auto masterId = static_cast<std::uint32_t>(m - a.bones.begin());
+            auto r = world(a, a.frames[referenceFrame], masterId),
+                 c = world(a, a.frames[referenceFrame], i),
+                 d = world(a, a.frames[referenceFrame], child);
+            const double tolerance = std::max(1.0, std::min(a.width, a.height) * 0.015);
+            if (std::hypot(r.x - c.x, r.y - c.y) > tolerance ||
+                std::hypot(c.x - d.x, c.y - d.y) > tolerance) {
+                continue;
+            }
+            auto keys = rebaseBoneKeys(a, child, masterId, referenceFrame, a.boneKeys[child]);
+            bakeTrack(a, {true, child}, keys);
+            a.boneKeys[child] = std::move(keys);
+            reparentBone(clip, child, masterId);
+            auto old = std::find_if(a.bones.begin(), a.bones.end(),
+                                    [&](const auto& b) { return b.name == n; });
+            deleteBoneSubtree(clip, static_cast<std::uint32_t>(old - a.bones.begin()));
+            ++removed;
+            changed = true;
+            break;
         }
-        if(!changed)break;
+        if (!changed) {
+            break;
+        }
     }
     return removed;
 }
-std::uint32_t prepareFootChain(Clip& clip,std::uint32_t tip,std::size_t referenceFrame){
-    auto& a=clip.animation;ensureTracks(a);
-    check(tip<a.bones.size()&&referenceFrame<a.frames.size(),"Select a foot joint");
-    auto mid=a.bones[tip].parent;check(mid!=noBone,"Select a child foot joint, not the master.");
-    auto upper=a.bones[mid].parent;
-    auto tipName=a.bones[tip].name;
-    auto index=[&](const std::string& name){
-        for(std::uint32_t i=0;i<a.bones.size();++i)if(a.bones[i].name==name)return i;
+std::uint32_t prepareFootChain(Clip& clip, std::uint32_t tip, std::size_t referenceFrame) {
+    auto& a = clip.animation;
+    ensureTracks(a);
+    check(tip < a.bones.size() && referenceFrame < a.frames.size(), "Select a foot joint");
+    auto mid = a.bones[tip].parent;
+    check(mid != noBone, "Select a child foot joint, not the master.");
+    auto upper = a.bones[mid].parent;
+    auto tipName = a.bones[tip].name;
+    auto index = [&](const std::string& name) {
+        for (std::uint32_t i = 0; i < a.bones.size(); ++i) {
+            if (a.bones[i].name == name) {
+                return i;
+            }
+        }
         throw std::invalid_argument("Missing limb joint");
     };
-    auto addJoint=[&](const std::string& seed,const std::string& suffix,std::uint32_t parent,Pose pose){
-        check(a.bones.size()<1024&&std::uint64_t(a.frames.size())*(4+24*(a.bones.size()+1)+28*a.sprites.size())<=maxPayload/2,"Bone limit reached");
-        std::string name=(seed.size()>970?std::string("limb"):seed)+suffix,base=name;
-        for(unsigned n=2;std::any_of(a.bones.begin(),a.bones.end(),[&](const auto& b){return b.name==name;});++n)name=base+" "+std::to_string(n);
-        auto id=static_cast<std::uint32_t>(a.bones.size());
-        a.bones.push_back({name,parent});a.boneKeys.push_back({{0,pose}});
-        for(auto& f:a.frames)f.bones.push_back(pose);
+    auto addJoint = [&](const std::string& seed, const std::string& suffix, std::uint32_t parent,
+                        Pose pose) {
+        check(a.bones.size() < 1024 &&
+                  std::uint64_t(a.frames.size()) *
+                          (4 + 24 * (a.bones.size() + 1) + 28 * a.sprites.size()) <=
+                      maxPayload / 2,
+              "Bone limit reached");
+        std::string name = (seed.size() > 970 ? std::string("limb") : seed) + suffix, base = name;
+        for (unsigned n = 2; std::any_of(a.bones.begin(), a.bones.end(),
+                                         [&](const auto& b) { return b.name == name; });
+             ++n) {
+            name = base + " " + std::to_string(n);
+        }
+        auto id = static_cast<std::uint32_t>(a.bones.size());
+        a.bones.push_back({name, parent});
+        a.boneKeys.push_back({{0, pose}});
+        for (auto& f : a.frames) {
+            f.bones.push_back(pose);
+        }
         return id;
     };
     // A foot immediately below the master, or a hip coincident with the master,
     // has only one effective segment. Add a real knee halfway along that segment.
-    const auto& reference=a.frames[referenceFrame];
-    bool single=upper==noBone||(a.bones[upper].parent==noBone&&std::hypot(reference.bones[mid].x,reference.bones[mid].y)<std::max(1.0,std::min(a.width,a.height)*0.015));
-    if(single){
-        auto hip=mid;
-        if(upper==noBone){
-            auto id=addJoint(tipName," IK upper",mid,Pose{});
-            reparentBone(clip,tip,id);tip=index(tipName);hip=a.bones[tip].parent;
+    const auto& reference = a.frames[referenceFrame];
+    bool single = upper == noBone || (a.bones[upper].parent == noBone &&
+                                      std::hypot(reference.bones[mid].x, reference.bones[mid].y) <
+                                          std::max(1.0, std::min(a.width, a.height) * 0.015));
+    if (single) {
+        auto hip = mid;
+        if (upper == noBone) {
+            auto id = addJoint(tipName, " IK upper", mid, Pose{});
+            reparentBone(clip, tip, id);
+            tip = index(tipName);
+            hip = a.bones[tip].parent;
         }
-        auto end=a.frames[referenceFrame].bones[tip];
-        check(std::hypot(end.x,end.y)>1e-4,"Foot and hip overlap; position the foot away from its parent.");
-        Pose kneePose;kneePose.x=end.x*0.5f;kneePose.y=end.y*0.5f;
-        auto kneeId=addJoint(tipName," IK knee",hip,kneePose);
-        auto keys=rebaseBoneKeys(a,tip,kneeId,referenceFrame,a.boneKeys[tip]);
-        bakeTrack(a,{true,tip},keys);a.boneKeys[tip]=std::move(keys);
-        reparentBone(clip,tip,kneeId);tip=index(tipName);
-    }else if(a.bones[upper].parent==noBone){
-        auto oldUpper=a.bones[upper].name,midName=a.bones[mid].name;
-        auto newId=addJoint(midName," IK upper",upper,Pose{});
-        auto name=a.bones[newId].name;
-        for(auto& m:clip.meshes)if(m.firstBone==oldUpper&&m.secondBone==midName)m.firstBone=name;
-        reparentBone(clip,mid,newId);tip=index(tipName);
+        auto end = a.frames[referenceFrame].bones[tip];
+        check(std::hypot(end.x, end.y) > 1e-4,
+              "Foot and hip overlap; position the foot away from its parent.");
+        Pose kneePose;
+        kneePose.x = end.x * 0.5f;
+        kneePose.y = end.y * 0.5f;
+        auto kneeId = addJoint(tipName, " IK knee", hip, kneePose);
+        auto keys = rebaseBoneKeys(a, tip, kneeId, referenceFrame, a.boneKeys[tip]);
+        bakeTrack(a, {true, tip}, keys);
+        a.boneKeys[tip] = std::move(keys);
+        reparentBone(clip, tip, kneeId);
+        tip = index(tipName);
+    } else if (a.bones[upper].parent == noBone) {
+        auto oldUpper = a.bones[upper].name, midName = a.bones[mid].name;
+        auto newId = addJoint(midName, " IK upper", upper, Pose{});
+        auto name = a.bones[newId].name;
+        for (auto& m : clip.meshes) {
+            if (m.firstBone == oldUpper && m.secondBone == midName) {
+                m.firstBone = name;
+            }
+        }
+        reparentBone(clip, mid, newId);
+        tip = index(tipName);
     }
-    mid=a.bones[tip].parent;upper=a.bones[mid].parent;
-    for(const auto& [other,keys]:clip.ik)if(other!=tip){
-        auto k=a.bones.at(other).parent;if(k==noBone)continue;auto u=a.bones[k].parent;
-        check(k!=mid&&k!=upper&&u!=mid&&u!=upper,"This IK chain shares a rotating bone with another foot. Use separate leg chains.");
+    mid = a.bones[tip].parent;
+    upper = a.bones[mid].parent;
+    for (const auto& [other, keys] : clip.ik) {
+        if (other != tip) {
+            auto k = a.bones.at(other).parent;
+            if (k == noBone) {
+                continue;
+            }
+            auto u = a.bones[k].parent;
+            check(
+                k != mid && k != upper && u != mid && u != upper,
+                "This IK chain shares a rotating bone with another foot. Use separate leg chains.");
+        }
     }
     return tip;
 }
-Pose footTarget(const Animation& a,const Frame& frame,std::uint32_t tip){
-    auto mid=a.bones.at(tip).parent;check(mid!=noBone,"Foot needs a knee");
-    auto upper=a.bones.at(mid).parent;check(upper!=noBone,"Foot needs an upper joint");
-    auto end=world(a,frame,tip);const auto& q=frame.bones[mid];const auto& e=frame.bones[tip];auto lower=local(q);
-    double x=lower.a*e.x+lower.c*e.y,y=lower.b*e.x+lower.d*e.y;
-    Pose p;p.x=float(end.x);p.y=float(end.y);p.opacity=q.x*y-q.y*x<0?1.0f:0.0f;return p;
+Pose footTarget(const Animation& a, const Frame& frame, std::uint32_t tip) {
+    auto mid = a.bones.at(tip).parent;
+    check(mid != noBone, "Foot needs a knee");
+    auto upper = a.bones.at(mid).parent;
+    check(upper != noBone, "Foot needs an upper joint");
+    auto end = world(a, frame, tip);
+    const auto& q = frame.bones[mid];
+    const auto& e = frame.bones[tip];
+    auto lower = local(q);
+    double x = lower.a * e.x + lower.c * e.y, y = lower.b * e.x + lower.d * e.y;
+    Pose p;
+    p.x = float(end.x);
+    p.y = float(end.y);
+    p.opacity = q.x * y - q.y * x < 0 ? 1.0f : 0.0f;
+    return p;
 }
 KeyTrack moveKeys(const KeyTrack& track, std::size_t first, std::size_t last, int offset,
                   std::size_t frameCount) {
@@ -1045,7 +1133,10 @@ bool validMesh(const Animation& a, const MeshBinding& m) {
         m.divisions > 32) {
         return false;
     }
-    if(m.rigid&&(m.divisions!=2||!std::isfinite(m.split)||m.split<0.01f||m.split>0.99f))return false;
+    if (m.rigid &&
+        (m.divisions != 2 || !std::isfinite(m.split) || m.split < 0.01f || m.split > 0.99f)) {
+        return false;
+    }
     auto parent = a.sprites[s].bone;
     if ((parent == noBone && !m.parent.empty()) ||
         (parent != noBone && (parent >= a.bones.size() || a.bones[parent].name != m.parent))) {
@@ -1105,17 +1196,25 @@ MeshBinding bindMesh(const Animation& a, const Frame& f, std::uint32_t sprite, s
     check(validMesh(a, m), "Mesh requires uniquely named sprite and two distinct bones.");
     return m;
 }
-MeshBinding bindRigid(const Animation& a,const Frame& frame,std::uint32_t sprite,std::uint32_t first,std::uint32_t second,bool vertical,float overrideSplit){
-    auto m=bindMesh(a,frame,sprite,first,second,vertical,2);
-    const auto& s=a.sprites.at(sprite);
-    auto entry=std::find_if(frame.sprites.begin(),frame.sprites.end(),[&](const auto& p){return p.sprite==sprite;});
-    check(entry!=frame.sprites.end(),"Select a visible sprite at its rest pose");
-    auto inverse=inverseMat(mul(world(a,frame,s.bone),local(entry->pose)));
-    auto joint=world(a,frame,second);
-    double x=inverse.a*joint.x+inverse.c*joint.y+inverse.x+s.pivotX;
-    double y=inverse.b*joint.x+inverse.d*joint.y+inverse.y+s.pivotY;
-    m.rigid=true;m.split=overrideSplit>=0?overrideSplit:std::clamp(float(vertical?y/s.crop.height:x/s.crop.width),0.01f,0.99f);
-    check(validMesh(a,m),"Invalid rigid split");return m;
+MeshBinding bindRigid(const Animation& a, const Frame& frame, std::uint32_t sprite,
+                      std::uint32_t first, std::uint32_t second, bool vertical,
+                      float overrideSplit) {
+    auto m = bindMesh(a, frame, sprite, first, second, vertical, 2);
+    const auto& s = a.sprites.at(sprite);
+    auto entry = std::find_if(frame.sprites.begin(), frame.sprites.end(),
+                              [&](const auto& p) { return p.sprite == sprite; });
+    check(entry != frame.sprites.end(), "Select a visible sprite at its rest pose");
+    auto inverse = inverseMat(mul(world(a, frame, s.bone), local(entry->pose)));
+    auto joint = world(a, frame, second);
+    double x = inverse.a * joint.x + inverse.c * joint.y + inverse.x + s.pivotX;
+    double y = inverse.b * joint.x + inverse.d * joint.y + inverse.y + s.pivotY;
+    m.rigid = true;
+    m.split =
+        overrideSplit >= 0
+            ? overrideSplit
+            : std::clamp(float(vertical ? y / s.crop.height : x / s.crop.width), 0.01f, 0.99f);
+    check(validMesh(a, m), "Invalid rigid split");
+    return m;
 }
 std::vector<MeshPoint> meshVertices(const Animation& a, const Frame& f, const SpritePose& pose,
                                     const MeshBinding& m) {
@@ -1125,15 +1224,18 @@ std::vector<MeshPoint> meshVertices(const Animation& a, const Frame& f, const Sp
     auto t1 = mul(mul(world(a, f, nameIndex(a.bones, m.firstBone)), unpackMat(m.first)), p);
     auto t2 = mul(mul(world(a, f, nameIndex(a.bones, m.secondBone)), unpackMat(m.second)), p);
     std::vector<MeshPoint> out;
-    if(m.rigid){
+    if (m.rigid) {
         // Separate quads, including independent vertices along the same UV seam.
-        for(unsigned part=0;part<2;++part){
-            const auto& t=part?t2:t1;
-            for(unsigned row=0;row<2;++row)for(unsigned j=0;j<2;++j){
-                float along=part?(row?1:m.split):(row?m.split:0);
-                float u=m.vertical?float(j):along,v=m.vertical?along:float(j);
-                double x=u*s.crop.width-s.pivotX,y=v*s.crop.height-s.pivotY;
-                out.push_back({float(t.a*x+t.c*y+t.x),float(t.b*x+t.d*y+t.y),u,v});
+        for (unsigned part = 0; part < 2; ++part) {
+            const auto& t = part ? t2 : t1;
+            for (unsigned row = 0; row < 2; ++row) {
+                for (unsigned j = 0; j < 2; ++j) {
+                    float along = part ? (row ? 1 : m.split) : (row ? m.split : 0);
+                    float u = m.vertical ? float(j) : along, v = m.vertical ? along : float(j);
+                    double x = u * s.crop.width - s.pivotX, y = v * s.crop.height - s.pivotY;
+                    out.push_back(
+                        {float(t.a * x + t.c * y + t.x), float(t.b * x + t.d * y + t.y), u, v});
+                }
             }
         }
         return out;
@@ -1158,7 +1260,8 @@ std::vector<MeshPoint> meshVertices(const Animation& a, const Frame& f, const Sp
 }
 void moveMeshVertex(const Animation& a, const Frame& f, const SpritePose& pose, MeshBinding& m,
                     std::size_t vertex, float x, float y) {
-    check(!m.rigid && validMesh(a, m) && vertex < (m.divisions + 1) * 2 && std::isfinite(x) && std::isfinite(y),
+    check(!m.rigid && validMesh(a, m) && vertex < (m.divisions + 1) * 2 && std::isfinite(x) &&
+              std::isfinite(y),
           "Invalid mesh vertex");
     initializeMeshVertices(m);
     auto& v = m.vertices[vertex];

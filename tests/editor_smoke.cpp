@@ -354,8 +354,8 @@ int smokeTest(HWND w, const fs::path& fixture) {
     for (bool keepRatio : {false, true}) {
         auto centered = resizePose(original, handle, center, 1, 1, {15, -8}, keepRatio);
         auto centerAfter = transform(centered).apply(center.X, center.Y);
-        if (std::hypot(centerBefore.X - centerAfter.X, centerBefore.Y - centerAfter.Y) >
-                0.001f || centered.scaleX >= 0 || centered.scaleY <= 0 ||
+        if (std::hypot(centerBefore.X - centerAfter.X, centerBefore.Y - centerAfter.Y) > 0.001f ||
+            centered.scaleX >= 0 || centered.scaleY <= 0 ||
             (keepRatio && std::abs(centered.scaleX / original.scaleX -
                                    centered.scaleY / original.scaleY) > 0.0001f)) {
             return 225;
@@ -368,8 +368,7 @@ int smokeTest(HWND w, const fs::path& fixture) {
     auto bottomBefore = transform(straight).apply(2, 8);
     auto topAfter = transform(centeredSide).apply(2, -2);
     auto bottomAfter = transform(centeredSide).apply(2, 8);
-    if (centeredSide.scaleX != straight.scaleX ||
-        std::abs(topAfter.Y - topBefore.Y - 5) > 0.001f ||
+    if (centeredSide.scaleX != straight.scaleX || std::abs(topAfter.Y - topBefore.Y - 5) > 0.001f ||
         std::abs(bottomAfter.Y - bottomBefore.Y + 5) > 0.001f) {
         return 226;
     }

@@ -465,7 +465,7 @@ bool beginDrag(POINT point) {
         dragHandleLocal = box->localHandles[hit];
         const auto opposite = box->localHandles[(hit + 4) % 8];
         dragCenterLocal = PointF((dragHandleLocal.X + opposite.X) * 0.5f,
-                                (dragHandleLocal.Y + opposite.Y) * 0.5f);
+                                 (dragHandleLocal.Y + opposite.Y) * 0.5f);
         dragAnchorLocal = target->bone && !editOffsets ? PointF(0, 0) : opposite;
         dragAxisX = hit != 1 && hit != 5;
         dragAxisY = hit != 3 && hit != 7;

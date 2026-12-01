@@ -6,6 +6,7 @@ on:
     paths-ignore:
       - MonsterAnimatorG.zip
       - MonsterAnimatorG.zip.sha256
+      - update/**
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -56,7 +57,7 @@ jobs:
         run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DBUILD_TESTING=ON
 
       - name: Build
-        run: cmake --build build --config Release --parallel --target MonsterAnimatorG mag_tests
+        run: cmake --build build --config Release --parallel --target MonsterAnimatorG MonsterAnimatorGUpdater mag_tests
 
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure
@@ -100,11 +101,12 @@ jobs:
         run: |
           cmake --install build --config Release --prefix dist --component editor
           if ($LASTEXITCODE -ne 0) { throw "Install failed" }
-          $expected = @('MonsterAnimatorG.exe', 'MonsterAnimatorG.gd') | Sort-Object
+          $expected = @('MonsterAnimatorG.exe', 'MonsterAnimatorG.gd', 'MonsterAnimatorGUpdater.exe') | Sort-Object
           $actual = @(Get-ChildItem dist -Recurse -Force -File | ForEach-Object { [IO.Path]::GetRelativePath((Resolve-Path dist).Path, $_.FullName) } | Sort-Object)
           if (Compare-Object $expected $actual) { throw "Unexpected portable package contents" }
           if ((Get-FileHash dist/MonsterAnimatorG.exe).Hash -ne (Get-FileHash build/Release/MonsterAnimatorG.exe).Hash) { throw "Executable changed during installation" }
           if ((Get-FileHash dist/MonsterAnimatorG.gd).Hash -ne (Get-FileHash MonsterAnimatorG.gd).Hash) { throw "Script changed during installation" }
+          if ((Get-FileHash dist/MonsterAnimatorGUpdater.exe).Hash -ne (Get-FileHash build/Release/MonsterAnimatorGUpdater.exe).Hash) { throw "Updater changed during installation" }
           Compress-Archive -Path dist/* -DestinationPath MonsterAnimatorG.zip -Force
           Expand-Archive MonsterAnimatorG.zip -DestinationPath verify-package -Force
           foreach ($name in $expected) {
@@ -132,13 +134,33 @@ jobs:
             & $scanner -Scan -ScanType 3 -File $path -DisableRemediation
             if ($LASTEXITCODE -ne 0) { throw "Defender detected a threat or could not scan: $target" }
           }
-          foreach ($name in @('MonsterAnimatorG.exe', 'MonsterAnimatorG.gd')) {
+          foreach ($name in @('MonsterAnimatorG.exe', 'MonsterAnimatorG.gd', 'MonsterAnimatorGUpdater.exe')) {
             if ((Get-FileHash "dist/$name").Hash -ne (Get-FileHash "verify-package/$name").Hash) { throw "Package changed during scan" }
           }
           $hash = (Get-FileHash MonsterAnimatorG.zip -Algorithm SHA256).Hash.ToLowerInvariant()
           if ($hash -ne $beforeScan) { throw "ZIP changed during scan" }
           "$hash  MonsterAnimatorG.zip" | Set-Content MonsterAnimatorG.zip.sha256 -Encoding ascii
           Write-Host "Verified ZIP SHA-256: $hash"
+
+      - name: Prepare verified updater payload
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force update | Out-Null
+          $manifest = @('MAGUPDATE1')
+          foreach ($name in @('MonsterAnimatorG.exe', 'MonsterAnimatorG.gd', 'MonsterAnimatorGUpdater.exe')) {
+            Copy-Item "dist/$name" "update/$name" -Force
+            $manifest += (Get-FileHash "update/$name" -Algorithm SHA256).Hash.ToLowerInvariant()
+          }
+          $manifest | Set-Content update/manifest.txt -Encoding ascii
+          $check = Start-Process -FilePath (Resolve-Path dist/MonsterAnimatorGUpdater.exe) -ArgumentList @('--verify', ('"' + (Resolve-Path update) + '"')) -Wait -PassThru
+          if ($check.ExitCode -ne 0) { throw "Updater verification test failed" }
+          Add-Content update/MonsterAnimatorG.gd 'tampered fixture'
+          $check = Start-Process -FilePath (Resolve-Path dist/MonsterAnimatorGUpdater.exe) -ArgumentList @('--verify', ('"' + (Resolve-Path update) + '"')) -Wait -PassThru
+          if ($check.ExitCode -eq 0) { throw "Updater accepted corrupted file" }
+          Copy-Item dist/MonsterAnimatorG.gd update/MonsterAnimatorG.gd -Force
+          foreach ($name in @('MonsterAnimatorG.exe', 'MonsterAnimatorG.gd', 'MonsterAnimatorGUpdater.exe')) {
+            if ((Get-FileHash "update/$name").Hash -ne (Get-FileHash "dist/$name").Hash) { throw "Updater payload mismatch" }
+          }
 
       - name: Attest release provenance
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
@@ -166,7 +188,7 @@ jobs:
           }
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -- src include tests MonsterAnimatorG.zip MonsterAnimatorG.zip.sha256
+          git add -- src include tests MonsterAnimatorG.zip MonsterAnimatorG.zip.sha256 update
           if ($LASTEXITCODE -ne 0) { throw "Stage failed" }
           git diff --cached --quiet
           if ($LASTEXITCODE -eq 0) { exit 0 }

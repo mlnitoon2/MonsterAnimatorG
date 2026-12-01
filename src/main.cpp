@@ -237,7 +237,8 @@ enum Id {
     FootHint,
     TimelineScroll,
     SquashLabel,
-    SquashSlider
+    SquashSlider,
+    CheckUpdates
 };
 struct Sheet {
     std::unique_ptr<Bitmap> bitmap;
@@ -1088,7 +1089,9 @@ void enterPoseMode() {
 void showFrame() {
     frameIndex = std::clamp(frameIndex, 0, static_cast<int>(model.frames.size()) - 1);
     SendDlgItemMessageW(mainWindow, Timeline, TBM_SETPOS, TRUE, frameIndex);
-    syncTimelineScroll(true);
+    static int lastShown = -1;
+    syncTimelineScroll(frameIndex != lastShown);
+    lastShown = frameIndex;
     set(FrameLabel, L"Frame " + std::to_wstring(frameIndex + 1) + L" / " +
                         std::to_wstring(model.frames.size()));
     if (!playing) {
@@ -4157,6 +4160,18 @@ void beginDope(POINT p) {
     timelineContext = true;
     dopeAllDrag = false;
     if (p.y >= dopeView.top + 26 && p.y < dopeView.top + 47 && dopeRows()) {
+        if (p.x >= dopeView.left + 122 && (GetKeyState(VK_SHIFT) & 0x8000)) {
+            int f = dopeFrame(p);
+            if (dopeFirstRow == 0 && dopeLastRow == dopeRows() - 1 &&
+                f >= std::min(dopeFirstFrame, dopeLastFrame) &&
+                f <= std::max(dopeFirstFrame, dopeLastFrame)) {
+                dopeMoving = dopeDrag = dopeAllDrag = true;
+                dopeDelta = 0;
+                dragStart = p;
+                SetCapture(mainWindow);
+                return;
+            }
+        }
         dopeFirstRow = 0;
         dopeLastRow = dopeRows() - 1;
         if (p.x < dopeView.left + 122) {
@@ -4583,15 +4598,23 @@ void drawDope(Graphics& g) {
         if (target.bone) {
             if (auto it = ikTracks.find(target.index); it != ikTracks.end()) {
                 for (const auto& [frame, p] : it->second) {
-                    g.FillEllipse(&sprite, x(static_cast<int>(frame)) - 3, y + 2, 6.0f, 6.0f);
+                    int f = static_cast<int>(frame);
+                    if (dopeMoving && row >= std::min(dopeFirstRow, dopeLastRow) &&
+                        row <= std::max(dopeFirstRow, dopeLastRow) &&
+                        f >= std::min(dopeFirstFrame, dopeLastFrame) &&
+                        f <= std::max(dopeFirstFrame, dopeLastFrame)) f += dopeDelta;
+                    if (f >= dopeStart && f < dopeStart + visibleSpan())
+                        g.FillEllipse(&sprite, x(f) - 3, y + 2, 6.0f, 6.0f);
                 }
             }
         }
     }
-    g.DrawLine(&cursor, x(frameIndex), r.Y + 16, x(frameIndex), r.GetBottom());
-    PointF head[] = {
-        {x(frameIndex) - 5, r.Y + 14}, {x(frameIndex) + 5, r.Y + 14}, {x(frameIndex), r.Y + 22}};
-    g.FillPolygon(&sprite, head, 3);
+    if (frameIndex >= dopeStart && frameIndex < dopeStart + visibleSpan()) {
+        g.DrawLine(&cursor, x(frameIndex), r.Y + 16, x(frameIndex), r.GetBottom());
+        PointF head[] = {
+            {x(frameIndex) - 5, r.Y + 14}, {x(frameIndex) + 5, r.Y + 14}, {x(frameIndex), r.Y + 22}};
+        g.FillPolygon(&sprite, head, 3);
+    }
     g.Restore(saved);
 }
 void drawGraph(Graphics& g) {
@@ -5674,7 +5697,8 @@ void setupMenus() {
                        {PanelClip, L"Clip settings"},
                        {PanelSetup, L"Setup & audio"},
                        {DarkTheme, L"Toggle dark theme"}});
-    section(L"&Help", {{HelpUsage, L"Quick guide"}, {AboutApp, L"About MonsterAnimatorG"}});
+    section(L"&Help", {{HelpUsage, L"Quick guide"}, {CheckUpdates, L"Check for updates"},
+                         {AboutApp, L"About MonsterAnimatorG"}});
     SetMenu(mainWindow, menu);
 }
 void setupTooltips() {
@@ -6109,6 +6133,34 @@ void createUI() {
     setupMenus();
     setupTooltips();
 }
+void launchUpdater(bool manual) {
+    wchar_t path[32768]{};
+    DWORD n = GetModuleFileNameW(nullptr, path, static_cast<DWORD>(std::size(path)));
+    if (!n || n >= std::size(path)) return;
+    auto folder = fs::path(path).parent_path();
+    auto updater = folder / L"MonsterAnimatorGUpdater.exe";
+    auto pending = folder / L"MonsterAnimatorGUpdater.next";
+    std::error_code ec;
+    if (fs::exists(pending, ec)) {
+        MoveFileExW(pending.c_str(), updater.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+    }
+    if (!fs::exists(updater, ec)) {
+        if (manual) MessageBoxW(mainWindow, L"Updater missing. Extract the complete official ZIP first.",
+                               L"MonsterAnimatorG", MB_OK | MB_ICONWARNING);
+        return;
+    }
+    std::wstring cmd = L"\"" + updater.wstring() + L"\" " +
+        std::to_wstring(GetCurrentProcessId()) + (manual ? L" manual" : L" auto");
+    STARTUPINFOW si{sizeof(si)};
+    PROCESS_INFORMATION pi{};
+    if (CreateProcessW(updater.c_str(), cmd.data(), nullptr, nullptr, FALSE, 0, nullptr,
+                       folder.c_str(), &si, &pi)) {
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+    } else if (manual) {
+        MessageBoxW(mainWindow, L"Could not start the updater.", L"MonsterAnimatorG", MB_OK | MB_ICONERROR);
+    }
+}
 LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     try {
         switch (msg) {
@@ -6438,6 +6490,9 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                             L"middle drag pans; Alt selects sprites through joints. Shift/Ctrl "
                             L"drag rotates/scales. Hover controls for tips.",
                             L"Quick guide", MB_OK);
+                break;
+            case CheckUpdates:
+                launchUpdater(true);
                 break;
             case AboutApp:
                 MessageBoxW(w,
@@ -6812,10 +6867,13 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 syncTimelineScroll();
                 repaint();
             } else if (reinterpret_cast<HWND>(lp) == GetDlgItem(w, SquashSlider)) {
-                if (LOWORD(wp) == TB_ENDTRACK) {
+                if (LOWORD(wp) == TB_ENDTRACK || LOWORD(wp) == TB_LINEUP ||
+                    LOWORD(wp) == TB_LINEDOWN || LOWORD(wp) == TB_PAGEUP ||
+                    LOWORD(wp) == TB_PAGEDOWN || LOWORD(wp) == TB_TOP || LOWORD(wp) == TB_BOTTOM) {
                     float factor = static_cast<float>(SendDlgItemMessageW(w, SquashSlider, TBM_GETPOS, 0, 0)) / 100.0f;
                     SendDlgItemMessageW(w, SquashSlider, TBM_SETPOS, TRUE, 100);
-                    if (std::abs(factor - 1.0f) > 0.001f) {
+                    if (std::abs(factor - 1.0f) > 0.001f &&
+                        (!model.bones.empty() || !model.sprites.empty())) {
                         pausePlayback();
                         PointF pivot(model.width * 0.5f, model.height * 0.5f);
                         for (std::uint32_t i = 0; i < model.bones.size(); ++i) {
@@ -7899,6 +7957,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     SetTimer(w, autosaveTimer, 60000, nullptr);
     ShowWindow(w, show == SW_SHOWNORMAL ? SW_SHOWMAXIMIZED : show);
     UpdateWindow(w);
+    // Separate native process keeps network checks off the editor UI thread.
+    launchUpdater(false);
     MSG msg{};
     BOOL result;
     while ((result = GetMessageW(&msg, nullptr, 0, 0)) > 0) {

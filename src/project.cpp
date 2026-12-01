@@ -475,7 +475,8 @@ Project decodeProject(std::span<const std::uint8_t> b) {
                     for (unsigned k = 0; k < n; ++k) {
                         auto frame = reader.u32();
                         check(frame < clip.animation.frames.size() &&
-                              (m.deformationKeys.empty() || frame > m.deformationKeys.rbegin()->first));
+                              (m.deformationKeys.empty() ||
+                               frame > m.deformationKeys.rbegin()->first));
                         auto points = m.vertices;
                         for (auto& v : points) {
                             v.offsetX = std::bit_cast<float>(reader.u32());
@@ -1243,8 +1244,8 @@ bool validMesh(const Animation& a, const MeshBinding& m) {
             return false;
         }
         for (const auto& v : points) {
-            if (!std::isfinite(v.offsetX) || !std::isfinite(v.offsetY) ||
-                std::abs(v.offsetX) > 2 || std::abs(v.offsetY) > 2) {
+            if (!std::isfinite(v.offsetX) || !std::isfinite(v.offsetY) || std::abs(v.offsetX) > 2 ||
+                std::abs(v.offsetY) > 2) {
                 return false;
             }
         }
@@ -1252,8 +1253,8 @@ bool validMesh(const Animation& a, const MeshBinding& m) {
     return true;
 }
 MeshBinding sampleMesh(const MeshBinding& m, std::size_t frame) {
-    MeshBinding result{m.sprite, m.firstBone, m.secondBone, m.parent, m.first, m.second,
-                       m.divisions, m.vertical, m.rigid, m.split, m.vertices};
+    MeshBinding result{m.sprite,    m.firstBone, m.secondBone, m.parent, m.first,   m.second,
+                       m.divisions, m.vertical,  m.rigid,      m.split,  m.vertices};
     if (m.deformationKeys.empty()) {
         return result;
     }
@@ -1504,7 +1505,8 @@ Clip retargetClip(const Clip& source, const Clip& target) {
     auto old = dst;
     dst.frames.assign(src.frames.size(), old.frames.front());
     for (auto& mesh : result.meshes) {
-        mesh.deformationKeys.erase(mesh.deformationKeys.lower_bound(dst.frames.size()), mesh.deformationKeys.end());
+        mesh.deformationKeys.erase(mesh.deformationKeys.lower_bound(dst.frames.size()),
+                                   mesh.deformationKeys.end());
     }
     dst.fps = src.fps;
     dst.loop = src.loop;

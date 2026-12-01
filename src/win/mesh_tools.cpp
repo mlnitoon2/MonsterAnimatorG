@@ -138,7 +138,8 @@ bool beginMeshEdit(POINT p) {
         SendDlgItemMessageW(mainWindow, MeshEdit, CB_SETCURSEL, 0, 0);
         return false;
     }
-    auto points = mag::meshVertices(model, f, *entry, mode == 1 ? meshes[index] : mag::sampleMesh(meshes[index], frameIndex));
+    auto points = mag::meshVertices(
+        model, f, *entry, mode == 1 ? meshes[index] : mag::sampleMesh(meshes[index], frameIndex));
     auto r = rigRect();
     float scale = r.Width / model.width;
     float nearest = mode == 2 ? 30 : 14;
@@ -183,8 +184,9 @@ void finishMeshEdit(bool commit) {
         meshes[index] = std::move(edited);
         dirty = true;
         refreshTimeline();
-        status(SendDlgItemMessageW(mainWindow, MeshEdit, CB_GETCURSEL, 0, 0) == 3 ?
-                   L"Mesh deformation key saved at this frame." : L"Mesh edit saved. Undo restores the previous mesh.");
+        status(SendDlgItemMessageW(mainWindow, MeshEdit, CB_GETCURSEL, 0, 0) == 3
+                   ? L"Mesh deformation key saved at this frame."
+                   : L"Mesh edit saved. Undo restores the previous mesh.");
     }
     meshChanged = false;
     repaint();
@@ -202,7 +204,9 @@ void resetMeshWeights() {
     if (SendDlgItemMessageW(mainWindow, MeshEdit, CB_GETCURSEL, 0, 0) == 3) {
         auto& mesh = meshes[index];
         mag::initializeMeshVertices(mesh);
-        if (mesh.deformationKeys.empty() && frameIndex != 0) mesh.deformationKeys[0] = mesh.vertices;
+        if (mesh.deformationKeys.empty() && frameIndex != 0) {
+            mesh.deformationKeys[0] = mesh.vertices;
+        }
         mesh.deformationKeys[frameIndex] = mesh.vertices;
         dirty = true;
         refreshTimeline();

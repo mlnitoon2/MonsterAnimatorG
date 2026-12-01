@@ -643,7 +643,8 @@ int main(int argc, char** argv) {
     auto halfway = mag::sampleMesh(animatedMesh, 4);
     if (std::abs(halfway.vertices[0].offsetX - mesh.vertices[0].offsetX - 0.25f) > 1e-6f ||
         halfway.vertices[0].weight != mesh.vertices[0].weight ||
-        mag::sampleMesh(animatedMesh, 99).vertices[0].offsetX != animatedMesh.deformationKeys[8][0].offsetX) {
+        mag::sampleMesh(animatedMesh, 99).vertices[0].offsetX !=
+            animatedMesh.deformationKeys[8][0].offsetX) {
         return 130;
     }
     auto invalidMesh = mesh;

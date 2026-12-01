@@ -108,7 +108,9 @@ void GifWriter::add(std::span<const std::uint8_t> p) {
         }
         prefix = static_cast<int>(c);
     }
-    if (prefix >= 0) code(static_cast<unsigned>(prefix));
+    if (prefix >= 0) {
+        code(static_cast<unsigned>(prefix));
+    }
     code(257);
     if (bits) {
         push(acc & 255);

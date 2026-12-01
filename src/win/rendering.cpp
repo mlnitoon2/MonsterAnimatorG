@@ -112,7 +112,8 @@ fs::path sequenceFile(const fs::path& output, std::size_t frame) {
 void exportImagesTo(const fs::path& output, bool gif) {
     // Export streams one frame at a time: only bound per-frame allocations.
     if (std::uint64_t(model.width) * model.height > 64000000ull) {
-        throw std::runtime_error("Image export exceeds 64 million pixels per frame; reduce canvas.");
+        throw std::runtime_error(
+            "Image export exceeds 64 million pixels per frame; reduce canvas.");
     }
     for (const auto& sheet : sheets) {
         if (!sheet.bitmap) {
@@ -206,8 +207,9 @@ void drawMeshOverlay(Graphics& g, const mag::Frame& frame, RectF r, float scale)
     if (!entry) {
         return;
     }
-    auto mesh = SendDlgItemMessageW(mainWindow, MeshEdit, CB_GETCURSEL, 0, 0) == 1 ?
-                    meshes[index] : mag::sampleMesh(meshes[index], frameIndex);
+    auto mesh = SendDlgItemMessageW(mainWindow, MeshEdit, CB_GETCURSEL, 0, 0) == 1
+                    ? meshes[index]
+                    : mag::sampleMesh(meshes[index], frameIndex);
     if (mesh.rigid) {
         return;
     }
@@ -320,8 +322,8 @@ void draw(HDC dc, HRGN invalid) {
         const auto world = worldBones(frame);
         auto state = g.Save();
         g.SetClip(r, CombineModeIntersect);
-        auto renderFrame = [&](const mag::Frame& sample, std::size_t sampleIndex, float strength, float red, float green,
-                               float blue, bool /*outline*/) {
+        auto renderFrame = [&](const mag::Frame& sample, std::size_t sampleIndex, float strength,
+                               float red, float green, float blue, bool /*outline*/) {
             const auto sampleWorld = worldBones(sample);
             std::vector<float> alpha;
             for (std::size_t i = 0; i < model.bones.size(); ++i) {
@@ -354,12 +356,14 @@ void draw(HDC dc, HRGN invalid) {
                 ImageAttributes attr;
                 attr.SetColorMatrix(&cm);
                 if (auto mesh = meshFor(s)) {
-                    const bool restEdit = !playing && preview == 0 && inspectorPage == 3 &&
-                                          sampleIndex == static_cast<std::size_t>(frameIndex) &&
-                                          static_cast<int>(entry.sprite) == spriteIndex &&
-                                          SendDlgItemMessageW(mainWindow, MeshEdit, CB_GETCURSEL, 0, 0) == 1;
-                    drawWeighted(g, sample, entry, restEdit ? *mesh : mag::sampleMesh(*mesh, sampleIndex), sheet.bitmap.get(), attr, r.X, r.Y,
-                                 scale);
+                    const bool restEdit =
+                        !playing && preview == 0 && inspectorPage == 3 &&
+                        sampleIndex == static_cast<std::size_t>(frameIndex) &&
+                        static_cast<int>(entry.sprite) == spriteIndex &&
+                        SendDlgItemMessageW(mainWindow, MeshEdit, CB_GETCURSEL, 0, 0) == 1;
+                    drawWeighted(g, sample, entry,
+                                 restEdit ? *mesh : mag::sampleMesh(*mesh, sampleIndex),
+                                 sheet.bitmap.get(), attr, r.X, r.Y, scale);
                 } else {
                     g.DrawImage(
                         sheet.bitmap.get(),
@@ -377,11 +381,13 @@ void draw(HDC dc, HRGN invalid) {
             int distance = ok ? static_cast<int>(std::clamp(step, 1u, 100u)) : 1;
             if (IsDlgButtonChecked(mainWindow, OnionPrev) == BST_CHECKED &&
                 frameIndex >= distance) {
-                renderFrame(previewFrame(frameIndex - distance), frameIndex - distance, 0.30f, 1.0f, 0.45f, 0.48f, false);
+                renderFrame(previewFrame(frameIndex - distance), frameIndex - distance, 0.30f, 1.0f,
+                            0.45f, 0.48f, false);
             }
             if (IsDlgButtonChecked(mainWindow, OnionNext) == BST_CHECKED &&
                 frameIndex + distance < static_cast<int>(model.frames.size())) {
-                renderFrame(previewFrame(frameIndex + distance), frameIndex + distance, 0.30f, 0.42f, 0.9f, 1.0f, false);
+                renderFrame(previewFrame(frameIndex + distance), frameIndex + distance, 0.30f,
+                            0.42f, 0.9f, 1.0f, false);
             }
         }
         if (preview != 2) {

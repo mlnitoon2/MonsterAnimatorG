@@ -259,7 +259,7 @@ func load_bytes(data: PackedByteArray, asset_root: String = "res://", clip_name:
 			var vertical := m.u32()
 			var a := Transform2D(Vector2(m.f32(), m.f32()), Vector2(m.f32(), m.f32()), Vector2(m.f32(), m.f32()))
 			var b := Transform2D(Vector2(m.f32(), m.f32()), Vector2(m.f32(), m.f32()), Vector2(m.f32(), m.f32()))
-			if not m.valid or sprite_name.is_empty() or mesh_data.has(sprite_name) or first == second or divisions < 2 or divisions > 32 or vertical > 3:
+			if not m.valid or sprite_name.is_empty() or mesh_data.has(sprite_name) or (first == second and (vertical & 2) != 0) or divisions < 2 or divisions > 32 or vertical > 7 or (vertical & 6) == 6:
 				return _fail("invalid mesh")
 			var rigid := (vertical & 2) != 0
 			var split := m.f32() if rigid else 0.5
@@ -274,7 +274,25 @@ func load_bytes(data: PackedByteArray, asset_root: String = "res://", clip_name:
 				if not m.valid or absf(vertex.x) > 2 or absf(vertex.y) > 2 or vertex.z < 0 or vertex.z > 1:
 					return _fail("invalid mesh vertex")
 				vertices.append(vertex)
-			mesh_data[sprite_name] = {"first":first,"second":second,"parent":parent,"divisions":divisions,"vertical":(vertical & 1) != 0,"rigid":rigid,"split":split,"a":a,"b":b,"vertices":vertices}
+			var deform := {}
+			if (vertical & 4) != 0:
+				var key_count := m.u32()
+				if key_count < 1 or key_count > 100000:
+					return _fail("invalid mesh key count")
+				var prior := -1
+				for k in range(key_count):
+					var frame := m.u32()
+					if frame <= prior or frame >= 100000:
+						return _fail("invalid mesh key frame")
+					prior = frame
+					var offsets: Array[Vector2] = []
+					for v in range(vertex_count):
+						var point := Vector2(m.f32(), m.f32())
+						if not m.valid or not point.is_finite() or absf(point.x) > 2 or absf(point.y) > 2:
+							return _fail("invalid mesh key offset")
+						offsets.append(point)
+					deform[frame] = offsets
+			mesh_data[sprite_name] = {"first":first,"second":second,"parent":parent,"divisions":divisions,"vertical":(vertical & 1) != 0,"rigid":rigid,"split":split,"a":a,"b":b,"vertices":vertices,"deform":deform}
 		entry["meshes"] = mesh_data
 		# Translation-follow constraints are baked into sampled sprite poses on export.
 		# The runtime ignores their editor metadata.
@@ -328,7 +346,7 @@ func play_clip(name: String, restart_if_same: bool = true, blend_seconds: float 
 	var entry := _clip_data[index]
 	var previous: Dictionary = {}
 	if blend_seconds > 0.0 and is_finite(blend_seconds) and not frames.is_empty():
-		previous = {"frame":frames[current_frame], "bones":bones, "sprites":sprites, "atlases":atlases, "canvas":canvas_size, "meshes":meshes}
+		previous = {"frame":frames[current_frame], "bones":bones, "sprites":sprites, "atlases":atlases, "canvas":canvas_size, "meshes":meshes,"index":current_frame}
 	if not _load_entry(entry, _asset_root):
 		return false
 	current_clip = name
@@ -353,7 +371,7 @@ func _load_entry(entry: Dictionary, asset_root: String) -> bool:
 		var sprite_id := _named_index(sprites, sprite_name)
 		var first := _named_index(bones, m["first"])
 		var second := _named_index(bones, m["second"])
-		if sprite_id < 0 or first < 0 or second < 0 or first == second:
+		if sprite_id < 0 or first < 0 or second < 0 or (first == second and m.get("rigid", false)):
 			return _fail("mesh binding has missing or ambiguous names")
 		var parent: int = sprites[sprite_id]["bone"]
 		if (parent == NO_BONE and m["parent"] != "") or (parent != NO_BONE and bones[parent]["name"] != m["parent"]):
@@ -643,11 +661,11 @@ func _draw() -> void:
 		var old_size: Vector2 = _fade_source["canvas"]
 		var factor := minf(canvas_size.x / old_size.x, canvas_size.y / old_size.y)
 		var adjustment := Transform2D(0.0, Vector2.ONE * factor, 0.0, (canvas_size - old_size * factor) * 0.5)
-		_draw_sample(_fade_source["frame"], _fade_source["bones"], _fade_source["sprites"], _fade_source["atlases"], 1.0 - amount, adjustment, _fade_source["meshes"])
-	_draw_sample(frames[current_frame], bones, sprites, atlases, amount, Transform2D.IDENTITY, meshes)
+		_draw_sample(_fade_source["frame"], _fade_source["bones"], _fade_source["sprites"], _fade_source["atlases"], 1.0 - amount, adjustment, _fade_source["meshes"], _fade_source["index"])
+	_draw_sample(frames[current_frame], bones, sprites, atlases, amount, Transform2D.IDENTITY, meshes, current_frame)
 	draw_set_transform_matrix(Transform2D.IDENTITY)
 
-func _draw_sample(frame: Dictionary, rig_bones: Array, rig_sprites: Array, rig_atlases: Array, weight: float, adjustment: Transform2D, rig_meshes: Dictionary) -> void:
+func _draw_sample(frame: Dictionary, rig_bones: Array, rig_sprites: Array, rig_atlases: Array, weight: float, adjustment: Transform2D, rig_meshes: Dictionary, sample_index: int) -> void:
 	_world_bones.resize(rig_bones.size())
 	_world_alpha.resize(rig_bones.size())
 	for i in range(rig_bones.size()):
@@ -691,13 +709,40 @@ func _draw_sample(frame: Dictionary, rig_bones: Array, rig_sprites: Array, rig_a
 				continue
 			var points := PackedVector2Array()
 			var uvs := PackedVector2Array()
+			var offsets_a: Array = []
+			var offsets_b: Array = []
+			var blend := 0.0
+			var deform: Dictionary = m.get("deform", {})
+			if not deform.is_empty():
+				var keys := deform.keys()
+				var lo: int = keys[0]
+				var hi: int = keys.back()
+				for key in keys:
+					if key <= sample_index:
+						lo = key
+					if key >= sample_index:
+						hi = key
+						break
+				if sample_index >= hi:
+					lo = hi
+				if sample_index <= lo:
+					hi = lo
+				if hi != lo:
+					blend = float(sample_index - lo) / float(hi - lo)
+					blend = blend * blend * (3.0 - 2.0 * blend)
+				offsets_a = deform[lo]
+				offsets_b = deform[hi]
 			var n: int = m["divisions"]
 			for i in range(n + 1):
 				var w := float(i) / n
 				for j in range(2):
 					var uv := Vector2(float(j), w) if m["vertical"] else Vector2(w, float(j))
 					var vertex: Vector3 = m["vertices"][i*2+j]
-					var local_point := (uv + Vector2(vertex.x, vertex.y)) * crop.size - pivot
+					var offset := Vector2(vertex.x, vertex.y)
+					if not offsets_a.is_empty():
+						var start_offset: Vector2 = offsets_a[i*2+j]
+						offset = start_offset.lerp(offsets_b[i*2+j], blend)
+					var local_point := (uv + offset) * crop.size - pivot
 					points.append((ta * local_point).lerp(tb * local_point, vertex.z))
 					uvs.append((crop.position + uv * crop.size) / texture.get_size())
 			draw_set_transform_matrix(adjustment)

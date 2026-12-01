@@ -69,14 +69,18 @@ void beginDope(POINT p) {
     if (p.y >= dopeView.top + 26 && p.y < dopeView.top + 47 && dopeRows()) {
         if (p.x >= dopeView.left + 122 && !(GetKeyState(VK_CONTROL) & 0x8000)) {
             int f = dopeFrame(p);
-            bool range = (GetKeyState(VK_SHIFT) & 0x8000) &&
-                         dopeFirstRow == 0 && dopeLastRow == dopeRows() - 1 &&
+            bool range = (GetKeyState(VK_SHIFT) & 0x8000) && dopeFirstRow == 0 &&
+                         dopeLastRow == dopeRows() - 1 &&
                          f >= std::min(dopeFirstFrame, dopeLastFrame) &&
                          f <= std::max(dopeFirstFrame, dopeLastFrame);
-            bool onKey = std::any_of(boneKeys.begin(), boneKeys.end(), [&](const auto& k){ return k.contains(f); }) ||
-                         std::any_of(spriteKeys.begin(), spriteKeys.end(), [&](const auto& k){ return k.contains(f); }) ||
-                         std::any_of(ikTracks.begin(), ikTracks.end(), [&](const auto& k){ return k.second.contains(f); }) ||
-                         std::any_of(meshes.begin(), meshes.end(), [&](const auto& m){ return m.deformationKeys.contains(f); });
+            bool onKey = std::any_of(boneKeys.begin(), boneKeys.end(),
+                                     [&](const auto& k) { return k.contains(f); }) ||
+                         std::any_of(spriteKeys.begin(), spriteKeys.end(),
+                                     [&](const auto& k) { return k.contains(f); }) ||
+                         std::any_of(ikTracks.begin(), ikTracks.end(),
+                                     [&](const auto& k) { return k.second.contains(f); }) ||
+                         std::any_of(meshes.begin(), meshes.end(),
+                                     [&](const auto& m) { return m.deformationKeys.contains(f); });
             if (onKey || range) {
                 if (!range) {
                     dopeFirstRow = 0;
@@ -133,7 +137,8 @@ void beginDope(POINT p) {
                                            ikTracks.at(clicked.index).contains(frame));
     if (!clicked.bone) {
         for (const auto& m : meshes) {
-            if (m.sprite == model.sprites[clicked.index].name && m.deformationKeys.contains(frame)) {
+            if (m.sprite == model.sprites[clicked.index].name &&
+                m.deformationKeys.contains(frame)) {
                 onKey = true;
             }
         }
@@ -230,15 +235,22 @@ void finishDope() {
     }
     for (auto& m : newMeshes) {
         auto sprite = std::find_if(model.sprites.begin(), model.sprites.end(),
-                                   [&](const auto& s){ return s.name == m.sprite; });
-        if (sprite == model.sprites.end()) continue;
+                                   [&](const auto& s) { return s.name == m.sprite; });
+        if (sprite == model.sprites.end()) {
+            continue;
+        }
         int row = static_cast<int>(model.bones.size() + (sprite - model.sprites.begin()));
-        if (row < std::min(dopeFirstRow, dopeLastRow) || row > std::max(dopeFirstRow, dopeLastRow)) continue;
+        if (row < std::min(dopeFirstRow, dopeLastRow) ||
+            row > std::max(dopeFirstRow, dopeLastRow)) {
+            continue;
+        }
         auto moved = m.deformationKeys;
-        for (auto it = m.deformationKeys.lower_bound(first); it != m.deformationKeys.end() && it->first <= static_cast<std::size_t>(last); ++it) {
+        for (auto it = m.deformationKeys.lower_bound(first);
+             it != m.deformationKeys.end() && it->first <= static_cast<std::size_t>(last); ++it) {
             moved.erase(it->first);
         }
-        for (auto it = m.deformationKeys.lower_bound(first); it != m.deformationKeys.end() && it->first <= static_cast<std::size_t>(last); ++it) {
+        for (auto it = m.deformationKeys.lower_bound(first);
+             it != m.deformationKeys.end() && it->first <= static_cast<std::size_t>(last); ++it) {
             moved[static_cast<std::size_t>(static_cast<int>(it->first) + delta)] = it->second;
         }
         m.deformationKeys = std::move(moved);
@@ -316,11 +328,17 @@ void deleteTimelineKeys() {
     }
     for (auto& m : newMeshes) {
         auto sprite = std::find_if(model.sprites.begin(), model.sprites.end(),
-                                   [&](const auto& s){ return s.name == m.sprite; });
-        if (sprite == model.sprites.end()) continue;
+                                   [&](const auto& s) { return s.name == m.sprite; });
+        if (sprite == model.sprites.end()) {
+            continue;
+        }
         int row = static_cast<int>(model.bones.size() + (sprite - model.sprites.begin()));
-        if (row < std::min(dopeFirstRow, dopeLastRow) || row > std::max(dopeFirstRow, dopeLastRow)) continue;
-        auto start = m.deformationKeys.lower_bound(first), end = m.deformationKeys.upper_bound(last);
+        if (row < std::min(dopeFirstRow, dopeLastRow) ||
+            row > std::max(dopeFirstRow, dopeLastRow)) {
+            continue;
+        }
+        auto start = m.deformationKeys.lower_bound(first),
+             end = m.deformationKeys.upper_bound(last);
         removed += std::distance(start, end);
         m.deformationKeys.erase(start, end);
     }
@@ -361,11 +379,17 @@ void copyDope() {
         std::map<std::size_t, std::vector<mag::MeshVertex>> deform;
         if (!t.bone) {
             for (const auto& m : meshes) {
-                if (m.sprite != model.sprites[t.index].name || m.deformationKeys.empty()) continue;
-                for (auto it = m.deformationKeys.lower_bound(first); it != m.deformationKeys.end() && it->first <= static_cast<std::size_t>(last); ++it) {
+                if (m.sprite != model.sprites[t.index].name || m.deformationKeys.empty()) {
+                    continue;
+                }
+                for (auto it = m.deformationKeys.lower_bound(first);
+                     it != m.deformationKeys.end() && it->first <= static_cast<std::size_t>(last);
+                     ++it) {
                     deform[it->first - first] = it->second;
                 }
-                if (first == last && deform.empty()) deform[0] = mag::sampleMesh(m, first).vertices;
+                if (first == last && deform.empty()) {
+                    deform[0] = mag::sampleMesh(m, first).vertices;
+                }
             }
         }
         if (keys.empty() && ik.empty() && deform.empty() && first == last) {
@@ -404,8 +428,8 @@ void pasteDope() {
     const auto remaining = model.frames.size() - static_cast<std::size_t>(frameIndex);
     for (const auto& e : dopeClipboard) {
         auto t = e.target;
-        if (clipboardSingleRow && dopeClipboard.size() == 1 && e.ik.empty() && e.deform.empty() && selected &&
-            selected->bone == t.bone) {
+        if (clipboardSingleRow && dopeClipboard.size() == 1 && e.ik.empty() && e.deform.empty() &&
+            selected && selected->bone == t.bone) {
             t = *selected;
         } else {
             bool found = false;
@@ -444,14 +468,23 @@ void pasteDope() {
             merge(newIK[t.index], e.ik);
         }
         if (!e.deform.empty()) {
-            if (t.bone) throw std::runtime_error("Mesh keys require a sprite.");
-            auto m = std::find_if(newMeshes.begin(), newMeshes.end(), [&](const auto& m){ return m.sprite == model.sprites[t.index].name; });
-            if (m == newMeshes.end() || m->rigid || e.deform.begin()->second.size() != (m->divisions + 1) * 2) {
+            if (t.bone) {
+                throw std::runtime_error("Mesh keys require a sprite.");
+            }
+            auto m = std::find_if(newMeshes.begin(), newMeshes.end(), [&](const auto& m) {
+                return m.sprite == model.sprites[t.index].name;
+            });
+            if (m == newMeshes.end() || m->rigid ||
+                e.deform.begin()->second.size() != (m->divisions + 1) * 2) {
                 throw std::runtime_error("Mesh keys require a compatible smooth mesh.");
             }
             mag::initializeMeshVertices(*m);
-            if (m->deformationKeys.empty() && frameIndex != 0) m->deformationKeys[0] = m->vertices;
-            for (const auto& [offset, points] : e.deform) m->deformationKeys[frameIndex + offset] = points;
+            if (m->deformationKeys.empty() && frameIndex != 0) {
+                m->deformationKeys[0] = m->vertices;
+            }
+            for (const auto& [offset, points] : e.deform) {
+                m->deformationKeys[frameIndex + offset] = points;
+            }
         }
     }
     remember();
@@ -515,16 +548,31 @@ void drawDope(Graphics& g) {
             int f = static_cast<int>(frame);
             if (dopeMoving && row >= std::min(dopeFirstRow, dopeLastRow) &&
                 row <= std::max(dopeFirstRow, dopeLastRow) &&
-                f >= std::min(dopeFirstFrame, dopeLastFrame) && f <= std::max(dopeFirstFrame, dopeLastFrame)) f += dopeDelta;
-            if (f >= dopeStart && f < dopeStart + visibleSpan()) aggregate[f - dopeStart] = true;
+                f >= std::min(dopeFirstFrame, dopeLastFrame) &&
+                f <= std::max(dopeFirstFrame, dopeLastFrame)) {
+                f += dopeDelta;
+            }
+            if (f >= dopeStart && f < dopeStart + visibleSpan()) {
+                aggregate[f - dopeStart] = true;
+            }
         }
     };
-    for (int i = 0; i < static_cast<int>(boneKeys.size()); ++i) collect(boneKeys[i], i);
-    for (int i = 0; i < static_cast<int>(spriteKeys.size()); ++i) collect(spriteKeys[i], static_cast<int>(model.bones.size()) + i);
-    for (const auto& [tip, keys] : ikTracks) collect(keys, static_cast<int>(tip));
+    for (int i = 0; i < static_cast<int>(boneKeys.size()); ++i) {
+        collect(boneKeys[i], i);
+    }
+    for (int i = 0; i < static_cast<int>(spriteKeys.size()); ++i) {
+        collect(spriteKeys[i], static_cast<int>(model.bones.size()) + i);
+    }
+    for (const auto& [tip, keys] : ikTracks) {
+        collect(keys, static_cast<int>(tip));
+    }
     for (const auto& m : meshes) {
-        auto it = std::find_if(model.sprites.begin(), model.sprites.end(), [&](const auto& s){ return s.name == m.sprite; });
-        if (it != model.sprites.end()) collect(m.deformationKeys, static_cast<int>(model.bones.size() + (it - model.sprites.begin())));
+        auto it = std::find_if(model.sprites.begin(), model.sprites.end(),
+                               [&](const auto& s) { return s.name == m.sprite; });
+        if (it != model.sprites.end()) {
+            collect(m.deformationKeys,
+                    static_cast<int>(model.bones.size() + (it - model.sprites.begin())));
+        }
     }
     int previousPixel = -100;
     for (int i = 0; i < visibleSpan(); ++i) {
@@ -582,12 +630,17 @@ void drawDope(Graphics& g) {
         }
         if (!target.bone) {
             for (const auto& m : meshes) {
-                if (m.sprite != model.sprites[target.index].name) continue;
+                if (m.sprite != model.sprites[target.index].name) {
+                    continue;
+                }
                 for (const auto& [frame, points] : m.deformationKeys) {
                     int f = static_cast<int>(frame);
                     if (dopeMoving && row >= std::min(dopeFirstRow, dopeLastRow) &&
                         row <= std::max(dopeFirstRow, dopeLastRow) &&
-                        f >= std::min(dopeFirstFrame, dopeLastFrame) && f <= std::max(dopeFirstFrame, dopeLastFrame)) f += dopeDelta;
+                        f >= std::min(dopeFirstFrame, dopeLastFrame) &&
+                        f <= std::max(dopeFirstFrame, dopeLastFrame)) {
+                        f += dopeDelta;
+                    }
                     if (f >= dopeStart && f < dopeStart + visibleSpan()) {
                         SolidBrush meshKey(Color(255, 188, 116, 245));
                         g.FillEllipse(&meshKey, x(f) - 3, y + 2, 6.0f, 6.0f);

@@ -380,7 +380,7 @@ void copyDope() {
                 ik[0] = sampledFoot(source, first);
                 auto prev = source.upper_bound(first);
                 ik.curves[0] = prev == source.begin() ? mag::Curve{mag::Ease::SmoothBezier}
-                                                     : source.curve(std::prev(prev)->first);
+                                                      : source.curve(std::prev(prev)->first);
             }
         }
         std::map<std::size_t, std::vector<mag::MeshVertex>> deform;

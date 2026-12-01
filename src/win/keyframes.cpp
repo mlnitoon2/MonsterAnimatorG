@@ -101,7 +101,7 @@ static PointF spriteAxisFactors(mag::Target target, std::size_t frame, float rot
             std::hypot(axes.c, axes.d) * sprite.crop.height};
 }
 std::optional<PointF> spriteVisualSize(mag::Target target, std::size_t frame,
-                                      const std::optional<mag::Pose>& pose) {
+                                       const std::optional<mag::Pose>& pose) {
     if (target.bone || !pose) {
         return {};
     }
@@ -128,8 +128,7 @@ void preserveSpriteSize(mag::Target target, std::size_t frame, mag::KeyTrack& co
     if (factors.X > 1e-6f && factors.Y > 1e-6f) {
         const float x = std::copysign(size->X / factors.X, p.scaleX);
         const float y = std::copysign(size->Y / factors.Y, p.scaleY);
-        if (std::isfinite(x) && std::isfinite(y) &&
-            std::abs(x) <= 1000 && std::abs(y) <= 1000) {
+        if (std::isfinite(x) && std::isfinite(y) && std::abs(x) <= 1000 && std::abs(y) <= 1000) {
             p.scaleX = x;
             p.scaleY = y;
         }

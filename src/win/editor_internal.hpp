@@ -375,7 +375,7 @@ extern POINT panLast;
 extern mag::KeyTrack keyClipboard;
 extern std::optional<PointF> clipboardSpriteSize;
 std::optional<PointF> spriteVisualSize(mag::Target target, std::size_t frame,
-                                      const std::optional<mag::Pose>& pose);
+                                       const std::optional<mag::Pose>& pose);
 void preserveSpriteSize(mag::Target target, std::size_t frame, mag::KeyTrack& copied,
                         const std::optional<PointF>& size);
 extern bool clipboardBone;

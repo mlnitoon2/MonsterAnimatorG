@@ -1203,7 +1203,7 @@ Mat unpackMat(const std::array<float, 6>& m) {
 bool validMesh(const Animation& a, const MeshBinding& m) {
     auto s = nameIndex(a.sprites, m.sprite), b1 = nameIndex(a.bones, m.firstBone),
          b2 = nameIndex(a.bones, m.secondBone);
-    if (s == noBone || b1 == noBone || b2 == noBone || b1 == b2 || m.divisions < 2 ||
+    if (s == noBone || b1 == noBone || b2 == noBone || (m.rigid && b1 == b2) || m.divisions < 2 ||
         m.divisions > 32) {
         return false;
     }
@@ -1503,6 +1503,9 @@ Clip retargetClip(const Clip& source, const Clip& target) {
     }
     auto old = dst;
     dst.frames.assign(src.frames.size(), old.frames.front());
+    for (auto& mesh : result.meshes) {
+        mesh.deformationKeys.erase(mesh.deformationKeys.lower_bound(dst.frames.size()), mesh.deformationKeys.end());
+    }
     dst.fps = src.fps;
     dst.loop = src.loop;
     result.bpm = source.bpm;

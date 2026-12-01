@@ -469,7 +469,7 @@ void setupTooltips() {
         {FollowBind, L"Select shadow sprite, then body bone. Follows translation only; X-only "
                      L"keeps shadow on ground."},
         {FollowClear, L"Remove translation follow while retaining the current position."},
-        {MeshFirst, L"First influencing bone index (1-based)."},
+        {MeshFirst, L"First influencing bone index (1-based). For a manual smooth warp both indices may match."},
         {MeshSecond, L"Second influencing bone index (1-based)."},
         {MeshBind, L"Bind a two-bone strip at the current reference pose."},
         {MeshEdit, L"Move vertices or paint weights directly in the rig viewport."},

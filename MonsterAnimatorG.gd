@@ -259,7 +259,7 @@ func load_bytes(data: PackedByteArray, asset_root: String = "res://", clip_name:
 			var vertical := m.u32()
 			var a := Transform2D(Vector2(m.f32(), m.f32()), Vector2(m.f32(), m.f32()), Vector2(m.f32(), m.f32()))
 			var b := Transform2D(Vector2(m.f32(), m.f32()), Vector2(m.f32(), m.f32()), Vector2(m.f32(), m.f32()))
-			if not m.valid or sprite_name.is_empty() or mesh_data.has(sprite_name) or first == second or divisions < 2 or divisions > 32 or vertical > 7 or (vertical & 6) == 6:
+			if not m.valid or sprite_name.is_empty() or mesh_data.has(sprite_name) or (first == second and (vertical & 2) != 0) or divisions < 2 or divisions > 32 or vertical > 7 or (vertical & 6) == 6:
 				return _fail("invalid mesh")
 			var rigid := (vertical & 2) != 0
 			var split := m.f32() if rigid else 0.5
@@ -371,7 +371,7 @@ func _load_entry(entry: Dictionary, asset_root: String) -> bool:
 		var sprite_id := _named_index(sprites, sprite_name)
 		var first := _named_index(bones, m["first"])
 		var second := _named_index(bones, m["second"])
-		if sprite_id < 0 or first < 0 or second < 0 or first == second:
+		if sprite_id < 0 or first < 0 or second < 0 or (first == second and m.get("rigid", false)):
 			return _fail("mesh binding has missing or ambiguous names")
 		var parent: int = sprites[sprite_id]["bone"]
 		if (parent == NO_BONE and m["parent"] != "") or (parent != NO_BONE and bones[parent]["name"] != m["parent"]):

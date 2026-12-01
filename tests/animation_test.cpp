@@ -636,6 +636,16 @@ int main(int argc, char** argv) {
         std::abs(edited[0].y - vertices[0].y - 0.2f) > 0.001f) {
         return 63;
     }
+    auto animatedMesh = mesh;
+    animatedMesh.deformationKeys[0] = mesh.vertices;
+    animatedMesh.deformationKeys[8] = mesh.vertices;
+    animatedMesh.deformationKeys[8][0].offsetX += 0.5f;
+    auto halfway = mag::sampleMesh(animatedMesh, 4);
+    if (std::abs(halfway.vertices[0].offsetX - mesh.vertices[0].offsetX - 0.25f) > 1e-6f ||
+        halfway.vertices[0].weight != mesh.vertices[0].weight ||
+        mag::sampleMesh(animatedMesh, 99).vertices[0].offsetX != animatedMesh.deformationKeys[8][0].offsetX) {
+        return 130;
+    }
     auto invalidMesh = mesh;
     invalidMesh.vertices[0].weight = 1.1f;
     if (mag::validMesh(a, invalidMesh)) {
@@ -709,6 +719,10 @@ int main(int argc, char** argv) {
         flipped.spriteKeys[1][1] = flipped.frames[1].sprites[0].pose;
         runtime.clips[1].meshes.push_back(mag::bindMesh(a, 1, 1, 0, 1, false, 8));
         runtime.clips[1].meshes[0].vertices[0] = {0.15f, -0.1f, 0.35f};
+        auto& keyedMesh = runtime.clips[1].meshes[0];
+        keyedMesh.deformationKeys[0] = keyedMesh.vertices;
+        keyedMesh.deformationKeys[1] = keyedMesh.vertices;
+        keyedMesh.deformationKeys[1][0].offsetX = 0.6f;
         runtime.textureSources["gfx/monsters/1_sheet.png"] =
             "C:/not-installed/example/monsters/1_sheet.png";
         auto projectBytes = mag::encodeProject(runtime);
@@ -736,6 +750,10 @@ int main(int argc, char** argv) {
             loaded.clips[1].meshes[0].vertices[0].offsetX != 0.15f ||
             mag::encodeProject(loaded) != projectBytes) {
             return 65;
+        }
+        if (loaded.clips[1].meshes[0].deformationKeys.size() != 2 ||
+            mag::sampleMesh(loaded.clips[1].meshes[0], 1).vertices[0].offsetX != 0.6f) {
+            return 131;
         }
         auto corrupt = runtime;
         corrupt.clips[1].meshes[0].vertices[0].weight = -1;

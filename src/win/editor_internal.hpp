@@ -275,6 +275,7 @@ struct DopeEntry {
     mag::KeyTrack keys;
     std::string name;
     mag::KeyTrack ik;
+    std::map<std::size_t, std::vector<mag::MeshVertex>> deform;
 };
 struct ViewZoom {
     float zoom = 1, x = 0, y = 0;
@@ -583,7 +584,7 @@ const mag::MeshBinding* meshFor(const mag::Sprite& s);
 void drawWeighted(Graphics& g, const mag::Frame& frame, const mag::SpritePose& entry,
                   const mag::MeshBinding& mesh, Bitmap* bitmap, ImageAttributes& attr, float x,
                   float y, float scale);
-void renderClean(Graphics& g, const mag::Frame& frame);
+void renderClean(Graphics& g, const mag::Frame& frame, std::size_t sampleIndex = 0);
 fs::path sequenceFile(const fs::path& output, std::size_t frame);
 void exportImagesTo(const fs::path& output, bool gif);
 void exportImages(bool gif);

@@ -358,16 +358,26 @@ void copyDope() {
         if (t.bone && ikTracks.contains(t.index)) {
             ik = mag::copyKeys(ikTracks.at(t.index), first, last);
         }
-        if (keys.empty() && ik.empty() && first == last) {
+        std::map<std::size_t, std::vector<mag::MeshVertex>> deform;
+        if (!t.bone) {
+            for (const auto& m : meshes) {
+                if (m.sprite != model.sprites[t.index].name || m.deformationKeys.empty()) continue;
+                for (auto it = m.deformationKeys.lower_bound(first); it != m.deformationKeys.end() && it->first <= static_cast<std::size_t>(last); ++it) {
+                    deform[it->first - first] = it->second;
+                }
+                if (first == last && deform.empty()) deform[0] = mag::sampleMesh(m, first).vertices;
+            }
+        }
+        if (keys.empty() && ik.empty() && deform.empty() && first == last) {
             keys[0] = mag::poseAt(model, t, first);
             auto prev = track(t).upper_bound(first);
             keys.curves[0] = prev == track(t).begin() ? mag::Curve{mag::Ease::SmoothBezier}
                                                       : track(t).curve(std::prev(prev)->first);
         }
-        if (!keys.empty() || !ik.empty()) {
+        if (!keys.empty() || !ik.empty() || !deform.empty()) {
             copied.push_back({t, std::move(keys),
                               t.bone ? model.bones[t.index].name : model.sprites[t.index].name,
-                              std::move(ik)});
+                              std::move(ik), std::move(deform)});
         }
     }
     if (copied.empty()) {
@@ -388,12 +398,13 @@ void pasteDope() {
     }
     auto newBones = boneKeys, newSprites = spriteKeys;
     auto newIK = ikTracks;
+    auto newMeshes = meshes;
     std::vector<mag::Target> changed;
     const auto selected = selectedTarget();
     const auto remaining = model.frames.size() - static_cast<std::size_t>(frameIndex);
     for (const auto& e : dopeClipboard) {
         auto t = e.target;
-        if (clipboardSingleRow && dopeClipboard.size() == 1 && e.ik.empty() && selected &&
+        if (clipboardSingleRow && dopeClipboard.size() == 1 && e.ik.empty() && e.deform.empty() && selected &&
             selected->bone == t.bone) {
             t = *selected;
         } else {
@@ -411,7 +422,8 @@ void pasteDope() {
             }
         }
         if ((!e.keys.empty() && e.keys.rbegin()->first >= remaining) ||
-            (!e.ik.empty() && e.ik.rbegin()->first >= remaining)) {
+            (!e.ik.empty() && e.ik.rbegin()->first >= remaining) ||
+            (!e.deform.empty() && e.deform.rbegin()->first >= remaining)) {
             throw std::runtime_error("Copied keys extend past timeline. Add frames first.");
         }
         auto merge = [&](mag::KeyTrack& into, const mag::KeyTrack& from) {
@@ -431,8 +443,19 @@ void pasteDope() {
             }
             merge(newIK[t.index], e.ik);
         }
+        if (!e.deform.empty()) {
+            if (t.bone) throw std::runtime_error("Mesh keys require a sprite.");
+            auto m = std::find_if(newMeshes.begin(), newMeshes.end(), [&](const auto& m){ return m.sprite == model.sprites[t.index].name; });
+            if (m == newMeshes.end() || m->rigid || e.deform.begin()->second.size() != (m->divisions + 1) * 2) {
+                throw std::runtime_error("Mesh keys require a compatible smooth mesh.");
+            }
+            mag::initializeMeshVertices(*m);
+            if (m->deformationKeys.empty() && frameIndex != 0) m->deformationKeys[0] = m->vertices;
+            for (const auto& [offset, points] : e.deform) m->deformationKeys[frameIndex + offset] = points;
+        }
     }
     remember();
+    meshes = std::move(newMeshes);
     boneKeys = std::move(newBones);
     spriteKeys = std::move(newSprites);
     ikTracks = std::move(newIK);

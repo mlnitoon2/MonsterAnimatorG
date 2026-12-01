@@ -24,7 +24,29 @@ add_library(mag_format STATIC src/animation.cpp src/editor.cpp src/project.cpp s
 target_include_directories(mag_format PUBLIC include)
 target_link_libraries(mag_format PRIVATE ${MAG_ZLIB})
 if(WIN32)
-    add_executable(MonsterAnimatorG WIN32 src/main.cpp src/version.rc)
+    add_executable(MonsterAnimatorG WIN32
+        src/main.cpp
+        src/version.rc
+        src/win/assets.cpp
+        src/win/controls.cpp
+        src/win/curves.cpp
+        src/win/ik_tools.cpp
+        src/win/inspector.cpp
+        src/win/keyframes.cpp
+        src/win/layout.cpp
+        src/win/mesh_tools.cpp
+        src/win/playback.cpp
+        src/win/pose_tools.cpp
+        src/win/project_io.cpp
+        src/win/rendering.cpp
+        src/win/rig_tools.cpp
+        src/win/state.cpp
+        src/win/timeline.cpp
+        src/win/update_client.cpp
+        src/win/window.cpp
+        src/win/workspace.cpp
+        tests/editor_smoke.cpp
+    )
     target_compile_definitions(MonsterAnimatorG PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
     target_link_libraries(MonsterAnimatorG PRIVATE mag_format user32 gdi32 comdlg32 comctl32 gdiplus ole32 shell32 winmm uxtheme dwmapi)
     add_executable(MonsterAnimatorGUpdater WIN32 src/updater.cpp)

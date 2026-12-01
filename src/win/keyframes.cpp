@@ -1,0 +1,363 @@
+#include "editor_internal.hpp"
+
+namespace magwin {
+void writeKey(mag::Target target, std::optional<mag::Pose> pose) {
+    remember();
+    auto& keys = track(target);
+    // Both adjacent segments must use the spline, not just the newly written key.
+    auto prev = keys.lower_bound(frameIndex);
+    if (prev != keys.begin()) {
+        --prev;
+        if (target.bone || keys.curve(prev->first).ease != mag::Ease::Hold) {
+            keys.curves[prev->first] = {mag::Ease::SmoothBezier};
+        }
+    }
+    keys.curves[frameIndex] = {mag::Ease::SmoothBezier};
+    keys[frameIndex] = pose;
+    mag::bakeTrack(model, target, keys);
+    dirty = true;
+    refreshTimeline();
+}
+void flipSelected(bool horizontal) {
+    auto target = selectedTarget();
+    if (!target || target->bone) {
+        return;
+    }
+    auto pose = mag::poseAt(model, *target, frameIndex);
+    if (!pose) {
+        status(L"Show the sprite at this frame before flipping it.");
+        return;
+    }
+    if (horizontal) {
+        pose->scaleX = -pose->scaleX;
+    } else {
+        pose->scaleY = -pose->scaleY;
+    }
+    writeKey(*target, *pose);
+    status(horizontal ? L"Sprite flipped horizontally at the current frame."
+                      : L"Sprite flipped vertically at the current frame.");
+}
+float fieldFloat(int id, float lower, float upper) {
+    auto str = textOf(id);
+    std::size_t parsed = 0;
+    float value;
+    try {
+        value = std::stof(str, &parsed);
+    } catch (...) {
+        throw std::invalid_argument("Enter valid decimal transform values.");
+    }
+    if (parsed != str.size() || !std::isfinite(value) || value < lower || value > upper) {
+        throw std::invalid_argument("Transform value outside the supported range.");
+    }
+    return value;
+}
+void applyRotationLimits() {
+    auto target = selectedTarget();
+    if (!target || !target->bone) {
+        throw std::runtime_error("Select a bone to limit.");
+    }
+    float minimum = fieldFloat(RotationMin, -360000, 360000) * pi / 180,
+          maximum = fieldFloat(RotationMax, -360000, 360000) * pi / 180;
+    auto bounded = mag::limitRotation(model, target->index, track(*target), minimum, maximum);
+    if (MessageBoxW(
+            mainWindow,
+            L"Clamp this bone's authored rotation keys and add corrective samples where easing "
+            L"exceeds the range? This is an undoable bake, not a live IK constraint.",
+            L"Bake rotation limits", MB_YESNO | MB_ICONQUESTION) != IDYES) {
+        return;
+    }
+    remember();
+    track(*target) = std::move(bounded);
+    mag::bakeTrack(model, *target, track(*target));
+    dirty = true;
+    refreshTimeline();
+    status(L"Rotation limits baked into the selected bone track.");
+}
+
+void copyRange() {
+    auto target = selectedTarget();
+    if (!target) {
+        return;
+    }
+    BOOL ok1 = FALSE, ok2 = FALSE;
+    auto first = GetDlgItemInt(mainWindow, RangeFirst, &ok1, FALSE),
+         last = GetDlgItemInt(mainWindow, RangeLast, &ok2, FALSE);
+    if (!ok1 || !ok2 || first < 1 || last < first || last > model.frames.size()) {
+        throw std::runtime_error("Enter a valid inclusive frame range.");
+    }
+    auto copied = mag::copyKeys(track(*target), first - 1, last - 1);
+    if (copied.empty()) {
+        status(L"No authored keys in range.");
+        return;
+    }
+    dopeClipboard.clear();
+    keyClipboard = std::move(copied);
+    clipboardBone = target->bone;
+    EnableWindow(GetDlgItem(mainWindow, PasteKeys), TRUE);
+    status(L"Copied keys in selected frame range, with original timing and curves.");
+}
+void swapSprite() {
+    if (spriteIndex < 0) {
+        throw std::runtime_error("Select the old sprite.");
+    }
+    BOOL ok = FALSE;
+    auto target = GetDlgItemInt(mainWindow, RangeLast, &ok, FALSE);
+    if (!ok || target < 1 || target > model.sprites.size() ||
+        target - 1 == static_cast<unsigned>(spriteIndex)) {
+        throw std::runtime_error(
+            "Enter the replacement sprite's 1-based list index in the To field.");
+    }
+    auto old = mag::poseAt(model, {false, static_cast<std::uint32_t>(spriteIndex)}, frameIndex);
+    if (!old) {
+        throw std::runtime_error("Old sprite is hidden at this frame.");
+    }
+    const auto newId = target - 1;
+    if (model.sprites[spriteIndex].bone != model.sprites[newId].bone) {
+        throw std::runtime_error("Bind both expression sprites to the same bone first.");
+    }
+    remember();
+    auto& from = spriteKeys[spriteIndex];
+    auto& to = spriteKeys[newId];
+    from[frameIndex] = std::nullopt;
+    to[frameIndex] = *old;
+    from.curves[frameIndex] = {mag::Ease::Hold};
+    to.curves[frameIndex] = {mag::Ease::Hold};
+    mag::bakeTrack(model, {false, static_cast<std::uint32_t>(spriteIndex)}, from);
+    mag::bakeTrack(model, {false, newId}, to);
+    spriteIndex = newId;
+    renameBone = false;
+    dirty = true;
+    refreshLists();
+    refreshTimeline();
+    status(L"Expression swap keyed at current frame.");
+}
+void applyGroup() {
+    auto index = SendDlgItemMessageW(mainWindow, GroupSelect, CB_GETCURSEL, 0, 0);
+    if (index < 0 || static_cast<std::size_t>(index) >= groupVariants.size()) {
+        return;
+    }
+    auto chosen = groupVariants[index];
+    auto bone = model.sprites[chosen].bone;
+    std::optional<mag::Pose> pose;
+    for (auto i : groupVariants) {
+        if (model.sprites[i].bone != bone) {
+            throw std::runtime_error("Expression group sprites must share a bone.");
+        }
+        auto p = mag::poseAt(model, {false, i}, frameIndex);
+        if (p && !pose) {
+            pose = p;
+        }
+    }
+    if (!pose) {
+        pose = mag::Pose{};
+    }
+    remember();
+    for (auto i : groupVariants) {
+        auto& keys = spriteKeys[i];
+        keys[frameIndex] = i == chosen ? pose : std::nullopt;
+        keys.curves[frameIndex] = {mag::Ease::Hold};
+        mag::bakeTrack(model, {false, i}, keys);
+    }
+    spriteIndex = chosen;
+    renameBone = false;
+    dirty = true;
+    refreshLists();
+    refreshTimeline();
+    status(L"Expression group switched; other variants hidden at this frame.");
+}
+void copySelection(bool all) {
+    if (!all && timelineContext && dopeFirstRow >= 0 && dopeLastRow >= 0) {
+        copyDope();
+        return;
+    }
+    const auto target = selectedTarget();
+    if (!target) {
+        return;
+    }
+    const auto& keys = track(*target);
+    if (keys.empty()) {
+        return;
+    }
+    auto copied = all ? mag::copyKeys(keys, keys.begin()->first, keys.rbegin()->first)
+                      : mag::copyKeys(keys, frameIndex, frameIndex);
+    if (copied.empty()) {
+        copied[0] = mag::poseAt(model, *target, frameIndex);
+        auto previous = keys.upper_bound(frameIndex);
+        copied.curves[0] = previous == keys.begin() ? mag::Curve{mag::Ease::SmoothBezier}
+                                                    : keys.curve(std::prev(previous)->first);
+    }
+    dopeClipboard.clear();
+    clipboardBone = target->bone;
+    keyClipboard = std::move(copied);
+    EnableWindow(GetDlgItem(mainWindow, PasteKeys), TRUE);
+    status(L"Copied " + std::to_wstring(keyClipboard.size()) +
+           L" key(s), including easing. Paste at the playhead.");
+}
+void pasteSelection() {
+    if (!dopeClipboard.empty()) {
+        pasteDope();
+        return;
+    }
+    const auto target = selectedTarget();
+    if (!target || keyClipboard.empty() || clipboardBone != target->bone) {
+        status(L"Select a compatible bone or sprite track to paste.");
+        return;
+    }
+    if (keyClipboard.rbegin()->first >=
+        model.frames.size() - static_cast<std::size_t>(frameIndex)) {
+        status(L"Copied keys extend past the timeline. Increase frame count first.");
+        return;
+    }
+    remember();
+    mag::pasteKeys(model, *target, track(*target), keyClipboard, frameIndex);
+    dirty = true;
+    refreshTimeline();
+    status(L"Pasted keys and easing at the playhead.");
+}
+void duplicateSelected() {
+    if (spriteIndex < 0 || renameBone) {
+        return;
+    }
+    const auto source = static_cast<std::uint32_t>(spriteIndex);
+    auto oldName = model.sprites[source].name;
+    std::optional<mag::MeshBinding> meshCopy;
+    std::optional<mag::FollowBinding> followCopy;
+    for (const auto& f : follows) {
+        if (f.sprite == oldName) {
+            followCopy = f;
+            break;
+        }
+    }
+    for (const auto& m : meshes) {
+        if (m.sprite == oldName && mag::validMesh(model, m)) {
+            meshCopy = m;
+            break;
+        }
+    }
+    remember();
+    spriteIndex = static_cast<int>(mag::duplicateSprite(model, spriteKeys, source));
+    if (meshCopy) {
+        meshCopy->sprite = model.sprites[spriteIndex].name;
+        meshes.push_back(std::move(*meshCopy));
+    }
+    if (followCopy) {
+        followCopy->sprite = model.sprites[spriteIndex].name;
+        follows.push_back(*followCopy);
+    }
+    renameBone = false;
+    atlasIndex = model.sprites[spriteIndex].atlas;
+    set(NameField, wide(model.sprites[spriteIndex].name));
+    dirty = true;
+    refreshLists();
+    refreshTimeline();
+    scenePage = 1;
+    relayout();
+    status(L"Sprite duplicated with crop, bone, pivot, keys and mesh. Drag the selected copy to "
+           L"move it.");
+}
+void reorderSelected(bool forward, bool extreme) {
+    if (spriteIndex < 0 || renameBone) {
+        return;
+    }
+    int destination = extreme ? (forward ? static_cast<int>(model.sprites.size()) - 1 : 0)
+                              : spriteIndex + (forward ? 1 : -1);
+    if (destination < 0 || destination >= static_cast<int>(model.sprites.size()) ||
+        destination == spriteIndex) {
+        return;
+    }
+    remember();
+    spriteIndex = static_cast<int>(mag::moveSpriteToLayer(model, spriteKeys,
+                                                          static_cast<std::uint32_t>(spriteIndex),
+                                                          static_cast<std::uint32_t>(destination)));
+    renameBone = false;
+    atlasIndex = model.sprites[spriteIndex].atlas;
+    set(NameField, wide(model.sprites[spriteIndex].name));
+    // Row selections refer to old sprite indices. Clipboard entries use stable names.
+    dopeFirstRow = dopeLastRow = -1;
+    dirty = true;
+    refreshLists();
+    refreshTimeline();
+    status(L"Layer " + std::to_wstring(model.sprites.size() - spriteIndex) + L" of " +
+           std::to_wstring(model.sprites.size()) +
+           L" (1 = front). Order updated across all frames.");
+}
+
+void setPivot() {
+    const auto target = selectedTarget();
+    if (!target || target->bone) {
+        return;
+    }
+    const float x = fieldFloat(PivotX, -100000, 100000), y = fieldFloat(PivotY, -100000, 100000);
+    remember();
+    mag::changePivot(model, target->index, x, y, track(*target));
+    dirty = true;
+    refreshTimeline();
+    status(L"Sprite pivot updated; authored key positions compensated.");
+}
+void setKey() {
+    const auto target = selectedTarget();
+    if (!target) {
+        throw std::runtime_error("Select a bone or sprite first.");
+    }
+    mag::Pose p{fieldFloat(PosX, -1000000, 1000000),
+                fieldFloat(PosY, -1000000, 1000000),
+                fieldFloat(Angle, -360000, 360000) * pi / 180,
+                fieldFloat(ScaleX, -1000, 1000),
+                fieldFloat(ScaleY, -1000, 1000),
+                fieldFloat(Opacity, 0, 1)};
+    if (!rigOffsets() && (target->bone ? model.bones[target->index].parent != mag::noBone
+                                       : model.sprites[target->index].bone != mag::noBone)) {
+        if (auto old = mag::poseAt(model, *target, frameIndex)) {
+            p.x = old->x;
+            p.y = old->y;
+        }
+    }
+    const auto curve = readCurve();
+    writeKey(*target, p);
+    track(*target).curves[frameIndex] = curve;
+    mag::bakeTrack(model, *target, track(*target));
+    refreshTimeline();
+    status(L"Key saved. Between keys the transform is interpolated automatically.");
+}
+void deleteKey() {
+    const auto target = selectedTarget();
+    if (!target) {
+        return;
+    }
+    auto& keys = track(*target);
+    if (keys.size() <= 1 || !keys.contains(frameIndex)) {
+        status(L"Select a key to delete. Each track must retain at least one key.");
+        return;
+    }
+    remember();
+    keys.erase(frameIndex);
+    keys.curves.erase(frameIndex);
+    mag::bakeTrack(model, *target, keys);
+    dirty = true;
+    refreshTimeline();
+    status(L"Key removed; intervening frames rebuilt.");
+}
+void seekKey(bool forward) {
+    const auto target = selectedTarget();
+    if (!target) {
+        return;
+    }
+    const auto& keys = track(*target);
+    if (forward) {
+        auto it = keys.upper_bound(frameIndex);
+        if (it == keys.end()) {
+            return;
+        }
+        frameIndex = static_cast<int>(it->first);
+    } else {
+        auto it = keys.lower_bound(frameIndex);
+        if (it == keys.begin()) {
+            return;
+        }
+        frameIndex = static_cast<int>(std::prev(it)->first);
+    }
+    showFrame();
+}
+
+
+} // namespace magwin

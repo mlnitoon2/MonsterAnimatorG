@@ -1,0 +1,539 @@
+#include "editor_internal.hpp"
+
+namespace magwin {
+int dopeRows() {
+    return static_cast<int>(model.bones.size() + model.sprites.size());
+}
+mag::Target rowTarget(int row) {
+    if (row < static_cast<int>(model.bones.size())) {
+        return {true, static_cast<std::uint32_t>(row)};
+    }
+    return {false, static_cast<std::uint32_t>(row - model.bones.size())};
+}
+int dopeVisible() {
+    return std::max(1L, (dopeView.bottom - dopeView.top - 47) / 21);
+}
+int dopeRow(POINT p) {
+    return std::clamp(dopeScroll + static_cast<int>((p.y - dopeView.top - 47) / 21), 0,
+                      std::max(0, dopeRows() - 1));
+}
+int visibleSpan() {
+    const int total = std::max(1, static_cast<int>(model.frames.size()));
+    const int normal = std::max(2L, (dopeView.right - dopeView.left - 132) / 10 + 1);
+    return std::clamp(dopeSpan < 0 ? total : dopeSpan ? dopeSpan : normal, 1, total);
+}
+void syncTimelineScroll(bool follow) {
+    const int total = std::max(1, static_cast<int>(model.frames.size()));
+    const int span = visibleSpan();
+    if (follow && dopeMode) {
+        if (frameIndex < dopeStart) {
+            dopeStart = frameIndex;
+        }
+        if (frameIndex >= dopeStart + span) {
+            dopeStart = frameIndex - span + 1;
+        }
+    }
+    dopeStart = std::clamp(dopeStart, 0, total - span);
+    SCROLLINFO info{sizeof(SCROLLINFO), SIF_RANGE | SIF_PAGE | SIF_POS};
+    info.nMax = total - 1;
+    info.nPage = static_cast<UINT>(span);
+    info.nPos = dopeStart;
+    if (auto bar = GetDlgItem(mainWindow, TimelineScroll)) {
+        SetScrollInfo(bar, SB_CTL, &info, TRUE);
+    }
+}
+int dopeFrame(POINT p) {
+    return std::clamp(
+        dopeStart + static_cast<int>(std::lround(
+                        double(p.x - dopeView.left - 122) /
+                        std::max(1L, dopeView.right - dopeView.left - 132) * (visibleSpan() - 1))),
+        0, static_cast<int>(model.frames.size() - 1));
+}
+void clearTimelineSelection() {
+    timelineContext = false;
+    dopeFirstRow = dopeLastRow = -1;
+}
+void clearObjectSelection() {
+    clearTimelineSelection();
+    spriteIndex = boneIndex = -1;
+    renameBone = false;
+    set(NameField, L"");
+    refreshLists();
+    refreshTimeline();
+    status(L"Selection cleared.");
+}
+void beginDope(POINT p) {
+    enterPoseMode();
+    timelineContext = true;
+    dopeAllDrag = false;
+    if (p.y >= dopeView.top + 26 && p.y < dopeView.top + 47 && dopeRows()) {
+        if (p.x >= dopeView.left + 122 && (GetKeyState(VK_SHIFT) & 0x8000)) {
+            int f = dopeFrame(p);
+            if (dopeFirstRow == 0 && dopeLastRow == dopeRows() - 1 &&
+                f >= std::min(dopeFirstFrame, dopeLastFrame) &&
+                f <= std::max(dopeFirstFrame, dopeLastFrame)) {
+                dopeMoving = dopeDrag = dopeAllDrag = true;
+                dopeDelta = 0;
+                dragStart = p;
+                SetCapture(mainWindow);
+                return;
+            }
+        }
+        dopeFirstRow = 0;
+        dopeLastRow = dopeRows() - 1;
+        if (p.x < dopeView.left + 122) {
+            dopeFirstFrame = 0;
+            dopeLastFrame = static_cast<int>(model.frames.size()) - 1;
+            refreshInspector();
+            status(L"All tracks and frames selected.");
+        } else {
+            dopeFirstFrame = dopeLastFrame = frameIndex = dopeFrame(p);
+            dopeDrag = dopeAllDrag = true;
+            dopeMoving = false;
+            SetCapture(mainWindow);
+            showFrame();
+        }
+        repaint();
+        return;
+    }
+    if (p.y < dopeView.top + 26) {
+        dopeFirstRow = dopeLastRow = -1;
+        frameIndex = snapFrame(dopeFrame(p));
+        showFrame();
+        scrubbingTimeline = true;
+        SetCapture(mainWindow);
+        return;
+    }
+    if (!dopeRows() || dopeScroll + (p.y - dopeView.top - 47) / 21 >= dopeRows()) {
+        dopeFirstRow = dopeLastRow = -1;
+        repaint();
+        return;
+    }
+    int row = dopeRow(p), frame = p.x < dopeView.left + 122 ? frameIndex : dopeFrame(p);
+    bool inside = dopeFirstRow >= 0 && row >= std::min(dopeFirstRow, dopeLastRow) &&
+                  row <= std::max(dopeFirstRow, dopeLastRow) &&
+                  frame >= std::min(dopeFirstFrame, dopeLastFrame) &&
+                  frame <= std::max(dopeFirstFrame, dopeLastFrame);
+    auto clicked = rowTarget(row);
+    bool onKey =
+        track(clicked).contains(frame) || (clicked.bone && ikTracks.contains(clicked.index) &&
+                                           ikTracks.at(clicked.index).contains(frame));
+    bool selecting = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+    dopeMoving = p.x >= dopeView.left + 122 && !selecting &&
+                 (onKey || ((GetKeyState(VK_SHIFT) & 0x8000) && inside));
+    dopeDelta = 0;
+    if (dopeMoving) {
+        if (!inside) {
+            dopeFirstRow = dopeLastRow = row;
+            dopeFirstFrame = dopeLastFrame = frame;
+        }
+        frameIndex = frame;
+        renameBone = clicked.bone;
+        if (clicked.bone) {
+            boneIndex = clicked.index;
+            set(NameField, wide(model.bones[boneIndex].name));
+        } else {
+            spriteIndex = clicked.index;
+            atlasIndex = model.sprites[spriteIndex].atlas;
+            set(NameField, wide(model.sprites[spriteIndex].name));
+        }
+        refreshLists();
+        showFrame();
+        dragStart = p;
+        dopeDrag = true;
+        SetCapture(mainWindow);
+        return;
+    }
+    dopeFirstRow = dopeLastRow = row;
+    dopeFirstFrame = dopeLastFrame = frame;
+    auto target = rowTarget(row);
+    renameBone = target.bone;
+    if (target.bone) {
+        boneIndex = target.index;
+        set(NameField, wide(model.bones[boneIndex].name));
+    } else {
+        spriteIndex = target.index;
+        atlasIndex = model.sprites[spriteIndex].atlas;
+        set(NameField, wide(model.sprites[spriteIndex].name));
+    }
+    frameIndex = frame;
+    if (inspectorPage != 0) {
+        inspectorPage = 0;
+        inspectorOffset = 0;
+        relayout();
+    }
+    refreshLists();
+    refreshTimeline();
+    dopeDrag = p.x >= dopeView.left + 122;
+    if (!dopeDrag) {
+        return;
+    }
+    SetCapture(mainWindow);
+}
+void moveDope(POINT p) {
+    if (dopeMoving) {
+        dopeDelta = std::clamp(
+            dopeFrame(p) - dopeFrame(dragStart), -std::min(dopeFirstFrame, dopeLastFrame),
+            static_cast<int>(model.frames.size()) - 1 - std::max(dopeFirstFrame, dopeLastFrame));
+    } else {
+        if (!dopeAllDrag) {
+            dopeLastRow = dopeRow(p);
+        }
+        dopeLastFrame = dopeFrame(p);
+    }
+    repaint();
+}
+void finishDope() {
+    dopeDrag = false;
+    dopeAllDrag = false;
+    bool moving = dopeMoving;
+    dopeMoving = false;
+    int delta = dopeDelta;
+    dopeDelta = 0;
+    if (!moving || !delta) {
+        repaint();
+        return;
+    }
+    auto newBones = boneKeys, newSprites = spriteKeys;
+    auto newIK = ikTracks;
+    auto first = std::min(dopeFirstFrame, dopeLastFrame),
+         last = std::max(dopeFirstFrame, dopeLastFrame);
+    for (int row = std::min(dopeFirstRow, dopeLastRow);
+         row <= std::max(dopeFirstRow, dopeLastRow) && row < dopeRows(); ++row) {
+        auto t = rowTarget(row);
+        auto& k = (t.bone ? newBones : newSprites)[t.index];
+        k = mag::moveKeys(k, first, last, delta, model.frames.size());
+        if (t.bone && newIK.contains(t.index)) {
+            newIK[t.index] = mag::moveKeys(newIK[t.index], first, last, delta, model.frames.size());
+        }
+    }
+    remember();
+    boneKeys = std::move(newBones);
+    spriteKeys = std::move(newSprites);
+    ikTracks = std::move(newIK);
+    for (std::uint32_t i = 0; i < boneKeys.size(); ++i) {
+        mag::bakeTrack(model, {true, i}, boneKeys[i]);
+    }
+    for (std::uint32_t i = 0; i < spriteKeys.size(); ++i) {
+        mag::bakeTrack(model, {false, i}, spriteKeys[i]);
+    }
+    dopeFirstFrame =
+        std::clamp(dopeFirstFrame + delta, 0, static_cast<int>(model.frames.size()) - 1);
+    dopeLastFrame = std::clamp(dopeLastFrame + delta, 0, static_cast<int>(model.frames.size()) - 1);
+    frameIndex = std::clamp(frameIndex + delta, 0, static_cast<int>(model.frames.size()) - 1);
+    dirty = true;
+    refreshTimeline();
+    status(L"Selected keys moved, including IK target keys.");
+}
+// Delete keys on every selected row as one undoable operation. Retain a
+// track's first authored pose when all its keys are selected.
+void deleteTimelineKeys() {
+    if (!timelineContext || dopeFirstRow < 0 || dopeLastRow < 0) {
+        deleteKey();
+        return;
+    }
+    int first = std::max(0, std::min(dopeFirstFrame, dopeLastFrame));
+    int last = std::min(static_cast<int>(model.frames.size()) - 1,
+                        std::max(dopeFirstFrame, dopeLastFrame));
+    if (first > last) {
+        return;
+    }
+    auto newBones = boneKeys, newSprites = spriteKeys;
+    auto newIK = ikTracks;
+    std::vector<mag::Target> changed;
+    std::size_t removed = 0;
+    bool retained = false;
+    auto eraseRange = [&](mag::KeyTrack& keys, bool keepBase) {
+        auto start = keys.lower_bound(first), end = keys.upper_bound(last);
+        if (keepBase && start == keys.begin() && end == keys.end() && start != end) {
+            ++start;
+            retained = true;
+        }
+        std::size_t count = 0;
+        while (start != end) {
+            keys.curves.erase(start->first);
+            start = keys.erase(start);
+            ++count;
+        }
+        return count;
+    };
+    for (int row = std::max(0, std::min(dopeFirstRow, dopeLastRow));
+         row <= std::max(dopeFirstRow, dopeLastRow) && row < dopeRows(); ++row) {
+        auto t = rowTarget(row);
+        auto& keys = (t.bone ? newBones : newSprites)[t.index];
+        auto n = eraseRange(keys, true);
+        removed += n;
+        if (n) {
+            changed.push_back(t);
+        }
+        if (t.bone) {
+            auto it = newIK.find(t.index);
+            if (it != newIK.end()) {
+                removed += eraseRange(it->second, false);
+                if (it->second.empty()) {
+                    newIK.erase(it);
+                }
+            }
+        }
+    }
+    if (!removed) {
+        status(retained ? L"Each transform track needs one base key."
+                        : L"No keys in the selected range.");
+        return;
+    }
+    remember();
+    boneKeys = std::move(newBones);
+    spriteKeys = std::move(newSprites);
+    ikTracks = std::move(newIK);
+    for (auto t : changed) {
+        mag::bakeTrack(model, t, track(t));
+    }
+    dirty = true;
+    refreshTimeline();
+    status(L"Deleted " + std::to_wstring(removed) + L" selected key(s)." +
+           (retained ? std::wstring(L" Base keys retained.") : std::wstring{}));
+}
+void copyDope() {
+    if (dopeFirstRow < 0 || dopeLastRow < 0) {
+        copySelection(false);
+        return;
+    }
+    std::vector<DopeEntry> copied;
+    int first = std::min(dopeFirstFrame, dopeLastFrame),
+        last = std::max(dopeFirstFrame, dopeLastFrame);
+    for (int row = std::max(0, std::min(dopeFirstRow, dopeLastRow));
+         row <= std::max(dopeFirstRow, dopeLastRow) && row < dopeRows(); ++row) {
+        auto t = rowTarget(row);
+        auto keys = mag::copyKeys(track(t), first, last);
+        mag::KeyTrack ik;
+        if (t.bone && ikTracks.contains(t.index)) {
+            ik = mag::copyKeys(ikTracks.at(t.index), first, last);
+        }
+        if (keys.empty() && ik.empty() && first == last) {
+            keys[0] = mag::poseAt(model, t, first);
+            auto prev = track(t).upper_bound(first);
+            keys.curves[0] = prev == track(t).begin() ? mag::Curve{mag::Ease::SmoothBezier}
+                                                      : track(t).curve(std::prev(prev)->first);
+        }
+        if (!keys.empty() || !ik.empty()) {
+            copied.push_back({t, std::move(keys),
+                              t.bone ? model.bones[t.index].name : model.sprites[t.index].name,
+                              std::move(ik)});
+        }
+    }
+    if (copied.empty()) {
+        status(L"No keys in selection.");
+        return;
+    }
+    clipboardSingleRow = dopeFirstRow == dopeLastRow;
+    dopeClipboard = std::move(copied);
+    keyClipboard.clear();
+    refreshInspector();
+    status(L"Copied keys and IK targets across " + std::to_wstring(dopeClipboard.size()) +
+           L" tracks.");
+}
+void pasteDope() {
+    if (dopeClipboard.empty()) {
+        pasteSelection();
+        return;
+    }
+    auto newBones = boneKeys, newSprites = spriteKeys;
+    auto newIK = ikTracks;
+    std::vector<mag::Target> changed;
+    const auto selected = selectedTarget();
+    const auto remaining = model.frames.size() - static_cast<std::size_t>(frameIndex);
+    for (const auto& e : dopeClipboard) {
+        auto t = e.target;
+        if (clipboardSingleRow && dopeClipboard.size() == 1 && e.ik.empty() && selected &&
+            selected->bone == t.bone) {
+            t = *selected;
+        } else {
+            bool found = false;
+            const auto count = t.bone ? model.bones.size() : model.sprites.size();
+            for (std::uint32_t i = 0; i < count; ++i) {
+                if ((t.bone ? model.bones[i].name : model.sprites[i].name) == e.name) {
+                    t.index = i;
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) {
+                throw std::runtime_error("Clipboard track missing from current rig.");
+            }
+        }
+        if ((!e.keys.empty() && e.keys.rbegin()->first >= remaining) ||
+            (!e.ik.empty() && e.ik.rbegin()->first >= remaining)) {
+            throw std::runtime_error("Copied keys extend past timeline. Add frames first.");
+        }
+        auto merge = [&](mag::KeyTrack& into, const mag::KeyTrack& from) {
+            for (const auto& [offset, pose] : from) {
+                into[frameIndex + offset] = pose;
+                into.curves[frameIndex + offset] = from.curve(offset);
+            }
+        };
+        if (!e.keys.empty()) {
+            merge((t.bone ? newBones : newSprites)[t.index], e.keys);
+            changed.push_back(t);
+        }
+        if (!e.ik.empty()) {
+            if (!t.bone || model.bones[t.index].parent == mag::noBone ||
+                model.bones[model.bones[t.index].parent].parent == mag::noBone) {
+                throw std::runtime_error("IK keys require a valid foot chain.");
+            }
+            merge(newIK[t.index], e.ik);
+        }
+    }
+    remember();
+    boneKeys = std::move(newBones);
+    spriteKeys = std::move(newSprites);
+    ikTracks = std::move(newIK);
+    for (auto t : changed) {
+        mag::bakeTrack(model, t, track(t));
+    }
+    dirty = true;
+    refreshTimeline();
+    status(L"Pasted selected tracks, timing, easing and IK targets at playhead.");
+}
+void drawDope(Graphics& g) {
+    auto saved = g.Save();
+    RectF r(float(dopeView.left), float(dopeView.top), float(dopeView.right - dopeView.left),
+            float(dopeView.bottom - dopeView.top));
+    g.SetClip(r);
+    SolidBrush bg(Color(255, 28, 33, 42)), alt(Color(255, 39, 46, 57)),
+        text(Color(255, 214, 221, 231)), bone(Color(255, 91, 210, 228)),
+        sprite(Color(255, 244, 180, 83)), selection(Color(85, 90, 150, 230));
+    Pen grid(Color(255, 63, 75, 89)), cursor(Color(255, 244, 180, 83), 1.5f);
+    g.FillRectangle(&bg, r);
+    FontFamily ff(L"Segoe UI");
+    Font font(&ff, 13, FontStyleRegular, UnitPixel);
+    g.DrawString(L"TRACKS", -1, &font, PointF(r.X + 6, r.Y + 5), &text);
+    float left = r.X + 122, width = std::max(1.0f, r.Width - 132),
+          denom = std::max(1.0f, float(visibleSpan() - 1));
+    auto x = [&](int frame) { return left + (frame - dopeStart) / denom * width; };
+    int step = std::max(1, (visibleSpan() + 9) / 10);
+    for (int f = dopeStart; f < dopeStart + visibleSpan(); f += step) {
+        float tick = x(f);
+        g.DrawLine(&grid, tick, r.Y + 23, tick, r.GetBottom());
+        auto number = std::to_wstring(f + 1);
+        g.DrawString(number.c_str(), -1, &font, PointF(tick - 5, r.Y + 4), &text);
+    }
+    if (visibleSpan() == 1) {
+        g.DrawString(L"One-frame clip: +1 sec to animate", -1, &font, PointF(left + 35, r.Y + 4),
+                     &sprite);
+    }
+    if (!dopeRows()) {
+        g.DrawString(L"Create a sprite or bone to begin animating.", -1, &font,
+                     PointF(left + 12, r.Y + 42), &text);
+    }
+    // Pinned aggregate row: click name to select every key, or a time cell to select all tracks
+    // there.
+    SolidBrush allBg(Color(255, 48, 65, 77));
+    g.FillRectangle(&allBg, r.X, r.Y + 26, r.Width, 21.0f);
+    g.DrawString(L"All", -1, &font, PointF(r.X + 5, r.Y + 29), &text);
+    bool allSelected = dopeRows() && std::min(dopeFirstRow, dopeLastRow) == 0 &&
+                       std::max(dopeFirstRow, dopeLastRow) == dopeRows() - 1;
+    if (allSelected) {
+        float a = x(std::min(dopeFirstFrame, dopeLastFrame)),
+              b = x(std::max(dopeFirstFrame, dopeLastFrame));
+        g.FillRectangle(&selection, a - 4, r.Y + 26, std::max(8.0f, b - a + 8), 21.0f);
+    }
+    std::vector<bool> aggregate(visibleSpan());
+    auto collect = [&](const mag::KeyTrack& keys) {
+        for (auto it = keys.lower_bound(dopeStart);
+             it != keys.end() && it->first < static_cast<std::size_t>(dopeStart + visibleSpan());
+             ++it) {
+            aggregate[it->first - dopeStart] = true;
+        }
+    };
+    for (const auto& keys : boneKeys) {
+        collect(keys);
+    }
+    for (const auto& keys : spriteKeys) {
+        collect(keys);
+    }
+    for (const auto& [tip, keys] : ikTracks) {
+        collect(keys);
+    }
+    int previousPixel = -100;
+    for (int i = 0; i < visibleSpan(); ++i) {
+        if (aggregate[i]) {
+            float px = x(dopeStart + i);
+            if (int(px) - previousPixel < 3) {
+                continue;
+            }
+            previousPixel = int(px);
+            PointF diamond[] = {
+                {px, r.Y + 29}, {px + 4, r.Y + 36}, {px, r.Y + 43}, {px - 4, r.Y + 36}};
+            g.FillPolygon(&sprite, diamond, 4);
+        }
+    }
+    for (int row = dopeScroll; row < dopeRows() && row < dopeScroll + dopeVisible(); ++row) {
+        float y = r.Y + 47 + (row - dopeScroll) * 21;
+        if (row % 2 == 0) {
+            g.FillRectangle(&alt, r.X, y, r.Width, 21.0f);
+        }
+        auto target = rowTarget(row);
+        if (auto selected = selectedTarget();
+            selected && selected->bone == target.bone && selected->index == target.index) {
+            SolidBrush highlight(Color(255, 45, 78, 88));
+            g.FillRectangle(&highlight, r.X, y, 118.0f, 21.0f);
+        }
+        auto name =
+            wide(target.bone ? model.bones[target.index].name : model.sprites[target.index].name);
+        g.DrawString(name.c_str(), -1, &font, RectF(r.X + 4, y + 3, 114, 19), nullptr, &text);
+        if (dopeFirstRow >= 0 && row >= std::min(dopeFirstRow, dopeLastRow) &&
+            row <= std::max(dopeFirstRow, dopeLastRow)) {
+            float a = x(std::min(dopeFirstFrame, dopeLastFrame)),
+                  b = x(std::max(dopeFirstFrame, dopeLastFrame));
+            g.FillRectangle(&selection, a - 4, y, std::max(8.0f, b - a + 8), 21.0f);
+        }
+        auto& keys = track(target);
+        auto firstKey = dopeMoving ? keys.begin() : keys.lower_bound(dopeStart);
+        for (auto it = firstKey; it != keys.end(); ++it) {
+            auto frame = it->first;
+            if (!dopeMoving && frame >= static_cast<std::size_t>(dopeStart + visibleSpan())) {
+                break;
+            }
+            int f = static_cast<int>(frame);
+            if (dopeMoving && row >= std::min(dopeFirstRow, dopeLastRow) &&
+                row <= std::max(dopeFirstRow, dopeLastRow) &&
+                f >= std::min(dopeFirstFrame, dopeLastFrame) &&
+                f <= std::max(dopeFirstFrame, dopeLastFrame)) {
+                f += dopeDelta;
+            }
+            if (f < dopeStart || f >= dopeStart + visibleSpan()) {
+                continue;
+            }
+            float px = x(f), py = y + 10;
+            PointF diamond[] = {{px, py - 4}, {px + 4, py}, {px, py + 4}, {px - 4, py}};
+            g.FillPolygon(target.bone ? &bone : &sprite, diamond, 4);
+        }
+        if (target.bone) {
+            if (auto it = ikTracks.find(target.index); it != ikTracks.end()) {
+                for (const auto& [frame, p] : it->second) {
+                    int f = static_cast<int>(frame);
+                    if (dopeMoving && row >= std::min(dopeFirstRow, dopeLastRow) &&
+                        row <= std::max(dopeFirstRow, dopeLastRow) &&
+                        f >= std::min(dopeFirstFrame, dopeLastFrame) &&
+                        f <= std::max(dopeFirstFrame, dopeLastFrame)) {
+                        f += dopeDelta;
+                    }
+                    if (f >= dopeStart && f < dopeStart + visibleSpan()) {
+                        g.FillEllipse(&sprite, x(f) - 3, y + 2, 6.0f, 6.0f);
+                    }
+                }
+            }
+        }
+    }
+    if (frameIndex >= dopeStart && frameIndex < dopeStart + visibleSpan()) {
+        g.DrawLine(&cursor, x(frameIndex), r.Y + 16, x(frameIndex), r.GetBottom());
+        PointF head[] = {{x(frameIndex) - 5, r.Y + 14},
+                         {x(frameIndex) + 5, r.Y + 14},
+                         {x(frameIndex), r.Y + 22}};
+        g.FillPolygon(&sprite, head, 3);
+    }
+    g.Restore(saved);
+}
+
+
+} // namespace magwin

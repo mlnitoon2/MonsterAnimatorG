@@ -1,0 +1,512 @@
+#include "editor_internal.hpp"
+
+namespace magwin {
+RectF fitted(const RECT& r, float w, float h) {
+    const float s = std::min(float(r.right - r.left) / w, float(r.bottom - r.top) / h);
+    return {float(r.left) + (float(r.right - r.left) - w * s) / 2,
+            float(r.top) + (float(r.bottom - r.top) - h * s) / 2, w * s, h * s};
+}
+RectF zoomed(RectF r, const ViewZoom& z) {
+    r.X += (r.Width - r.Width * z.zoom) / 2 + z.x;
+    r.Y += (r.Height - r.Height * z.zoom) / 2 + z.y;
+    r.Width *= z.zoom;
+    r.Height *= z.zoom;
+    return r;
+}
+RectF rigRect() {
+    return zoomed(fitted(rigView, float(model.width), float(model.height)), rigZoom);
+}
+RectF atlasRect() {
+    const auto& a = model.atlases[atlasIndex];
+    return zoomed(fitted(atlasView, float(a.width), float(a.height)), atlasZoom);
+}
+PointF atlasPoint(POINT p) {
+    const auto r = atlasRect();
+    const auto& a = model.atlases[atlasIndex];
+    return {std::clamp((p.x - r.X) * a.width / r.Width, 0.0f, float(a.width)),
+            std::clamp((p.y - r.Y) * a.height / r.Height, 0.0f, float(a.height))};
+}
+bool contains(const RectF& r, POINT p) {
+    return p.x >= r.X && p.y >= r.Y && p.x < r.GetRight() && p.y < r.GetBottom();
+}
+bool canCrop() {
+    return atlasIndex >= 0 && static_cast<std::size_t>(atlasIndex) < sheets.size() &&
+           sheets[atlasIndex].bitmap != nullptr;
+}
+void trimExisting() {
+    if (spriteIndex < 0) {
+        throw std::runtime_error("Select a sprite.");
+    }
+    const auto& s = model.sprites[spriteIndex];
+    const auto& atlas = model.atlases[s.atlas];
+    if (s.atlas >= sheets.size() || !sheets[s.atlas].bitmap) {
+        throw std::runtime_error("Load the sprite sheet first.");
+    }
+    auto c = mag::trimCrop(s.crop, sheets[s.atlas].pixels, atlas.width, atlas.height);
+    if (c.width == s.crop.width && c.height == s.crop.height) {
+        status(L"Crop already tight, or entirely transparent.");
+        return;
+    }
+    remember();
+    mag::replaceCrop(model, static_cast<std::uint32_t>(spriteIndex), c);
+    dirty = true;
+    refreshTimeline();
+    status(L"Transparent margins trimmed; pivot and keys preserved.");
+}
+void createSprite() {
+    if (std::abs(dragStart.x - dragEnd.x) < 2 || std::abs(dragStart.y - dragEnd.y) < 2) {
+        return;
+    }
+    const auto a = atlasPoint(dragStart), b = atlasPoint(dragEnd);
+    auto x = static_cast<std::uint32_t>(std::floor(std::min(a.X, b.X)));
+    auto y = static_cast<std::uint32_t>(std::floor(std::min(a.Y, b.Y)));
+    auto right = static_cast<std::uint32_t>(std::ceil(std::max(a.X, b.X)));
+    auto bottom = static_cast<std::uint32_t>(std::ceil(std::max(a.Y, b.Y)));
+    if (right <= x || bottom <= y) {
+        return;
+    }
+    if (!recropMode && (model.sprites.size() >= 10000 ||
+                        std::uint64_t(model.frames.size()) *
+                                (4 + 24 * model.bones.size() + 28 * (model.sprites.size() + 1)) >
+                            mag::maxPayload / 2)) {
+        throw std::runtime_error("Sprite limit reached.");
+    }
+    mag::Crop crop{x, y, right - x, bottom - y};
+    const auto& atlas = model.atlases[atlasIndex];
+    auto better = mag::trimCrop(crop, sheets[atlasIndex].pixels, atlas.width, atlas.height);
+    if (better.width != crop.width || better.height != crop.height) {
+        auto msg = L"Remove transparent margins?\n" + std::to_wstring(crop.width) + L" x " +
+                   std::to_wstring(crop.height) + L" -> " + std::to_wstring(better.width) + L" x " +
+                   std::to_wstring(better.height) + L" pixels.";
+        if (MessageBoxW(mainWindow, msg.c_str(), L"Better crop?", MB_YESNO | MB_ICONQUESTION) ==
+            IDYES) {
+            crop = better;
+        }
+    }
+    if (recropMode) {
+        if (spriteIndex < 0 ||
+            model.sprites[spriteIndex].atlas != static_cast<std::uint32_t>(atlasIndex)) {
+            throw std::runtime_error("Select a sprite on this atlas to re-crop.");
+        }
+        remember();
+        mag::replaceCrop(model, static_cast<std::uint32_t>(spriteIndex), crop);
+        recropMode = false;
+        dirty = true;
+        refreshTimeline();
+        status(L"Crop replaced; texture-space pivot and animation retained.");
+        return;
+    }
+    mag::Sprite s;
+    for (std::size_t n = model.sprites.size() + 1;; ++n) {
+        s.name = "sprite_" + std::to_string(n);
+        if (std::none_of(model.sprites.begin(), model.sprites.end(),
+                         [&](const auto& item) { return item.name == s.name; })) {
+            break;
+        }
+    }
+    s.atlas = static_cast<std::uint32_t>(atlasIndex);
+    s.crop = crop;
+    s.pivotX = crop.width / 2.0f;
+    s.pivotY = crop.height / 2.0f;
+    remember();
+    spriteIndex = static_cast<int>(model.sprites.size());
+    model.sprites.push_back(s);
+    mag::Pose p;
+    p.x = model.width / 2.0f;
+    p.y = model.height / 2.0f;
+    for (auto& f : model.frames) {
+        f.sprites.push_back({static_cast<std::uint32_t>(spriteIndex), p});
+    }
+    spriteKeys.push_back({{0, p}});
+    spriteKeys.back().curves[0] = {mag::Ease::SmoothBezier};
+    renameBone = false;
+    dirty = true;
+    set(NameField, wide(s.name));
+    refreshLists();
+    refreshTimeline();
+    scenePage = 1;
+    inspectorPage = 0;
+    inspectorOffset = 0;
+    relayout();
+    status(L"Sprite created. Select a bone and use Bind / unbind in Rig.");
+}
+std::vector<Affine> worldBones(const mag::Frame& f) {
+    std::vector<Affine> world;
+    world.reserve(model.bones.size());
+    for (std::size_t i = 0; i < model.bones.size(); ++i) {
+        auto t = transform(f.bones[i]);
+        const auto parent = model.bones[i].parent;
+        if (parent != mag::noBone) {
+            t = compose(world[parent], t);
+        }
+        world.push_back(t);
+    }
+    return world;
+}
+void createBone(POINT point) {
+    auto r = rigRect();
+    if (!contains(r, point)) {
+        return;
+    }
+    if (model.bones.size() >= 1024 ||
+        std::uint64_t(model.frames.size()) *
+                (4 + 24 * (model.bones.size() + 1) + 28 * model.sprites.size()) >
+            mag::maxPayload / 2) {
+        throw std::runtime_error("Bone limit reached.");
+    }
+    auto parent = mag::noBone;
+    for (std::uint32_t i = 0; i < model.bones.size(); ++i) {
+        if (model.bones[i].name == placementParent) {
+            parent = i;
+            break;
+        }
+    }
+    PointF p{(point.x - r.X) * model.width / r.Width, (point.y - r.Y) * model.height / r.Height};
+    if (parent != mag::noBone) {
+        p = worldBones(previewFrame(frameIndex))[parent].inverse(p.X, p.Y);
+    }
+    mag::Pose pose;
+    pose.x = p.X;
+    pose.y = p.Y;
+    remember();
+    std::string name;
+    for (std::size_t n = model.bones.size() + 1;; ++n) {
+        name = "bone_" + std::to_string(n);
+        if (std::none_of(model.bones.begin(), model.bones.end(),
+                         [&](const auto& item) { return item.name == name; })) {
+            break;
+        }
+    }
+    model.bones.push_back({name, parent});
+    for (auto& frame : model.frames) {
+        frame.bones.push_back(pose);
+    }
+    boneKeys.push_back({{0, pose}});
+    boneKeys.back().curves[0] = {mag::Ease::SmoothBezier};
+    renameBone = true;
+    boneIndex = static_cast<int>(model.bones.size() - 1);
+    dirty = true;
+    set(NameField, wide(model.bones.back().name));
+    refreshLists();
+    refreshTimeline();
+    if (scenePage != 2) {
+        scenePage = 2;
+        relayout();
+    }
+    status(L"Bone created. Placement parent remains " +
+           (placementParent.empty() ? std::wstring(L"None (root)") : wide(placementParent)) +
+           L". Click an existing joint or choose a parent to change it.");
+}
+
+void setFollow(bool clear) {
+    if (spriteIndex < 0) {
+        throw std::runtime_error("Select the shadow sprite first.");
+    }
+    const auto id = static_cast<std::uint32_t>(spriteIndex);
+    auto name = model.sprites[id].name;
+    auto old = std::find_if(follows.begin(), follows.end(),
+                            [&](const auto& f) { return f.sprite == name; });
+    if (clear && old == follows.end()) {
+        return;
+    }
+    if (!clear && (boneIndex < 0 || model.sprites[id].bone != mag::noBone)) {
+        throw std::runtime_error(
+            "Select an unbound shadow sprite and then its body bone. Unbind first if needed.");
+    }
+    if (!clear && std::any_of(meshes.begin(), meshes.end(),
+                              [&](const auto& m) { return m.sprite == name; })) {
+        throw std::runtime_error("Clear the shadow mesh before adding a follow constraint.");
+    }
+    auto f = previewFrame(frameIndex);
+    auto base = mag::poseAt(model, {false, id}, frameIndex);
+    auto current = std::find_if(f.sprites.begin(), f.sprites.end(),
+                                [&](const auto& s) { return s.sprite == id; });
+    std::optional<mag::FollowBinding> next;
+    if (!clear) {
+        next =
+            mag::bindFollow(model, f, id, boneIndex,
+                            SendDlgItemMessageW(mainWindow, FollowAxis, CB_GETCURSEL, 0, 0) != 1);
+    }
+    remember();
+    if (base && current != f.sprites.end() && old != follows.end()) {
+        auto dx = current->pose.x - base->x, dy = current->pose.y - base->y;
+        for (auto& [frame, p] : spriteKeys[id]) {
+            if (p) {
+                p->x += dx;
+                p->y += dy;
+            }
+        }
+        mag::bakeTrack(model, {false, id}, spriteKeys[id]);
+    }
+    std::erase_if(follows, [&](const auto& f) { return f.sprite == name; });
+    if (next) {
+        follows.push_back(*next);
+    }
+    dirty = true;
+    renameBone = false;
+    boneMode = ikMode = placeMode = false;
+    scenePage = 1;
+    relayout();
+    refreshLists();
+    refreshTimeline();
+    status(
+        clear ? L"Follow removed; current position retained."
+              : L"Translation follow enabled. Shadow retains its own rotation, scale and opacity.");
+}
+void attachSprite() {
+    if (spriteIndex < 0) {
+        throw std::runtime_error("Select a sprite first.");
+    }
+    const auto next = boneIndex < 0 ? mag::noBone : static_cast<std::uint32_t>(boneIndex);
+    if (model.sprites[spriteIndex].bone == next) {
+        return;
+    }
+    if (std::any_of(follows.begin(), follows.end(),
+                    [&](const auto& f) { return f.sprite == model.sprites[spriteIndex].name; })) {
+        throw std::runtime_error("Clear translation follow before changing the bone attachment.");
+    }
+    remember();
+    mag::bindSprite(model, static_cast<std::uint32_t>(spriteIndex), next, frameIndex,
+                    spriteKeys.at(spriteIndex));
+    std::erase_if(meshes, [&](const auto& m) { return !mag::validMesh(model, m); });
+    dirty = true;
+    refreshLists();
+    refreshTimeline();
+    status(next == mag::noBone
+               ? L"Sprite unbound."
+               : L"Sprite bound: it inherits bone motion, rotation, scale and opacity.");
+}
+
+void syncRig() {
+    remember();
+    auto next = savedProject();
+    next.clips[next.active].sharedRig = true;
+    mag::syncSharedRig(next, next.active);
+    project = std::move(next);
+    dirty = true;
+    refreshClips();
+    refreshHistory();
+    status(L"Rig synchronized to all linked clips.");
+}
+void toggleLink() {
+    remember();
+    project.clips[project.active].sharedRig =
+        IsDlgButtonChecked(mainWindow, LinkRig) == BST_CHECKED;
+    dirty = true;
+    refreshHistory();
+    status(L"Linked clips synchronize rig definitions on clip switch or export.");
+}
+void placeSprite(POINT point) {
+    const auto target = selectedTarget();
+    if (!target) {
+        throw std::runtime_error("Select a sprite or bone to move.");
+    }
+    const auto r = rigRect();
+    if (!contains(r, point)) {
+        return;
+    }
+    const auto parent =
+        target->bone ? model.bones[target->index].parent : model.sprites[target->index].bone;
+    PointF p{(point.x - r.X) * model.width / r.Width, (point.y - r.Y) * model.height / r.Height};
+    if (parent != mag::noBone) {
+        p = worldBones(model.frames[frameIndex])[parent].inverse(p.X, p.Y);
+    }
+    auto pose = mag::poseAt(model, *target, frameIndex).value_or(mag::Pose{});
+    if (!target->bone && parent == mag::noBone) {
+        auto preview = previewFrame(frameIndex);
+        for (const auto& entry : preview.sprites) {
+            if (entry.sprite == target->index) {
+                p.X -= entry.pose.x - pose.x;
+                p.Y -= entry.pose.y - pose.y;
+                break;
+            }
+        }
+    }
+    pose.x = p.X;
+    pose.y = p.Y;
+    writeKey(*target, pose);
+    status(L"Position key created on the current frame.");
+}
+
+void mirrorCurrent() {
+    if (project.clips.size() >= 128) {
+        throw std::runtime_error("Clip limit reached.");
+    }
+    auto next = savedProject();
+    auto c = next.clips[next.active];
+    c.name = mag::uniqueClipName(next, c.name + "_mirror");
+    mag::mirrorClip(c);
+    next.clips.push_back(std::move(c));
+    remember();
+    project = std::move(next);
+    activateClip(static_cast<std::uint32_t>(project.clips.size() - 1));
+    dirty = true;
+    status(L"Mirrored clip created; original clip retained. IK baked into the copy.");
+}
+void retargetCurrent() {
+    wchar_t path[32768]{};
+    if (!pick(path, L"MonsterAnimatorG (*.bin)\0*.bin\0\0", L"bin", false)) {
+        return;
+    }
+    auto source = mag::importProject(path);
+    auto next = savedProject();
+    if (next.clips.size() >= 128) {
+        throw std::runtime_error("Clip limit reached.");
+    }
+    auto c = mag::retargetClip(source.clips[source.active], next.clips[next.active]);
+    c.name = mag::uniqueClipName(next, source.clips[source.active].name + "_retarget");
+    next.clips.push_back(std::move(c));
+    remember();
+    project = std::move(next);
+    activateClip(static_cast<std::uint32_t>(project.clips.size() - 1));
+    dirty = true;
+    status(L"Active source clip retargeted onto current skeleton by compatible bone names.");
+}
+void connectSelectedRoots() {
+    auto target = selectedTarget();
+    if (!target || !target->bone || model.bones[target->index].parent != mag::noBone) {
+        throw std::runtime_error("Select the main body root bone first.");
+    }
+    auto next = savedProject();
+    auto& active = next.clips[next.active];
+    auto name = active.animation.bones[target->index].name;
+    std::size_t cleaned = 0;
+    // Linked clips must keep an identical topology; only clean standalone rigs.
+    if (!active.sharedRig) {
+        cleaned = mag::cleanRootConnectors(active, target->index, frameIndex);
+    }
+    for (std::size_t i = 0; i < next.clips.size(); ++i) {
+        auto& c = next.clips[i];
+        if (i != next.active && !(active.sharedRig && c.sharedRig)) {
+            continue;
+        }
+        auto it =
+            std::find_if(c.animation.bones.begin(), c.animation.bones.end(),
+                         [&](const auto& b) { return b.name == name && b.parent == mag::noBone; });
+        if (it == c.animation.bones.end()) {
+            throw std::runtime_error("Linked clip has a different root hierarchy.");
+        }
+        mag::connectRoots(c, static_cast<std::uint32_t>(it - c.animation.bones.begin()),
+                          std::min<std::size_t>(frameIndex, c.animation.frames.size() - 1));
+    }
+    remember();
+    project = std::move(next);
+    activateClip(project.active, true);
+    enterPoseMode();
+    SendDlgItemMessageW(mainWindow, GizmoMode, CB_SETCURSEL, 0, 0);
+    refreshTimeline();
+    dirty = true;
+    status(L"Connected to " + wide(name) + L"; removed " + std::to_wstring(cleaned) +
+           L" redundant connectors. Limb joints retained for IK.");
+}
+void applyStructure(bool reparent) {
+    auto target = selectedTarget();
+    if (!target) {
+        return;
+    }
+    if (reparent && !target->bone) {
+        throw std::runtime_error("Select a bone to reparent.");
+    }
+    if (!reparent && target->bone &&
+        MessageBoxW(
+            mainWindow,
+            L"Delete this bone and its descendants? Bound sprites will be kept and detached.",
+            L"Delete rig object", MB_YESNO | MB_ICONWARNING) != IDYES) {
+        return;
+    }
+    auto next = savedProject();
+    auto& clip = next.clips[next.active];
+    if (reparent) {
+        BOOL valid = FALSE;
+        auto number = GetDlgItemInt(mainWindow, ParentField, &valid, FALSE);
+        if (!valid || number > model.bones.size()) {
+            throw std::runtime_error("Enter parent bone index (0 for root, 1-based otherwise).");
+        }
+        mag::reparentBone(clip, target->index, number == 0 ? mag::noBone : number - 1);
+    } else if (target->bone) {
+        // Detach in each linked clip using its own animation.
+        mag::syncSharedRig(next, next.active);
+        for (std::size_t i = 0; i < next.clips.size(); ++i) {
+            if (i == next.active || (clip.sharedRig && next.clips[i].sharedRig)) {
+                mag::deleteBoneSubtree(next.clips[i], target->index);
+            }
+        }
+    } else {
+        mag::deleteSprite(clip, target->index);
+    }
+    mag::syncSharedRig(next, next.active);
+    auto oldFrame = frameIndex;
+    remember();
+    project = std::move(next);
+    activateClip(project.active);
+    if (!reparent) {
+        frameIndex = oldFrame;
+        // Leave selection empty after deletion so holding Delete cannot erase neighbors.
+        refreshTimeline();
+    }
+    dirty = true;
+    status(reparent ? L"Bone reparented; local animation keys retained."
+                    : L"Rig object deleted; attached artwork retained on bone deletion. Undo is "
+                      L"available.");
+}
+void renameSelected() {
+    const auto value = utf8(textOf(NameField));
+    if (value.empty() || value.size() > 1024) {
+        throw std::runtime_error("Enter a non-empty name (up to 1024 bytes).");
+    }
+    remember();
+    if (renameBone && boneIndex >= 0) {
+        for (std::size_t i = 0; i < model.bones.size(); ++i) {
+            if (i != static_cast<std::size_t>(boneIndex) && model.bones[i].name == value) {
+                throw std::runtime_error("Bone names must be unique.");
+            }
+        }
+        auto old = model.bones[boneIndex].name;
+        if (placementParent == old) {
+            placementParent = value;
+        }
+        for (auto& f : follows) {
+            if (f.bone == old) {
+                f.bone = value;
+            }
+        }
+        for (auto& m : meshes) {
+            if (m.firstBone == old) {
+                m.firstBone = value;
+            }
+            if (m.secondBone == old) {
+                m.secondBone = value;
+            }
+            if (m.parent == old) {
+                m.parent = value;
+            }
+        }
+        model.bones[boneIndex].name = value;
+    } else if (spriteIndex >= 0) {
+        for (std::size_t i = 0; i < model.sprites.size(); ++i) {
+            if (i != static_cast<std::size_t>(spriteIndex) && model.sprites[i].name == value) {
+                throw std::runtime_error("Sprite names must be unique.");
+            }
+        }
+        auto old = model.sprites[spriteIndex].name;
+        for (auto& f : follows) {
+            if (f.sprite == old) {
+                f.sprite = value;
+            }
+        }
+        for (auto& m : meshes) {
+            if (m.sprite == old) {
+                m.sprite = value;
+            }
+        }
+        model.sprites[spriteIndex].name = value;
+    } else {
+        throw std::runtime_error("Select a sprite or bone.");
+    }
+    dirty = true;
+    refreshLists();
+    refreshTimeline();
+}
+
+
+} // namespace magwin

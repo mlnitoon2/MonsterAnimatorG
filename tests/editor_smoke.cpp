@@ -1,0 +1,636 @@
+#include "../src/win/editor_internal.hpp"
+
+namespace magwin {
+int smokeTest(HWND w, const fs::path& fixture) {
+    // Exercise the same controls, project decoder, image renderer and export paths as the
+    // application.
+    auto folder = fixture.parent_path() / L"smoke_assets";
+    auto sheet = folder / L"gfx" / L"monsters" / L"1_sheet.png";
+    fs::create_directories(sheet.parent_path());
+    CLSID png{0x557cf406, 0x1a04, 0x11d3, {0x9a, 0x73, 0x00, 0x00, 0xf8, 0x1e, 0xf3, 0x2e}};
+    Bitmap image(2, 1, PixelFormat32bppARGB);
+    image.SetPixel(0, 0, Color(255, 255, 0, 0));
+    image.SetPixel(1, 0, Color(255, 0, 255, 0));
+    if (image.Save(sheet.c_str(), &png) != Ok) {
+        return 71;
+    }
+    // Imported PNG outside the game's directory must map by parent folder.
+    preferencesPath = folder / L"smoke_editor.ini";
+    knownTextures.clear();
+    localTextures.clear();
+    auto external = folder / L"arbitrary_source" / L"monsters" / L"1_sheet.png";
+    fs::create_directories(external.parent_path());
+    fs::copy_file(sheet, external, fs::copy_options::overwrite_existing);
+    importSheetPath(external);
+    if (model.atlases.size() != 1 || model.atlases[0].path != "gfx/monsters/1_sheet.png" ||
+        resolveTexture(model.atlases[0].path) != fs::weakly_canonical(external)) {
+        return 92;
+    }
+    auto sourceProject = savedProject();
+    if (sourceProject.textureSources.at("gfx/monsters/1_sheet.png") !=
+        utf8(fs::weakly_canonical(external).wstring())) {
+        return 107;
+    }
+    auto sourceBytes = mag::encodeProject(sourceProject);
+    auto imported = mag::decodeProject(sourceBytes);
+    if (imported.textureSources != sourceProject.textureSources) {
+        return 108;
+    }
+    knownTextures.clear();
+    localTextures.clear();
+    project.textureSources = imported.textureSources;
+    if (resolveTexture("gfx/monsters/1_sheet.png") != fs::weakly_canonical(external)) {
+        return 109;
+    }
+    project.textureSources.clear();
+    knownTextures.clear();
+    localTextures.clear();
+    loadTextureRegistry();
+    if (resolveTexture("gfx/monsters/1_sheet.png") != fs::weakly_canonical(external)) {
+        return 93;
+    }
+    if (model.width != 2 || model.height != 1 || textOf(CanvasW) != L"2" ||
+        textOf(CanvasH) != L"1") {
+        return 96;
+    }
+    auto second = external.parent_path() / L"second.png";
+    Bitmap different(8, 4, PixelFormat32bppARGB);
+    if (different.Save(second.c_str(), &png) != Ok) {
+        return 97;
+    }
+    importSheetPath(second);
+    if (model.atlases.size() != 2 || model.width != 2 || model.height != 1) {
+        return 98;
+    }
+    set(CanvasW, L"640");
+    set(CanvasH, L"360");
+    applyStageSize();
+    if (model.width != 640 || model.height != 360) {
+        return 94;
+    }
+    restoreHistory(false);
+    if (model.width != 2 || model.height != 1) {
+        return 95;
+    }
+    restoreHistory(false);
+    if (model.atlases.size() != 1 || model.width != 2 || model.height != 1) {
+        return 99;
+    }
+    restoreHistory(false);
+    if (!model.atlases.empty() || model.width != 512 || model.height != 512) {
+        return 100;
+    }
+    reset();
+    projectDirectory = folder;
+    project = mag::importProject(fixture);
+    activateClip(project.active);
+    if (!GetMenu(w) || !GetDlgItem(w, MeshEdit) || !GetDlgItem(w, ShortcutSettings) ||
+        sheets.empty() || !sheets[0].bitmap) {
+        return 72;
+    }
+    RECT client{};
+    GetClientRect(w, &client);
+    layout(client.right, client.bottom);
+    Bitmap rendered(model.width, model.height, PixelFormat32bppARGB);
+    {
+        Graphics g(&rendered);
+        g.Clear(Color(0, 0, 0, 0));
+        renderClean(g, previewFrame(0));
+    }
+    Color pixel;
+    if (rendered.GetPixel(0, 0, &pixel) != Ok || pixel.GetA() == 0) {
+        return 73;
+    }
+    exportImagesTo(folder / L"preview.png", false);
+    exportImagesTo(folder / L"preview.gif", true);
+    Bitmap exported((folder / L"preview_00001.png").c_str());
+    if (exported.GetLastStatus() != Ok || exported.GetWidth() != model.width) {
+        return 74;
+    }
+    switchClip(1);
+    if (meshes.size() != 1) {
+        return 75;
+    }
+    // Paint and undo an authored mesh vertex through the actual project history.
+    remember();
+    meshes[0].vertices[0].weight = 0.75f;
+    restoreHistory(false);
+    if (meshes.empty() || std::abs(meshes[0].vertices[0].weight - 0.75f) < 1e-5f) {
+        return 76;
+    }
+    spriteIndex = 1;
+    renameBone = false;
+    frameIndex = 1;
+    auto originalPose = mag::poseAt(model, {false, 1}, 1).value();
+    flipSelected(true);
+    auto flipped = mag::poseAt(model, {false, 1}, 1).value();
+    if (flipped.scaleX != -originalPose.scaleX || flipped.scaleY != originalPose.scaleY ||
+        flipped.x != originalPose.x || flipped.y != originalPose.y) {
+        return 104;
+    }
+    flipSelected(false);
+    flipped = mag::poseAt(model, {false, 1}, 1).value();
+    if (flipped.scaleY != -originalPose.scaleY || flipped.scaleX != -originalPose.scaleX) {
+        return 105;
+    }
+    restoreHistory(false);
+    restoreHistory(false);
+    spriteIndex = 1;
+    renameBone = false;
+    frameIndex = 1;
+    if (mag::poseAt(model, {false, 1}, 1)->scaleX != originalPose.scaleX ||
+        mag::poseAt(model, {false, 1}, 1)->scaleY != originalPose.scaleY) {
+        return 106;
+    }
+    auto originalName = model.sprites[1].name;
+    auto originalKeys = spriteKeys[1];
+    duplicateSelected();
+    if (model.sprites.size() != 3 || spriteIndex != 2 || meshes.size() != 2 ||
+        meshes.back().sprite != model.sprites[2].name || model.sprites[2].name == originalName ||
+        spriteKeys[2].size() != originalKeys.size()) {
+        return 101;
+    }
+    restoreHistory(false);
+    if (model.sprites.size() != 2 || meshes.size() != 1) {
+        return 102;
+    }
+    spriteIndex = 1;
+    renameBone = false;
+    frameIndex = 1;
+    auto nameBefore = model.sprites[1].name;
+    reorderSelected(false, true);
+    if (spriteIndex != 0 || model.sprites[0].name != nameBefore || selection(SpriteList) != 1) {
+        return 113;
+    }
+    reorderSelected(true, true);
+    if (spriteIndex != 1 || model.sprites[1].name != nameBefore || selection(SpriteList) != 0) {
+        return 114;
+    }
+    // Exercise the same command dispatched by the Delete shortcut.
+    refreshTimeline();
+    SendMessageW(w, WM_COMMAND, MAKEWPARAM(DeleteObjectTool, BN_CLICKED), 0);
+    if (model.sprites.size() != 1 || !meshes.empty() || spriteIndex != -1) {
+        return 115;
+    }
+    restoreHistory(false);
+    if (model.sprites.size() != 2 || meshes.size() != 1) {
+        return 116;
+    }
+    spriteIndex = 1;
+    renameBone = false;
+    SendDlgItemMessageW(w, MeshEdit, CB_SETCURSEL, 1, 0);
+    for (int mode = 0; mode < 3; ++mode) {
+        dockMode = mode;
+        dopeMode = mode == 2;
+        layout(client.right, client.bottom);
+        auto screen = GetDC(w);
+        auto dc = CreateCompatibleDC(screen);
+        auto canvas = CreateCompatibleBitmap(screen, client.right, client.bottom);
+        auto old = SelectObject(dc, canvas);
+        draw(dc);
+        SelectObject(dc, old);
+        DeleteObject(canvas);
+        DeleteDC(dc);
+        ReleaseDC(w, screen);
+    }
+    mag::Pose original{20, 30, 0.8f, -2, 3, 1};
+    PointF handle{10, 8}, anchor{-5, -3};
+    auto fixed = transform(original).apply(anchor.X, anchor.Y);
+    auto resized = resizePose(original, handle, anchor, 1, 1, {15, -8}, false);
+    auto fixedAfter = transform(resized).apply(anchor.X, anchor.Y);
+    if (std::hypot(fixed.X - fixedAfter.X, fixed.Y - fixedAfter.Y) > 0.001f ||
+        resized.scaleX >= 0 || resized.scaleY <= 0) {
+        return 86;
+    }
+    auto uniform = resizePose(original, handle, anchor, 1, 1, {15, -8}, true);
+    if (std::abs(uniform.scaleX / original.scaleX - uniform.scaleY / original.scaleY) > 0.0001f) {
+        return 87;
+    }
+    auto side = resizePose(original, handle, anchor, 1, 0, {15, -8}, false);
+    if (side.scaleY != original.scaleY) {
+        return 88;
+    }
+    SendDlgItemMessageW(w, MeshEdit, CB_SETCURSEL, 0, 0);
+    frameIndex = 1;
+    spriteIndex = 1;
+    renameBone = false;
+    boneMode = ikMode = false;
+    layout(client.right, client.bottom);
+    SendDlgItemMessageW(w, GizmoMode, CB_SETCURSEL, 3, 0);
+    if (auto box = transformBox(previewFrame(1), rigRect())) {
+        auto c = box->handles[2];
+        if (hitTransform(*box, {LONG(std::lround(c.X)), LONG(std::lround(c.Y))}) != 2) {
+            return 89;
+        }
+    } else {
+        return 90;
+    }
+    SendDlgItemMessageW(w, GizmoMode, CB_SETCURSEL, 0, 0);
+    // Geometry regression: the screenshot complaint was a cramped workspace.
+    for (auto size : {std::pair{1120, 680}, std::pair{1600, 815}, std::pair{1920, 1040}}) {
+        dockMode = 0;
+        splitRatio = 0.27f;
+        showSheet = true;
+        dopeMode = true;
+        timelineHeight = 232;
+        for (int page = 0; page < 6; ++page) {
+            inspectorPage = page;
+            int active = 0;
+            for (int id = PanelPose; id <= PanelSetup; ++id) {
+                active += isActiveTab(id) ? 1 : 0;
+            }
+            if (active != 1 || !isActiveTab(PanelPose + page)) {
+                return 91;
+            }
+            inspectorOffset = 0;
+            layout(size.first, size.second);
+            if (rigView.right - rigView.left < 325 || rigView.bottom - rigView.top < 225 ||
+                atlasView.bottom - atlasView.top < 85 || dopeView.top < rigView.bottom) {
+                return 81;
+            }
+            for (int id : {FrameCount, FPS, Apply, ExtendTimeline}) {
+                if (!(GetWindowLongPtrW(GetDlgItem(w, id), GWL_STYLE) & WS_VISIBLE)) {
+                    return 127;
+                }
+            }
+            if (!(GetWindowLongPtrW(GetDlgItem(w, PanelPose), GWL_STYLE) & WS_VISIBLE)) {
+                return 82;
+            }
+            if (page == 0 && !(GetWindowLongPtrW(GetDlgItem(w, PosX), GWL_STYLE) & WS_VISIBLE)) {
+                return 83;
+            }
+            if (page != 0 && (GetWindowLongPtrW(GetDlgItem(w, PosX), GWL_STYLE) & WS_VISIBLE)) {
+                return 84;
+            }
+            inspectorOffset = inspectorMax;
+            layout(size.first, size.second);
+            for (int id : {PanelPose, PanelCurve, PanelRig, PanelMesh, PanelClip, PanelSetup}) {
+                if (!(GetWindowLongPtrW(GetDlgItem(w, id), GWL_STYLE) & WS_VISIBLE)) {
+                    return 85;
+                }
+            }
+        }
+    }
+    reset();
+    if (model.frames.size() != 60 || model.fps != 24) {
+        return 128;
+    }
+    dockMode = 0;
+    scenePage = 2;
+    boneMode = true;
+    layout(1440, 880);
+    auto stage = rigRect();
+    auto at = [&](float x, float y) {
+        return POINT{LONG(std::lround(stage.X + x * stage.Width)),
+                     LONG(std::lround(stage.Y + y * stage.Height))};
+    };
+    createBone(at(0.3f, 0.3f));
+    createBone(at(0.6f, 0.3f));
+    if (model.bones.size() != 2 || model.bones[1].parent != mag::noBone) {
+        return 119;
+    }
+    placementParent = model.bones[0].name;
+    createBone(at(0.3f, 0.6f));
+    createBone(at(0.6f, 0.6f));
+    if (model.bones[2].parent != 0 || model.bones[3].parent != 0) {
+        return 120;
+    }
+    rigZoom.zoom = 1.75f;
+    rigZoom.x = 17;
+    restoreHistory(false);
+    if (model.bones.size() != 3 || !boneMode || placementParent != model.bones[0].name ||
+        rigZoom.zoom != 1.75f || rigZoom.x != 17) {
+        return 121;
+    }
+    stage = rigRect();
+    createBone(at(0.5f, 0.5f));
+    if (model.bones.size() != 4 || model.bones.back().parent != 0) {
+        return 122;
+    }
+    // Actual canvas gesture at a later frame: attached artwork follows its moved parent,
+    // creates a key, and undo restores the original pose.
+    model.atlases.push_back({"gfx/monsters/1_sheet.png", 2, 1});
+    model.sprites.push_back({"artwork", 0, 2, {0, 0, 1, 1}, 0, 0});
+    spriteKeys.push_back({{0, mag::Pose{}}});
+    for (auto& frame : model.frames) {
+        frame.sprites.push_back({0, mag::Pose{}});
+    }
+    reloadSheets();
+    enterPoseMode();
+    inspectorPage = 0;
+    inspectorOffset = 0;
+    scenePage = 2;
+    rigZoom = {};
+    layout(1440, 880);
+    frameIndex = 30;
+    boneIndex = 0;
+    renameBone = true;
+    refreshTimeline();
+    auto base = model.frames[0].bones[0];
+    auto childBefore = worldBones(model.frames[30])[2];
+    auto artBefore = compose(childBefore, transform(model.frames[30].sprites[0].pose));
+    auto box = transformBox(previewFrame(30), rigRect());
+    if (!box) {
+        return 129;
+    }
+    POINT from{LONG(std::lround(box->center.X)), LONG(std::lround(box->center.Y))};
+    POINT to{from.x + 24, from.y + 12};
+    if (!beginDrag(from)) {
+        return 130;
+    }
+    moveDrag(to);
+    finishDrag(true);
+    ReleaseCapture();
+    auto moved = model.frames[30].bones[0];
+    auto childAfter = worldBones(model.frames[30])[2];
+    auto artAfter = compose(childAfter, transform(model.frames[30].sprites[0].pose));
+    if (std::abs(artAfter.x - artBefore.x) < 1) {
+        return 135;
+    }
+    if (std::abs(moved.x - base.x) < 1 || std::abs(childAfter.x - childBefore.x) < 1 ||
+        !boneKeys[0].contains(30) || model.frames[0].bones[0].x != base.x) {
+        return 131;
+    }
+    if (std::abs(model.frames[15].bones[0].x - (base.x + moved.x) / 2) > 0.01f) {
+        return 132;
+    }
+    restoreHistory(false);
+    if (std::abs(model.frames[30].bones[0].x - base.x) > 0.001f || frameIndex != 30) {
+        return 133;
+    }
+    // Drag a child joint: its own rotation changes, without rotating the master.
+    auto r = rigRect();
+    auto oldWorld = worldBones(model.frames[30]);
+    auto oldChild = model.frames[30].bones[2];
+    auto oldArt = model.frames[30].sprites[0].pose;
+    float scale = r.Width / model.width;
+    POINT joint{LONG(std::lround(r.X + oldWorld[2].x * scale)),
+                LONG(std::lround(r.Y + oldWorld[2].y * scale))};
+    POINT rotated{joint.x + 40, joint.y};
+    boneIndex = 2;
+    renameBone = true;
+    refreshTimeline();
+    if (!beginDrag(joint) || !dragTarget || !dragTarget->bone || dragTarget->index != 2 ||
+        dragTransform != 5 || !selectedTarget() || !selectedTarget()->bone ||
+        selectedTarget()->index != 2) {
+        return 136;
+    }
+    moveDrag(rotated);
+    finishDrag(true);
+    ReleaseCapture();
+    auto newWorld = worldBones(model.frames[30]);
+    auto newChild = model.frames[30].bones[2];
+    if (std::abs(model.frames[30].bones[0].rotation - base.rotation) > 0.001f ||
+        std::abs(newChild.rotation - oldChild.rotation) < 0.5f || oldChild.x != newChild.x ||
+        oldChild.y != newChild.y) {
+        return 137;
+    }
+    auto newArt = model.frames[30].sprites[0].pose;
+    if (newArt.x != oldArt.x || newArt.y != oldArt.y || newArt.rotation != oldArt.rotation ||
+        std::abs(newWorld[2].a - oldWorld[2].a) < 0.25f) {
+        return 138;
+    }
+    if (std::abs(std::hypot(newWorld[2].x - newWorld[0].x, newWorld[2].y - newWorld[0].y) -
+                 std::hypot(oldWorld[2].x - oldWorld[0].x, oldWorld[2].y - oldWorld[0].y)) >
+        0.01f) {
+        return 139;
+    }
+    restoreHistory(false);
+    boneIndex = 0;
+    renameBone = true;
+    refreshTimeline();
+    auto connectedBefore = worldBones(model.frames[30]);
+    std::map<std::string, PointF> positions;
+    for (std::size_t i = 0; i < model.bones.size(); ++i) {
+        positions[model.bones[i].name] = {connectedBefore[i].x, connectedBefore[i].y};
+    }
+    connectSelectedRoots();
+    auto connectedAfter = worldBones(model.frames[30]);
+    if (std::count_if(model.bones.begin(), model.bones.end(),
+                      [](const auto& b) { return b.parent == mag::noBone; }) != 1) {
+        return 140;
+    }
+    for (std::size_t i = 0; i < model.bones.size(); ++i) {
+        auto at = positions.at(model.bones[i].name);
+        if (std::hypot(at.X - connectedAfter[i].x, at.Y - connectedAfter[i].y) > 0.01f) {
+            return 141;
+        }
+    }
+    restoreHistory(false);
+    // Select attached artwork: its outline remains visible in Pose mode.
+    spriteIndex = 0;
+    renameBone = false;
+    frameIndex = 30;
+    refreshTimeline();
+    auto attachedBox = transformBox(previewFrame(30), rigRect());
+    if (!attachedBox || !attachedBox->offsetLocked) {
+        return 142;
+    }
+    // Click opaque attached artwork away from its joint; retain the sprite as
+    // the selection even though subsequent drags rotate the bone.
+    spriteKeys[0][0] = mag::Pose{40, -30, 0, 80, 80, 1};
+    mag::bakeTrack(model, {false, 0}, spriteKeys[0]);
+    attachedBox = transformBox(previewFrame(30), rigRect());
+    if (!attachedBox) {
+        return 146;
+    }
+    POINT artPoint{LONG(std::lround(attachedBox->center.X)),
+                   LONG(std::lround(attachedBox->center.Y))};
+    clearObjectSelection();
+    if (!beginDrag(artPoint) || !dragTarget || !dragTarget->bone || dragTarget->index != 2 ||
+        !selectedTarget() || selectedTarget()->bone || selectedTarget()->index != 0) {
+        return 147;
+    }
+    finishDrag(false);
+    ReleaseCapture();
+    // The first dropdown entry detaches a sprite without moving it in world space.
+    auto bound =
+        compose(worldBones(model.frames[30])[2], transform(model.frames[30].sprites[0].pose));
+    wchar_t noBoneLabel[64]{};
+    SendDlgItemMessageW(w, QuickBind, CB_GETLBTEXT, 0, reinterpret_cast<LPARAM>(noBoneLabel));
+    if (std::wstring(noBoneLabel) != L"<no bone>") {
+        return 148;
+    }
+    SendDlgItemMessageW(w, QuickBind, CB_SETCURSEL, 0, 0);
+    SendMessageW(w, WM_COMMAND, MAKEWPARAM(QuickBind, CBN_SELCHANGE),
+                 reinterpret_cast<LPARAM>(GetDlgItem(w, QuickBind)));
+    auto unbound = transform(model.frames[30].sprites[0].pose);
+    if (model.sprites[0].bone != mag::noBone ||
+        std::hypot(bound.x - unbound.x, bound.y - unbound.y) > 0.01f ||
+        std::abs(bound.a - unbound.a) > 0.01f) {
+        return 149;
+    }
+    restoreHistory(false);
+    if (model.sprites[0].bone != 2) {
+        return 150;
+    }
+    POINT empty{rigView.left + 4, rigView.top + 4};
+    SendMessageW(w, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(empty.x, empty.y));
+    if (selectedTarget() || spriteIndex != -1 || boneIndex != -1 ||
+        transformBox(previewFrame(30), rigRect())) {
+        return 143;
+    }
+    // Range deletion affects keys, never the rig definitions.
+    boneIndex = 0;
+    renameBone = true;
+    frameIndex = 20;
+    auto key = model.frames[20].bones[0];
+    key.rotation = 0.5f;
+    writeKey({true, 0}, key);
+    frameIndex = 30;
+    key.rotation = 1.0f;
+    writeKey({true, 0}, key);
+    key = model.frames[30].bones[1];
+    key.rotation = 0.3f;
+    writeKey({true, 1}, key);
+    auto boneCount = model.bones.size(), spriteCount = model.sprites.size();
+    timelineContext = true;
+    dopeFirstRow = 0;
+    dopeLastRow = 1;
+    dopeFirstFrame = 20;
+    dopeLastFrame = 30;
+    deleteTimelineKeys();
+    if (model.bones.size() != boneCount || model.sprites.size() != spriteCount ||
+        boneKeys[0].contains(20) || boneKeys[0].contains(30) || boneKeys[1].contains(30) ||
+        !boneKeys[0].contains(0)) {
+        return 144;
+    }
+    restoreHistory(false);
+    if (!boneKeys[0].contains(20) || !boneKeys[0].contains(30) || !boneKeys[1].contains(30) ||
+        !timelineContext) {
+        return 145;
+    }
+    boneIndex = 0;
+    renameBone = true;
+    frameIndex = 0;
+    refreshTimeline();
+    SendDlgItemMessageW(w, CurveType, CB_SETCURSEL, 0, 0);
+    SendMessageW(w, WM_COMMAND, MAKEWPARAM(CurveType, CBN_SELCHANGE),
+                 reinterpret_cast<LPARAM>(GetDlgItem(w, CurveType)));
+    if (boneKeys[0].curve(0).ease != mag::Ease::SmoothBezier) {
+        return 151;
+    }
+    frameIndex = 10;
+    showFrame();
+    if (SendDlgItemMessageW(w, CurveType, CB_GETCURSEL, 0, 0) != 0) {
+        return 152;
+    }
+    smoothAnimation(true);
+    if (boneKeys[0].curve(20).ease != mag::Ease::SmoothBezier) {
+        return 153;
+    }
+    auto roundtrip = mag::decodeProject(mag::encodeProject(savedProject()));
+    if (roundtrip.clips[roundtrip.active].animation.boneKeys[0].curve(20).ease !=
+        mag::Ease::SmoothBezier) {
+        return 154;
+    }
+    extendTimeline();
+    if (model.frames.size() != 84 || frameIndex != 83) {
+        return 134;
+    }
+    dopeMode = true;
+    layout(1440, 880);
+    beginDope({dopeView.left + 8, dopeView.top + 35});
+    if (!timelineContext || dopeFirstRow != 0 || dopeLastRow != dopeRows() - 1 ||
+        dopeFirstFrame != 0 || dopeLastFrame != 83) {
+        return 157;
+    }
+    dopeStart = 0;
+    dopeSpan = -1;
+    syncTimelineScroll();
+    beginDope({dopeView.left + 122, dopeView.top + 35});
+    if (!dopeAllDrag || dopeFirstRow != 0 || dopeLastRow != dopeRows() - 1 || dopeFirstFrame != 0 ||
+        dopeLastFrame != 0) {
+        return 158;
+    }
+    moveDope({dopeView.right - 10, dopeView.top + 35});
+    finishDope();
+    ReleaseCapture();
+    if (dopeLastRow != dopeRows() - 1 || dopeLastFrame != 83) {
+        return 159;
+    }
+    // Copy a range across multiple tracks using the standard clipboard path.
+    dopeFirstRow = 0;
+    dopeLastRow = 1;
+    dopeFirstFrame = dopeLastFrame = 20;
+    frameIndex = 20;
+    copySelection(false);
+    if (dopeClipboard.size() != 2) {
+        return 181;
+    }
+    frameIndex = 55;
+    clearTimelineSelection();
+    pasteSelection();
+    if (!boneKeys[0].contains(55) || !boneKeys[1].contains(55) ||
+        boneKeys[0].curve(55).ease != boneKeys[0].curve(20).ease) {
+        return 182;
+    }
+    // Move the pasted key with a normal drag and keep its curve.
+    frameIndex = 55;
+    dopeFirstRow = dopeLastRow = 0;
+    dopeFirstFrame = dopeLastFrame = 55;
+    auto txAt = [&](int frame) {
+        return dopeView.left + 122 +
+               static_cast<int>(std::lround(double(frame) / (visibleSpan() - 1) *
+                                            (dopeView.right - dopeView.left - 132)));
+    };
+    beginDope({txAt(55), dopeView.top + 57});
+    if (!dopeMoving) {
+        return 183;
+    }
+    moveDope({txAt(58), dopeView.top + 57});
+    finishDope();
+    ReleaseCapture();
+    if (boneKeys[0].contains(55) || !boneKeys[0].contains(58)) {
+        return 184;
+    }
+    // Long clips do not automatically compress the entire timeline to fit.
+    dopeSpan = 0;
+    model.frames.resize(600, model.frames.back());
+    frameIndex = 599;
+    syncTimelineScroll(true);
+    if (visibleSpan() >= 600 || dopeStart <= 0) {
+        return 185;
+    }
+    reset();
+    model.bones = {{"master", mag::noBone}, {"hip", 0}, {"knee", 1}, {"foot", 2}};
+    for (auto& f : model.frames) {
+        f.bones = {mag::Pose{256, 130}, mag::Pose{}, mag::Pose{0, 70}, mag::Pose{0, 70}};
+    }
+    captureKeys();
+    boneIndex = 3;
+    renameBone = true;
+    refreshLists();
+    refreshTimeline();
+    pinSelectedFoot();
+    auto foot = sampledFoot(ikTracks.at(3), 0).value();
+    frameIndex = 30;
+    auto master = model.frames[30].bones[0];
+    master.y += 25;
+    writeKey({true, 0}, master);
+    auto planted = mag::footTarget(model, previewFrame(30), 3);
+    if (std::hypot(planted.x - foot.x, planted.y - foot.y) > 0.01f) {
+        return 167;
+    }
+    auto stageRect = rigRect();
+    float sc = stageRect.Width / model.width;
+    POINT pin{LONG(std::lround(stageRect.X + foot.x * sc)),
+              LONG(std::lround(stageRect.Y + foot.y * sc))};
+    if (!beginFootDrag(pin)) {
+        return 168;
+    }
+    moveFootDrag({pin.x + 8, pin.y});
+    finishFootDrag(true);
+    ReleaseCapture();
+    if (!ikTracks.at(3).contains(30) || ikTracks.at(3).at(30)->x <= foot.x) {
+        return 169;
+    }
+    restoreHistory(false);
+    if (ikTracks.at(3).contains(30)) {
+        return 170;
+    }
+    return 0;
+}
+
+
+} // namespace magwin

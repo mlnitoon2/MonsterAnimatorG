@@ -62,7 +62,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         }
         LocalFree(args);
         DestroyWindow(w);
-        closeAudio();
+        shutdownAudio();
         sheets.clear();
         DeleteObject(darkBackground);
         DeleteObject(darkInput);
@@ -164,7 +164,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             DispatchMessageW(&msg);
         }
     }
-    closeAudio();
+    shutdownAudio();
     sheets.clear();
     DeleteObject(darkBackground);
     DeleteObject(darkInput);

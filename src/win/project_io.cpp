@@ -4,9 +4,7 @@
 namespace magwin {
 void activateClip(std::uint32_t index, bool keepWorkspace) {
     pausePlayback();
-    if (!keepWorkspace) {
-        closeAudio();
-    }
+    // Reference audio is session-wide; switching clips must not decode it again.
     auto savedAtlasZoom = atlasZoom, savedRigZoom = rigZoom;
     auto savedFrame = frameIndex, savedScroll = dopeScroll, savedStart = dopeStart,
          savedSpan = dopeSpan;
@@ -123,9 +121,6 @@ void activateClip(std::uint32_t index, bool keepWorkspace) {
     refreshSettings();
     if (!reuseSheets) {
         reloadSheets();
-    }
-    if (!keepWorkspace) {
-        loadClipAudio();
     }
     set(NameField, renameBone && boneIndex >= 0      ? wide(model.bones[boneIndex].name)
                    : !renameBone && spriteIndex >= 0 ? wide(model.sprites[spriteIndex].name)

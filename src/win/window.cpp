@@ -665,6 +665,10 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 autoSave();
                 return 0;
             }
+            if (wp == audioImportTimer) {
+                pollAudioImport();
+                return 0;
+            }
             if (wp == playbackTimer) {
                 tickPlayback();
             }

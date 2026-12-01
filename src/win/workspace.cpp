@@ -125,8 +125,10 @@ void refreshClips() {
     set(ClipName, wide(project.clips.at(project.active).name));
     EnableWindow(GetDlgItem(mainWindow, RemoveClip), project.clips.size() > 1);
     set(Tempo, decimal(bpm));
-    set(AudioLabel, audioPath.empty() ? L"No WAV (session only)"
-                                      : fs::path(wide(audioPath)).filename().wstring());
+    if (!audioImportPending()) {
+        set(AudioLabel, audioPath.empty() ? L"No audio (session only)"
+                                          : fs::path(wide(audioPath)).filename().wstring());
+    }
     CheckDlgButton(mainWindow, LinkRig,
                    project.clips[project.active].sharedRig ? BST_CHECKED : BST_UNCHECKED);
 }

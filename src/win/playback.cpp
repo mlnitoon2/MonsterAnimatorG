@@ -4,12 +4,19 @@
 #include <mfidl.h>
 #include <mfreadwrite.h>
 #include <wrl/client.h>
+#include <atomic>
+#include <memory>
+#include <thread>
 
 namespace magwin {
 namespace {
 using Microsoft::WRL::ComPtr;
 constexpr std::uint32_t maxPcmBytes = 128u * 1024u * 1024u - 44u;
 fs::path decodedAudioPath;
+std::unique_ptr<Bitmap> waveCache;
+std::uint64_t waveRevision = 0, cachedRevision = 0;
+double cachedDuration = 0;
+float cachedBpm = 0;
 
 void requireMF(HRESULT hr, const char* message) {
     if (FAILED(hr)) {
@@ -79,7 +86,7 @@ void writeWaveHeader(std::ostream& out, unsigned channels, unsigned rate, std::u
     writeLE(out, size, 4);
 }
 
-void decodeMP3(const fs::path& source, TemporaryWave& temporary) {
+void decodeMP3(const fs::path& source, TemporaryWave& temporary, std::stop_token stop) {
     MediaFoundation media;
     ComPtr<IMFSourceReader> reader;
     requireMF(MFCreateSourceReaderFromURL(source.c_str(), nullptr, reader.GetAddressOf()),
@@ -123,6 +130,9 @@ void decodeMP3(const fs::path& source, TemporaryWave& temporary) {
     writeWaveHeader(out, channels, rate, 0);
     std::uint32_t size = 0;
     for (;;) {
+        if (stop.stop_requested()) {
+            throw std::runtime_error("Audio import canceled.");
+        }
         DWORD flags = 0;
         ComPtr<IMFSample> sample;
         requireMF(reader->ReadSample(stream, 0, nullptr, &flags, nullptr, sample.GetAddressOf()),
@@ -169,9 +179,13 @@ void decodeMP3(const fs::path& source, TemporaryWave& temporary) {
     }
 }
 
-mag::Waveform prepareAudio(const fs::path& file, TemporaryWave& temporary) {
+mag::Waveform prepareAudio(const fs::path& file, TemporaryWave& temporary,
+                           std::stop_token stop) {
     if (audioExtension(file) == L".mp3") {
-        decodeMP3(file, temporary);
+        decodeMP3(file, temporary, stop);
+        if (stop.stop_requested()) {
+            return {};
+        }
         return mag::readWaveform(temporary.path);
     }
     if (audioExtension(file) != L".wav") {
@@ -180,9 +194,30 @@ mag::Waveform prepareAudio(const fs::path& file, TemporaryWave& temporary) {
     return mag::readWaveform(file);
 }
 
+// Each worker owns its temporary file and never touches HWNDs, MCI or editor state.
+struct AudioJob {
+    fs::path file;
+    TemporaryWave temporary;
+    mag::Waveform prepared;
+    std::string error;
+    std::atomic<bool> ready{false};
+    // Destroyed first, so the worker has joined before any result storage is destroyed.
+    std::jthread worker;
+};
+std::vector<std::unique_ptr<AudioJob>> audioJobs;
+AudioJob* activeAudioJob = nullptr;
+
+void cancelAudioImports() {
+    activeAudioJob = nullptr;
+    for (auto& job : audioJobs) {
+        job->worker.request_stop();
+    }
+}
+
 void openPreparedAudio(const fs::path& file, TemporaryWave& temporary, mag::Waveform prepared) {
     closeAudio();
     wave = std::move(prepared);
+    ++waveRevision;
     decodedAudioPath.swap(temporary.path);
     const auto& playbackFile = decodedAudioPath.empty() ? file : decodedAudioPath;
     auto cmd = L"open \"" + playbackFile.wstring() + L"\" type waveaudio alias mag_audio";
@@ -200,6 +235,9 @@ void openPreparedAudio(const fs::path& file, TemporaryWave& temporary, mag::Wave
 } // namespace
 
 void closeAudio() {
+    cancelAudioImports();
+    waveCache.reset();
+    ++waveRevision;
     if (audioOpen) {
         mciSendStringW(L"close mag_audio", nullptr, 0, nullptr);
     }
@@ -208,6 +246,47 @@ void closeAudio() {
         std::error_code ec;
         fs::remove(decodedAudioPath, ec);
         decodedAudioPath.clear();
+    }
+}
+void shutdownAudio() {
+    closeAudio();
+    // Joining is only needed during application shutdown; ordinary edits never wait.
+    audioJobs.clear();
+}
+bool audioImportPending() {
+    return activeAudioJob != nullptr;
+}
+void pollAudioImport() {
+    std::unique_ptr<AudioJob> completed;
+    for (auto it = audioJobs.begin(); it != audioJobs.end();) {
+        auto* job = it->get();
+        if (!job->ready.load(std::memory_order_acquire)) {
+            ++it;
+            continue;
+        }
+        if (job == activeAudioJob) {
+            activeAudioJob = nullptr;
+            completed = std::move(*it);
+        }
+        it = audioJobs.erase(it);
+    }
+    if (completed) {
+        if (!completed->error.empty()) {
+            set(AudioLabel, audioPath.empty() ? L"No audio (session only)"
+                                              : fs::path(wide(audioPath)).filename().wstring());
+            status(L"Reference audio could not load: " + wide(completed->error));
+        } else if (!completed->prepared.peaks.empty()) {
+            // All of the costly decoding and waveform sampling has already finished.
+            audioPath = utf8(completed->file.wstring());
+            openPreparedAudio(completed->file, completed->temporary,
+                              std::move(completed->prepared));
+            if (playing) {
+                playAudio();
+            }
+        }
+    }
+    if (audioJobs.empty()) {
+        KillTimer(mainWindow, audioImportTimer);
     }
 }
 void playAudio() {
@@ -295,30 +374,62 @@ void tickPlayback() {
 void loadClipAudio() {
     closeAudio();
     wave = {};
-    set(AudioLabel, audioPath.empty() ? L"No audio (session only)"
-                                      : fs::path(wide(audioPath)).filename().wstring());
-    if (audioPath.empty()) {
-        relayout();
-        return;
-    }
-    try {
-        auto file = fs::path(wide(audioPath));
-        TemporaryWave temporary;
-        auto prepared = prepareAudio(file, temporary);
-        openPreparedAudio(file, temporary, std::move(prepared));
-    } catch (const std::exception& e) {
-        status(L"Reference audio could not load: " + wide(e.what()));
-        relayout();
+    set(AudioLabel, L"No audio (session only)");
+    relayout();
+    if (!audioPath.empty()) {
+        importAudioPath(fs::path(wide(audioPath)));
     }
 }
 
 void importAudioPath(const fs::path& path) {
     auto full = fs::weakly_canonical(path);
-    TemporaryWave temporary;
-    auto prepared = prepareAudio(full, temporary);
-    pausePlayback();
-    audioPath = utf8(full.wstring());
-    openPreparedAudio(full, temporary, std::move(prepared));
+    const auto ext = audioExtension(full);
+    if (ext != L".mp3" && ext != L".wav") {
+        throw std::runtime_error("Choose a PCM WAV or MP3 file.");
+    }
+    cancelAudioImports();
+    auto job = std::make_unique<AudioJob>();
+    job->file = std::move(full);
+    auto* work = job.get();
+    if (!SetTimer(mainWindow, audioImportTimer, 50, nullptr)) {
+        throw std::runtime_error("Could not start audio import timer.");
+    }
+    audioJobs.push_back(std::move(job));
+    try {
+        work->worker = std::jthread([work](std::stop_token stop) {
+            const auto hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+            try {
+                requireMF(hr, "Could not initialize audio decoder thread.");
+                if (!stop.stop_requested()) {
+                    work->prepared = prepareAudio(work->file, work->temporary, stop);
+                }
+            } catch (const std::exception& e) {
+                work->error = e.what();
+            } catch (...) {
+                work->error = "Unexpected audio decoder failure.";
+            }
+            if (SUCCEEDED(hr)) {
+                CoUninitialize();
+            }
+            if (stop.stop_requested()) {
+                // Remove canceled decoded files promptly, even if another import is pending.
+                std::error_code ec;
+                if (!work->temporary.path.empty()) {
+                    fs::remove(work->temporary.path, ec);
+                }
+            }
+            work->ready.store(true, std::memory_order_release);
+        });
+    } catch (...) {
+        audioJobs.pop_back();
+        if (audioJobs.empty()) {
+            KillTimer(mainWindow, audioImportTimer);
+        }
+        throw;
+    }
+    activeAudioJob = work;
+    set(AudioLabel, L"Loading " + work->file.filename().wstring() + L"...");
+    status(L"Preparing reference audio in the background; you can keep editing.");
 }
 void importAudio() {
     wchar_t path[32768]{};
@@ -360,37 +471,49 @@ int snapFrame(int index) {
 }
 
 void drawWave(Graphics& g) {
-    RectF r(float(waveView.left), float(waveView.top), float(waveView.right - waveView.left),
-            float(waveView.bottom - waveView.top));
-    SolidBrush bg(Color(255, 29, 34, 43)), ink(Color(255, 190, 204, 218));
-    Pen line(Color(255, 64, 78, 94)), peak(Color(255, 99, 196, 179)),
-        beatPen(Color(255, 98, 110, 134)), cursor(Color(255, 247, 188, 75), 2);
-    g.FillRectangle(&bg, r);
+    const int width = waveView.right - waveView.left, height = waveView.bottom - waveView.top;
+    if (width <= 0 || height <= 0 || model.frames.empty() || !model.fps) {
+        return;
+    }
     const double duration = double(model.frames.size()) / model.fps;
-    for (double t = 0; t < duration && t / (60.0 / bpm) < 5000; t += 60.0 / bpm) {
-        float x = r.X + float(t / duration) * r.Width;
-        g.DrawLine(&beatPen, x, r.Y, x, r.GetBottom());
-    }
-    if (!wave.peaks.empty()) {
-        for (int px = 0; px < static_cast<int>(r.Width); ++px) {
-            double t = duration * px / r.Width;
-            if (t >= wave.duration) {
-                break;
-            }
-            auto index = std::min(wave.peaks.size() - 1,
-                                  static_cast<std::size_t>(t / wave.duration * wave.peaks.size()));
-            float height = wave.peaks[index] * (r.Height - 4) * 0.5f;
-            g.DrawLine(&peak, r.X + px, r.Y + r.Height / 2 - height, r.X + px,
-                       r.Y + r.Height / 2 + height);
+    const bool rebuild = !waveCache || waveCache->GetWidth() != static_cast<UINT>(width) ||
+                         waveCache->GetHeight() != static_cast<UINT>(height) ||
+                         cachedRevision != waveRevision || cachedDuration != duration ||
+                         cachedBpm != bpm;
+    if (rebuild) {
+        waveCache = std::make_unique<Bitmap>(width, height, PixelFormat32bppPARGB);
+        Graphics background(waveCache.get());
+        background.Clear(Color(255, 29, 34, 43));
+        Pen peak(Color(255, 99, 196, 179)), beatPen(Color(255, 98, 110, 134));
+        const double beat = 60.0 / bpm;
+        // Skip sub-pixel beat lines when zoomed far out.
+        const double stride = beat * std::max(1.0, std::ceil(duration / width * 2 / beat));
+        for (double t = 0; t < duration; t += stride) {
+            float x = static_cast<float>(t / duration * width);
+            background.DrawLine(&beatPen, x, 0.0f, x, static_cast<float>(height));
         }
-    } else {
-        FontFamily ff(L"Segoe UI");
-        Font font(&ff, 11, FontStyleRegular, UnitPixel);
-        g.DrawString(L"Beat grid / import WAV or MP3 for waveform", -1, &font,
-                     PointF(r.X + 8, r.Y + 8), &ink);
+        if (!wave.peaks.empty() && wave.duration > 0) {
+            for (int px = 0; px < width; ++px) {
+                const double t = duration * px / width;
+                if (t >= wave.duration) {
+                    break;
+                }
+                const auto index = std::min(wave.peaks.size() - 1,
+                    static_cast<std::size_t>(t / wave.duration * wave.peaks.size()));
+                const float amplitude = wave.peaks[index] * std::max(0, height - 4) * 0.5f;
+                background.DrawLine(&peak, float(px), height * 0.5f - amplitude,
+                                    float(px), height * 0.5f + amplitude);
+            }
+        }
+        cachedRevision = waveRevision;
+        cachedDuration = duration;
+        cachedBpm = bpm;
     }
-    float playhead = r.X + float(frameIndex) / model.frames.size() * r.Width;
-    g.DrawLine(&cursor, playhead, r.Y, playhead, r.GetBottom());
+    // Ordinary playback and dragging need just one bitmap blit and one cursor line.
+    g.DrawImage(waveCache.get(), waveView.left, waveView.top, width, height);
+    Pen cursor(Color(255, 247, 188, 75), 2);
+    const float x = waveView.left + float(frameIndex) / model.frames.size() * width;
+    g.DrawLine(&cursor, x, float(waveView.top), x, float(waveView.bottom));
 }
 
 } // namespace magwin

@@ -148,14 +148,36 @@ int smokeTest(HWND w, const fs::path& fixture) {
         } catch (...) {
             return 210;
         }
-        if (wave.duration < 0.05 || wave.duration > 1.0 || wave.peaks.empty() ||
+        if (!audioImportPending()) {
+            return 213; // Import must be asynchronous, including the very small fixture.
+        }
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
+        while (audioImportPending() && std::chrono::steady_clock::now() < deadline) {
+            Sleep(10);
+            pollAudioImport();
+        }
+        if (audioImportPending() || wave.duration < 0.05 || wave.duration > 1.0 || wave.peaks.empty() ||
             *std::max_element(wave.peaks.begin(), wave.peaks.end()) < 0.01f ||
             audioPath != utf8(fs::weakly_canonical(mp3).wstring()) || snapshot() != before) {
             return 211;
         }
+        // Reference audio stays loaded when changing clips.
+        const auto audioPeaks = wave.peaks;
+        const auto audioDuration = wave.duration;
+        const auto activeClip = project.active;
+        if (project.clips.size() > 1) {
+            switchClip((activeClip + 1) % project.clips.size());
+            if (audioImportPending() || wave.peaks != audioPeaks || wave.duration != audioDuration) {
+                return 214;
+            }
+            switchClip(activeClip);
+        }
+        // Clearing while a replacement import is pending must not restore stale audio.
+        importDropped(mp3);
         audioPath.clear();
         loadClipAudio();
-        if (audioOpen || !wave.peaks.empty()) {
+        pollAudioImport();
+        if (audioImportPending() || audioOpen || !wave.peaks.empty()) {
             return 212;
         }
     }

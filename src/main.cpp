@@ -348,6 +348,7 @@ struct DopeEntry {
     mag::KeyTrack ik;
 };
 std::vector<DopeEntry> dopeClipboard;
+bool clipboardSingleRow = false;
 std::vector<std::uint32_t> groupVariants;
 std::vector<Sheet> sheets;
 fs::path projectDirectory;
@@ -1752,7 +1753,6 @@ void activateClip(std::uint32_t index, bool keepWorkspace = false) {
     dopeStart = dopeSpan = 0;
     timelineContext = false;
     dopeFirstRow = dopeLastRow = -1;
-    dopeClipboard.clear();
     renameBone = false;
     ikMode = false;
     boneMode = false;
@@ -2764,8 +2764,7 @@ void reorderSelected(bool forward, bool extreme = false) {
     renameBone = false;
     atlasIndex = model.sprites[spriteIndex].atlas;
     set(NameField, wide(model.sprites[spriteIndex].name));
-    // Dope-sheet clipboard and row selections refer to old sprite indices.
-    dopeClipboard.clear();
+    // Row selections refer to old sprite indices. Clipboard entries use stable names.
     dopeFirstRow = dopeLastRow = -1;
     dirty = true;
     refreshLists();
@@ -4163,6 +4162,7 @@ void beginDope(POINT p) {
         if (p.x < dopeView.left + 122) {
             dopeFirstFrame = 0;
             dopeLastFrame = static_cast<int>(model.frames.size()) - 1;
+            refreshInspector();
             status(L"All tracks and frames selected.");
         } else {
             dopeFirstFrame = dopeLastFrame = frameIndex = dopeFrame(p);
@@ -4207,8 +4207,14 @@ void beginDope(POINT p) {
         }
         frameIndex = frame;
         renameBone = clicked.bone;
-        if (clicked.bone) boneIndex = clicked.index;
-        else spriteIndex = clicked.index;
+        if (clicked.bone) {
+            boneIndex = clicked.index;
+            set(NameField, wide(model.bones[boneIndex].name));
+        } else {
+            spriteIndex = clicked.index;
+            atlasIndex = model.sprites[spriteIndex].atlas;
+            set(NameField, wide(model.sprites[spriteIndex].name));
+        }
         refreshLists();
         showFrame();
         dragStart = p;
@@ -4396,6 +4402,7 @@ void copyDope() {
         status(L"No keys in selection.");
         return;
     }
+    clipboardSingleRow = dopeFirstRow == dopeLastRow;
     dopeClipboard = std::move(copied);
     keyClipboard.clear();
     refreshInspector();
@@ -4413,7 +4420,8 @@ void pasteDope() {
     const auto remaining = model.frames.size() - static_cast<std::size_t>(frameIndex);
     for (const auto& e : dopeClipboard) {
         auto t = e.target;
-        if (dopeClipboard.size() == 1 && selected && selected->bone == t.bone) {
+        if (clipboardSingleRow && dopeClipboard.size() == 1 && e.ik.empty() &&
+            selected && selected->bone == t.bone) {
             t = *selected;
         } else {
             bool found = false;
@@ -7742,6 +7750,38 @@ int smokeTest(HWND w, const fs::path& fixture) {
     if (dopeLastRow != dopeRows() - 1 || dopeLastFrame != 89) {
         return 159;
     }
+    // Copy a range across multiple tracks using the standard clipboard path.
+    dopeFirstRow = 0;
+    dopeLastRow = 1;
+    dopeFirstFrame = dopeLastFrame = 20;
+    frameIndex = 20;
+    copySelection(false);
+    if (dopeClipboard.size() != 2) return 181;
+    frameIndex = 55;
+    clearTimelineSelection();
+    pasteSelection();
+    if (!boneKeys[0].contains(55) || !boneKeys[1].contains(55) ||
+        boneKeys[0].curve(55).ease != boneKeys[0].curve(20).ease) return 182;
+    // Move the pasted key with a normal drag and keep its curve.
+    frameIndex = 55;
+    dopeFirstRow = dopeLastRow = 0;
+    dopeFirstFrame = dopeLastFrame = 55;
+    auto txAt = [&](int frame) {
+        return dopeView.left + 122 + static_cast<int>(std::lround(
+            double(frame) / (visibleSpan() - 1) * (dopeView.right - dopeView.left - 132)));
+    };
+    beginDope({txAt(55), dopeView.top + 57});
+    if (!dopeMoving) return 183;
+    moveDope({txAt(58), dopeView.top + 57});
+    finishDope();
+    ReleaseCapture();
+    if (boneKeys[0].contains(55) || !boneKeys[0].contains(58)) return 184;
+    // Long clips do not automatically compress the entire timeline to fit.
+    dopeSpan = 0;
+    model.frames.resize(600, model.frames.back());
+    frameIndex = 599;
+    syncTimelineScroll(true);
+    if (visibleSpan() >= 600 || dopeStart <= 0) return 185;
     reset();
     model.bones = {{"master", mag::noBone}, {"hip", 0}, {"knee", 1}, {"foot", 2}};
     for (auto& f : model.frames) {

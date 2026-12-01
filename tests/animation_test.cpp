@@ -780,25 +780,32 @@ int main(int argc, char** argv) {
             auto put = [&](unsigned x, unsigned y, unsigned r, unsigned g, unsigned b) {
                 auto i = (y * w + x) * 4;
                 px[i] = static_cast<std::uint8_t>(b);
-                px[i+1] = static_cast<std::uint8_t>(g);
-                px[i+2] = static_cast<std::uint8_t>(r);
-                px[i+3] = 255;
+                px[i + 1] = static_cast<std::uint8_t>(g);
+                px[i + 2] = static_cast<std::uint8_t>(r);
+                px[i + 3] = 255;
             };
-            for (unsigned y = 20; y < 150; ++y)
-                for (unsigned x = 20; x < 180; ++x) put(x, y, 109, 167, 81);
+            for (unsigned y = 20; y < 150; ++y) {
+                for (unsigned x = 20; x < 180; ++x) {
+                    put(x, y, 109, 167, 81);
+                }
+            }
             gif.add(px);
             std::fill(px.begin(), px.end(), 0);
-            for (unsigned y = 200; y < 330; ++y)
-                for (unsigned x = 210; x < 370; ++x) put(x, y, 203, 187, 43);
+            for (unsigned y = 200; y < 330; ++y) {
+                for (unsigned x = 210; x < 370; ++x) {
+                    put(x, y, 203, 187, 43);
+                }
+            }
             gif.add(px);
             std::fill(px.begin(), px.end(), 0);
             unsigned rng = 123456;
-            for (unsigned y = 60; y < 260; ++y)
+            for (unsigned y = 60; y < 260; ++y) {
                 for (unsigned x = 60; x < 260; ++x) {
                     rng = rng * 1664525u + 1013904223u;
                     unsigned v = (rng >> 16) & 255;
                     put(x, y, v, v, v);
                 }
+            }
             gif.add(px);
             std::fill(px.begin(), px.end(), 0);
             gif.add(px);

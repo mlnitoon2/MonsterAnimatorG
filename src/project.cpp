@@ -830,10 +830,58 @@ void deleteBoneSubtree(Clip& clip, std::uint32_t bone) {
             order.push_back(i);
         }
     }
-    for (std::size_t i = a.sprites.size(); i > 0; --i) {
-        auto parent = a.sprites[i - 1].bone;
-        if (parent != noBone && removed[parent]) {
-            deleteSprite(clip, static_cast<std::uint32_t>(i - 1));
+    // Bake inherited motion into detached artwork before removing its parents.
+    // Preserve sprite indices, crop, pivot, visibility and frame draw order.
+    std::vector<bool> detached(a.sprites.size());
+    bool hasDetached = false;
+    for (std::size_t i = 0; i < a.sprites.size(); ++i) {
+        auto parent = a.sprites[i].bone;
+        detached[i] = parent != noBone && removed[parent];
+        hasDetached = hasDetached || detached[i];
+    }
+    if (hasDetached) {
+        ensureTracks(a);
+        for (std::size_t i = 0; i < a.frames.size(); ++i) {
+            const auto evaluated = constrainedFrame(a, i, clip.ik);
+            std::vector<Mat> transforms(a.bones.size());
+            std::vector<float> opacity(a.bones.size(), 1.0f);
+            for (std::size_t b = 0; b < a.bones.size(); ++b) {
+                const auto parent = a.bones[b].parent;
+                transforms[b] = local(evaluated.bones[b]);
+                opacity[b] = evaluated.bones[b].opacity;
+                if (parent != noBone) {
+                    transforms[b] = mul(transforms[parent], transforms[b]);
+                    opacity[b] *= opacity[parent];
+                }
+            }
+            for (auto& entry : a.frames[i].sprites) {
+                if (!detached[entry.sprite]) {
+                    continue;
+                }
+                const auto parent = a.sprites[entry.sprite].bone;
+                auto& pose = entry.pose;
+                const auto m = mul(transforms[parent], local(pose));
+                const double sx = std::hypot(m.a, m.b), sy = std::hypot(m.c, m.d);
+                pose.x = float(m.x);
+                pose.y = float(m.y);
+                // Pose stores TRS, not shear; preserve the first axis and signed scale.
+                if (sx > 1e-9) {
+                    pose.rotation = nearAngle(std::atan2(m.b, m.a), pose.rotation);
+                    pose.scaleX = float(sx);
+                    pose.scaleY = float((m.a * m.d - m.b * m.c) / sx);
+                } else {
+                    pose.rotation = nearAngle(std::atan2(-m.c, m.d), pose.rotation);
+                    pose.scaleX = 0;
+                    pose.scaleY = float(sy);
+                }
+                pose.opacity *= opacity[parent];
+            }
+        }
+        for (std::uint32_t i = 0; i < a.sprites.size(); ++i) {
+            if (detached[i]) {
+                a.sprites[i].bone = noBone;
+                a.spriteKeys[i] = captureTrack(a, {false, i});
+            }
         }
     }
     remapBones(clip, order);

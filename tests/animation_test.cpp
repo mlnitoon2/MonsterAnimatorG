@@ -482,6 +482,39 @@ int main(int argc, char** argv) {
         structural.animation.frames[0].bones.size() != 1) {
         return 48;
     }
+    // Deleting a subtree retains artwork and inherited motion.
+    {
+        mag::Clip c;
+        auto& anim = c.animation;
+        anim.atlases.push_back({"gfx/test.png", 10, 10});
+        anim.bones = {{"root", mag::noBone}, {"child", 0}, {"survivor", mag::noBone}};
+        anim.sprites = {{"attached", 0, 1, {0, 0, 10, 10}, 3, 4},
+                        {"unaffected", 0, 2, {0, 0, 10, 10}, 0, 0}};
+        anim.frames.resize(3);
+        for (std::size_t i = 0; i < anim.frames.size(); ++i) {
+            auto& frame = anim.frames[i];
+            frame.bones = {{float(i * 10), 2, 0, 1, 1, 0.5f}, {3, 4}, {}};
+            frame.sprites = {{1, {20, 30}}, {0, {5, 6, 0, 1, 1, 0.8f}}};
+        }
+        anim.frames[1].sprites.pop_back();
+        mag::deleteBoneSubtree(c, 0);
+        if (anim.bones.size() != 1 || anim.sprites.size() != 2 ||
+            anim.sprites[0].bone != mag::noBone || anim.sprites[1].bone != 0 ||
+            anim.sprites[0].pivotX != 3 || anim.frames[1].sprites.size() != 1 ||
+            anim.frames[0].sprites[0].sprite != 1 || anim.frames[0].sprites[1].sprite != 0 ||
+            std::abs(anim.frames[0].sprites[1].pose.x - 8) > 0.001f ||
+            std::abs(anim.frames[2].sprites[1].pose.x - 28) > 0.001f ||
+            std::abs(anim.frames[2].sprites[1].pose.y - 12) > 0.001f ||
+            std::abs(anim.frames[2].sprites[1].pose.opacity - 0.4f) > 0.001f ||
+            anim.spriteKeys.size() != 2 || anim.spriteKeys[0].at(1).has_value()) {
+            return 170;
+        }
+        mag::bakeTrack(anim, {false, 0}, anim.spriteKeys[0]);
+        if (anim.frames[1].sprites.size() != 1 ||
+            std::abs(anim.frames[2].sprites[1].pose.x - 28) > 0.001f) {
+            return 171;
+        }
+    }
     auto spriteClip = combined.clips[1];
     mag::deleteSprite(spriteClip, 0);
     if (spriteClip.animation.sprites.size() != 1 || spriteClip.animation.spriteKeys.size() != 1 ||

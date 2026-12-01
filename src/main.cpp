@@ -3429,7 +3429,7 @@ void applyStructure(bool reparent) {
         throw std::runtime_error("Select a bone to reparent.");
     }
     if (!reparent && target->bone &&
-        MessageBoxW(mainWindow, L"Delete this bone, descendants and all their bound sprites?",
+        MessageBoxW(mainWindow, L"Delete this bone and its descendants? Bound sprites will be kept and detached.",
                     L"Delete rig object", MB_YESNO | MB_ICONWARNING) != IDYES) {
         return;
     }
@@ -3443,7 +3443,13 @@ void applyStructure(bool reparent) {
         }
         mag::reparentBone(clip, target->index, number == 0 ? mag::noBone : number - 1);
     } else if (target->bone) {
-        mag::deleteBoneSubtree(clip, target->index);
+        // Detach in each linked clip using its own animation.
+        mag::syncSharedRig(next, next.active);
+        for (std::size_t i = 0; i < next.clips.size(); ++i) {
+            if (i == next.active || (clip.sharedRig && next.clips[i].sharedRig)) {
+                mag::deleteBoneSubtree(next.clips[i], target->index);
+            }
+        }
     } else {
         mag::deleteSprite(clip, target->index);
     }
@@ -3459,7 +3465,7 @@ void applyStructure(bool reparent) {
     }
     dirty = true;
     status(reparent ? L"Bone reparented; local animation keys retained."
-                    : L"Rig object deleted; undo is available.");
+                    : L"Rig object deleted; attached artwork retained on bone deletion. Undo is available.");
 }
 void renameSelected() {
     const auto value = utf8(textOf(NameField));
@@ -3952,8 +3958,8 @@ bool beginDrag(POINT point) {
         dragTransform = 1;
     }
     dragTarget = target;
-    // Clicking artwork selects the sprite, even when the drag drives its bone.
-    const auto selectionTarget = artHit ? picked : *target;
+    // Select the actual hit, even when a joint or artwork drag drives another bone.
+    const auto selectionTarget = picked;
     renameBone = selectionTarget.bone;
     if (renameBone) {
         boneIndex = selectionTarget.index;
@@ -7353,7 +7359,8 @@ int smokeTest(HWND w, const fs::path& fixture) {
     renameBone = true;
     refreshTimeline();
     if (!beginDrag(joint) || !dragTarget || !dragTarget->bone || dragTarget->index != 0 ||
-        dragTransform != 1) {
+        dragTransform != 1 || !selectedTarget() || !selectedTarget()->bone ||
+        selectedTarget()->index != 2) {
         return 136;
     }
     moveDrag(rotated);

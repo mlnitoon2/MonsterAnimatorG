@@ -592,8 +592,8 @@ int smokeTest(HWND w, const fs::path& fixture) {
     for (std::size_t i = 0; i < previousBones.size(); ++i) {
         const auto& a = previousBones[i];
         const auto& b = model.frames[30].bones[i];
-        if (a.x != b.x || a.y != b.y || a.rotation != b.rotation ||
-            a.scaleX != b.scaleX || a.scaleY != b.scaleY) {
+        if (a.x != b.x || a.y != b.y || a.rotation != b.rotation || a.scaleX != b.scaleX ||
+            a.scaleY != b.scaleY) {
             return 223;
         }
     }

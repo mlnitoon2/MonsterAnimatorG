@@ -212,7 +212,8 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                     rigOffsets()
                         ? L"Rig offsets: freely reposition joints and attached sprites. Switch to "
                           L"Pose to animate."
-                        : L"Pose: drag joints to rotate bones, or sprites to animate their local pose.");
+                        : L"Pose: drag joints to rotate bones, or sprites to animate their local "
+                          L"pose.");
                 return 0;
             }
             if (id == MeshEdit && code == CBN_SELCHANGE) {

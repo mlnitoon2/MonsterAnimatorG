@@ -267,8 +267,7 @@ void repaint() {
     }
 }
 // Native single-line EDIT controls do not consistently implement Ctrl+A.
-LRESULT CALLBACK editSelectAllProc(HWND w, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id,
-                                   DWORD_PTR) {
+LRESULT CALLBACK editSelectAllProc(HWND w, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR) {
     if (msg == WM_CHAR && wp == 1) {
         SendMessageW(w, EM_SETSEL, 0, -1);
         return 0;

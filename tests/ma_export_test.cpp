@@ -26,8 +26,7 @@ int testMAExport() {
     if (result.layers != 2 || !has("\"formatVersion\":3") || !has("\"loop\":false") ||
         !has("\"totalFrames\":2") || !has("\"bones\":[]") || !has("\"enabled\":true") ||
         !has("\"rectOffset\":[20.00000,10.00000]") || !has("\"rectSize\":[4.00000,2.00000]") ||
-        !has("\"center\":[30.00000,35.00000]") ||
-        !has("\"center\":[50.00000,20.00000]") ||
+        !has("\"center\":[30.00000,35.00000]") || !has("\"center\":[50.00000,20.00000]") ||
         !has("\"imageId\":\"rbxassetid://123456789012345\"")) {
         return 1;
     }

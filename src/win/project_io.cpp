@@ -437,7 +437,6 @@ void exportBin() {
     status(L"Exported MAGX: all clips and editor PNG source paths; no audio or texture bytes.");
 }
 
-
 namespace {
 struct MAOptions {
     std::vector<std::string> ids;
@@ -448,22 +447,22 @@ INT_PTR CALLBACK maDialog(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == WM_INITDIALOG) {
         SetWindowLongPtrW(w, DWLP_USER, lp);
         SetWindowTextW(w, L"Export to MA");
-        auto control = [&](const wchar_t* cls, const wchar_t* text, DWORD style,
-                           int x, int y, int width, int height, int id, DWORD ex = 0) {
+        auto control = [&](const wchar_t* cls, const wchar_t* text, DWORD style, int x, int y,
+                           int width, int height, int id, DWORD ex = 0) {
             RECT r{x, y, x + width, y + height};
             MapDialogRect(w, &r);
-            auto child = CreateWindowExW(ex, cls, text, WS_CHILD | WS_VISIBLE | style,
-                                         r.left, r.top, r.right - r.left, r.bottom - r.top, w,
+            auto child = CreateWindowExW(ex, cls, text, WS_CHILD | WS_VISIBLE | style, r.left,
+                                         r.top, r.right - r.left, r.bottom - r.top, w,
                                          reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),
                                          GetModuleHandleW(nullptr), nullptr);
             SendMessageW(child, WM_SETFONT,
                          reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)), TRUE);
             return child;
         };
-        control(L"STATIC", L"Roblox sprite asset IDs (one per atlas, comma-separated):",
-                0, 8, 7, 286, 12, -1);
-        auto input = control(L"EDIT", L"", WS_TABSTOP | ES_AUTOHSCROLL, 8, 22, 286, 15,
-                             MAIds, WS_EX_CLIENTEDGE);
+        control(L"STATIC", L"Roblox sprite asset IDs (one per atlas, comma-separated):", 0, 8, 7,
+                286, 12, -1);
+        auto input = control(L"EDIT", L"", WS_TABSTOP | ES_AUTOHSCROLL, 8, 22, 286, 15, MAIds,
+                             WS_EX_CLIENTEDGE);
         SendMessageW(input, EM_SETLIMITTEXT, 32767, 0);
         std::wstring atlasNames;
         for (std::size_t i = 0; i < model.atlases.size(); ++i) {
@@ -473,17 +472,16 @@ INT_PTR CALLBACK maDialog(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                           L")\r\n";
         }
         control(L"EDIT", atlasNames.c_str(),
-                ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL,
-                8, 42, 286, 46, MAAtlasList, WS_EX_CLIENTEDGE);
+                ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL, 8, 42, 286, 46,
+                MAAtlasList, WS_EX_CLIENTEDGE);
         control(L"BUTTON", L"Enable MA bounding box (bounds are always calculated)",
                 WS_TABSTOP | BS_AUTOCHECKBOX, 8, 94, 286, 13, MABounds);
         control(L"BUTTON", L"Scale atlas crop coordinates to Roblox's 1024px limit",
                 WS_TABSTOP | BS_AUTOCHECKBOX, 8, 110, 286, 13, MAScale);
         CheckDlgButton(w, MAScale, BST_CHECKED);
-        control(L"STATIC", L"Current clip only. IK / foot pins are baked; meshes are ignored.",
-                0, 8, 128, 286, 12, -1);
-        control(L"BUTTON", L"Export...", WS_TABSTOP | BS_DEFPUSHBUTTON, 176, 146, 56, 16,
-                IDOK);
+        control(L"STATIC", L"Current clip only. IK / foot pins are baked; meshes are ignored.", 0,
+                8, 128, 286, 12, -1);
+        control(L"BUTTON", L"Export...", WS_TABSTOP | BS_DEFPUSHBUTTON, 176, 146, 56, 16, IDOK);
         control(L"BUTTON", L"Cancel", WS_TABSTOP | BS_PUSHBUTTON, 238, 146, 56, 16, IDCANCEL);
         SetFocus(input);
         return FALSE;
@@ -499,7 +497,8 @@ INT_PTR CALLBACK maDialog(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             options->scale = IsDlgButtonChecked(w, MAScale) == BST_CHECKED;
             EndDialog(w, IDOK);
         } catch (const std::exception& e) {
-            MessageBoxW(w, wide(e.what()).c_str(), L"Invalid Roblox image ID", MB_OK | MB_ICONWARNING);
+            MessageBoxW(w, wide(e.what()).c_str(), L"Invalid Roblox image ID",
+                        MB_OK | MB_ICONWARNING);
             SetFocus(input);
         }
         return TRUE;
@@ -576,13 +575,16 @@ void exportMA() {
            L" layers). BIN project unchanged.");
     std::wstring warning;
     if (result.ignoredMeshes) {
-        warning += L"Mesh and rigid-split deformation was ignored; sprites use their ordinary transforms.\n";
+        warning += L"Mesh and rigid-split deformation was ignored; sprites use their ordinary "
+                   L"transforms.\n";
     }
     if (result.approximatedShear) {
-        warning += L"Sheared transforms were approximated as rotated rectangles (Roblox MA limitation).\n";
+        warning +=
+            L"Sheared transforms were approximated as rotated rectangles (Roblox MA limitation).\n";
     }
     if (!warning.empty()) {
-        MessageBoxW(mainWindow, warning.c_str(), L"MA export limitations", MB_OK | MB_ICONINFORMATION);
+        MessageBoxW(mainWindow, warning.c_str(), L"MA export limitations",
+                    MB_OK | MB_ICONINFORMATION);
     }
 }
 

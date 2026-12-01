@@ -20,9 +20,8 @@ Matrix local(const Pose& p) {
     return {c * p.scaleX, s * p.scaleX, -s * p.scaleY, c * p.scaleY, p.x, p.y};
 }
 Matrix compose(const Matrix& p, const Matrix& q) {
-    return {p.a * q.a + p.c * q.b, p.b * q.a + p.d * q.b,
-            p.a * q.c + p.c * q.d, p.b * q.c + p.d * q.d,
-            p.a * q.x + p.c * q.y + p.x, p.b * q.x + p.d * q.y + p.y};
+    return {p.a * q.a + p.c * q.b, p.b * q.a + p.d * q.b,       p.a * q.c + p.c * q.d,
+            p.b * q.c + p.d * q.d, p.a * q.x + p.c * q.y + p.x, p.b * q.x + p.d * q.y + p.y};
 }
 std::string_view trim(std::string_view s) {
     constexpr auto whitespace = " \t\r\n";
@@ -178,7 +177,8 @@ std::vector<std::string> parseMAImageIds(std::string_view input, std::size_t cou
         input.remove_prefix(comma + 1);
     }
     if (ids.size() != count) {
-        throw std::invalid_argument("Enter exactly one image asset ID per atlas, separated by commas.");
+        throw std::invalid_argument(
+            "Enter exactly one image asset ID per atlas, separated by commas.");
     }
     return ids;
 }
@@ -253,11 +253,15 @@ MAExportResult writeMA(std::ostream& out, const Clip& clip, const std::vector<st
             }
             const bool flip = det < 0;
             const double u = s.crop.width / 2.0 - s.pivotX, v = s.crop.height / 2.0 - s.pivotY;
-            const Sample pose{i, m.a * u + m.c * v + m.x, m.b * u + m.d * v + m.y,
-                              sx * s.crop.width, std::abs(det) / sx * s.crop.height,
+            const Sample pose{i,
+                              m.a * u + m.c * v + m.x,
+                              m.b * u + m.d * v + m.y,
+                              sx * s.crop.width,
+                              std::abs(det) / sx * s.crop.height,
                               std::atan2(flip ? -m.b : m.b, flip ? -m.a : m.a) * 180 /
                                   std::numbers::pi,
-                              1 - std::clamp(opacity, 0.0, 1.0), flip};
+                              1 - std::clamp(opacity, 0.0, 1.0),
+                              flip};
             bounds.include(pose, m, s);
             // MA zIndex is static; independent rank variants preserve dynamic draw order.
             auto& track = tracks[{e.sprite, j + 1}];
@@ -265,7 +269,8 @@ MAExportResult writeMA(std::ostream& out, const Clip& clip, const std::vector<st
             append(track, pose);
             keyCount += track.samples.size() - before;
             if (keyCount > 4000000) {
-                throw std::runtime_error("MA export exceeds four million baked keys. Split the clip.");
+                throw std::runtime_error(
+                    "MA export exceeds four million baked keys. Split the clip.");
             }
         }
     }

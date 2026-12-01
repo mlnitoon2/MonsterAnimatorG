@@ -3429,8 +3429,10 @@ void applyStructure(bool reparent) {
         throw std::runtime_error("Select a bone to reparent.");
     }
     if (!reparent && target->bone &&
-        MessageBoxW(mainWindow, L"Delete this bone and its descendants? Bound sprites will be kept and detached.",
-                    L"Delete rig object", MB_YESNO | MB_ICONWARNING) != IDYES) {
+        MessageBoxW(
+            mainWindow,
+            L"Delete this bone and its descendants? Bound sprites will be kept and detached.",
+            L"Delete rig object", MB_YESNO | MB_ICONWARNING) != IDYES) {
         return;
     }
     auto next = savedProject();
@@ -3465,7 +3467,8 @@ void applyStructure(bool reparent) {
     }
     dirty = true;
     status(reparent ? L"Bone reparented; local animation keys retained."
-                    : L"Rig object deleted; attached artwork retained on bone deletion. Undo is available.");
+                    : L"Rig object deleted; attached artwork retained on bone deletion. Undo is "
+                      L"available.");
 }
 void renameSelected() {
     const auto value = utf8(textOf(NameField));

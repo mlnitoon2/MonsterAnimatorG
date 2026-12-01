@@ -20,6 +20,8 @@ void refreshInspector() {
         relayout();
     }
     const auto target = selectedTarget();
+    const auto batch = selectedSpriteTargets();
+    const bool multi = batch.size() > 1;
     auto pose = target ? mag::poseAt(model, *target, frameIndex) : std::nullopt;
     if (GetFocus() != GetDlgItem(mainWindow, SquashSlider)) {
         float aspect = 1.0f;
@@ -69,6 +71,12 @@ void refreshInspector() {
     }
     if (locked) {
         title += L" | Offset locked";
+    }
+    if (multi) {
+        title = std::to_wstring(batch.size()) + L" sprites selected | Opacity / Hide Key";
+        for (int id : {PosX, PosY, Angle, ScaleX, ScaleY}) {
+            EnableWindow(GetDlgItem(mainWindow, id), FALSE);
+        }
     }
     set(InspectorLabel, title);
     std::vector<std::wstring> bindChoices{L"<no bone>"};

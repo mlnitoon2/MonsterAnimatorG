@@ -1,8 +1,7 @@
 #include "editor_internal.hpp"
 
 namespace magwin {
-void writeKey(mag::Target target, std::optional<mag::Pose> pose) {
-    remember();
+static void writeKeyWithoutHistory(mag::Target target, std::optional<mag::Pose> pose) {
     auto& keys = track(target);
     // Both adjacent segments must use the spline, not just the newly written key.
     auto prev = keys.lower_bound(frameIndex);
@@ -16,7 +15,23 @@ void writeKey(mag::Target target, std::optional<mag::Pose> pose) {
     keys[frameIndex] = pose;
     mag::bakeTrack(model, target, keys);
     dirty = true;
+}
+void writeKey(mag::Target target, std::optional<mag::Pose> pose) {
+    remember();
+    writeKeyWithoutHistory(target, pose);
     refreshTimeline();
+}
+void hideSelectedSprites() {
+    const auto targets = selectedSpriteTargets();
+    if (targets.empty()) {
+        return;
+    }
+    remember();
+    for (auto target : targets) {
+        writeKeyWithoutHistory(target, std::nullopt);
+    }
+    refreshTimeline();
+    status(L"Hidden " + std::to_wstring(targets.size()) + L" sprite(s) at the current frame.");
 }
 void flipSelected(bool horizontal) {
     auto target = selectedTarget();
@@ -295,6 +310,35 @@ void setPivot() {
     status(L"Sprite pivot updated; authored key positions compensated.");
 }
 void setKey() {
+    const auto targets = selectedSpriteTargets();
+    if (targets.size() > 1) {
+        const float opacity = fieldFloat(Opacity, 0, 1);
+        const auto curve = readCurve();
+        remember();
+        for (auto target : targets) {
+            auto pose = mag::poseAt(model, target, frameIndex);
+            if (!pose) {
+                // Recover a hidden sprite's own authored transform, never another sprite's.
+                const auto& keys = track(target);
+                auto next = keys.upper_bound(frameIndex);
+                for (auto prev = next; prev != keys.begin() && !pose;) {
+                    --prev;
+                    pose = prev->second;
+                }
+                for (; next != keys.end() && !pose; ++next) {
+                    pose = next->second;
+                }
+            }
+            auto p = pose.value_or(mag::Pose{});
+            p.opacity = opacity;
+            writeKeyWithoutHistory(target, p);
+            track(target).curves[frameIndex] = curve;
+            mag::bakeTrack(model, target, track(target));
+        }
+        refreshTimeline();
+        status(L"Opacity keyed for " + std::to_wstring(targets.size()) + L" sprites.");
+        return;
+    }
     const auto target = selectedTarget();
     if (!target) {
         throw std::runtime_error("Select a bone or sprite first.");

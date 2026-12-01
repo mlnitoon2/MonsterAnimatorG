@@ -266,6 +266,14 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                     }
                 }
                 if (id == BoneList) {
+                    // Keep the primary sprite available for binding, not the old batch.
+                    auto list = GetDlgItem(w, SpriteList);
+                    SendMessageW(list, LB_SETSEL, FALSE, -1);
+                    if (spriteIndex >= 0) {
+                        const int row = static_cast<int>(model.sprites.size()) - 1 - spriteIndex;
+                        SendMessageW(list, LB_SETSEL, TRUE, row);
+                        SendMessageW(list, LB_SETCARETINDEX, row, FALSE);
+                    }
                     boneIndex = selection(BoneList) - 1;
                     if (boneMode) {
                         placementParent =
@@ -576,9 +584,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 deleteTimelineKeys();
                 break;
             case HideKey:
-                if (auto target = selectedTarget(); target && !target->bone) {
-                    writeKey(*target, std::nullopt);
-                }
+                hideSelectedSprites();
                 break;
             case NewFile:
                 if (discard()) {

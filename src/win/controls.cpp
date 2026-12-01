@@ -314,14 +314,59 @@ void edit(int id, const wchar_t* text, bool numeric) {
 void list(int id) {
     add(id, L"LISTBOX", L"",
         WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | LBS_OWNERDRAWFIXED |
-            LBS_HASSTRINGS,
+            LBS_HASSTRINGS | (id == SpriteList ? LBS_EXTENDEDSEL : 0),
         0);
 }
 void listAdd(int id, const std::wstring& s) {
     SendDlgItemMessageW(mainWindow, id, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(s.c_str()));
 }
 int selection(int id) {
+    if (id == SpriteList) {
+        auto list = GetDlgItem(mainWindow, id);
+        const auto caret = SendMessageW(list, LB_GETCARETINDEX, 0, 0);
+        if (caret >= 0 && SendMessageW(list, LB_GETSEL, caret, 0) > 0) {
+            return static_cast<int>(caret);
+        }
+        const auto count = SendMessageW(list, LB_GETSELCOUNT, 0, 0);
+        if (count > 0) {
+            std::vector<int> rows(static_cast<std::size_t>(count));
+            if (SendMessageW(list, LB_GETSELITEMS, count,
+                             reinterpret_cast<LPARAM>(rows.data())) > 0) {
+                return rows.front();
+            }
+        }
+        return -1;
+    }
     return static_cast<int>(SendDlgItemMessageW(mainWindow, id, LB_GETCURSEL, 0, 0));
+}
+
+std::vector<mag::Target> selectedSpriteTargets() {
+    std::vector<mag::Target> targets;
+    if (renameBone || spriteIndex < 0 ||
+        spriteIndex >= static_cast<int>(model.sprites.size())) {
+        return targets;
+    }
+    auto list = GetDlgItem(mainWindow, SpriteList);
+    const int primary = static_cast<int>(model.sprites.size()) - 1 - spriteIndex;
+    if (SendMessageW(list, LB_GETCOUNT, 0, 0) == static_cast<LRESULT>(model.sprites.size()) &&
+        selection(SpriteList) == primary) {
+        const auto count = SendMessageW(list, LB_GETSELCOUNT, 0, 0);
+        if (count > 0) {
+            std::vector<int> rows(static_cast<std::size_t>(count));
+            const auto copied = SendMessageW(list, LB_GETSELITEMS, count,
+                                            reinterpret_cast<LPARAM>(rows.data()));
+            for (int i = 0; i < copied; ++i) {
+                const int index = static_cast<int>(model.sprites.size()) - 1 - rows[i];
+                if (index >= 0 && index < static_cast<int>(model.sprites.size())) {
+                    targets.push_back({false, static_cast<std::uint32_t>(index)});
+                }
+            }
+        }
+    }
+    if (targets.empty()) {
+        targets.push_back({false, static_cast<std::uint32_t>(spriteIndex)});
+    }
+    return targets;
 }
 void updateList(int id, const std::vector<std::wstring>& entries, int selected, bool combo) {
     auto control = GetDlgItem(mainWindow, id);
@@ -346,6 +391,19 @@ void updateList(int id, const std::vector<std::wstring>& entries, int selected, 
         value.resize(n);
         same = value == entries[i];
     }
+    const bool multi = id == SpriteList && !combo;
+    auto selectRow = [&] {
+        if (multi) {
+            SendMessageW(control, LB_SETSEL, FALSE, -1);
+            if (selected >= 0) {
+                SendMessageW(control, LB_SETSEL, TRUE, selected);
+                SendMessageW(control, LB_SETCARETINDEX, selected, FALSE);
+                SendMessageW(control, LB_SETANCHORINDEX, selected, 0);
+            }
+        } else {
+            SendMessageW(control, select, selected, 0);
+        }
+    };
     if (!same) {
         bool visible = (GetWindowLongPtrW(control, GWL_STYLE) & WS_VISIBLE) != 0;
         int scroll = combo ? 0 : static_cast<int>(SendMessageW(control, LB_GETTOPINDEX, 0, 0));
@@ -356,7 +414,7 @@ void updateList(int id, const std::vector<std::wstring>& entries, int selected, 
         for (const auto& entry : entries) {
             SendMessageW(control, add, 0, reinterpret_cast<LPARAM>(entry.c_str()));
         }
-        SendMessageW(control, select, selected, 0);
+        selectRow();
         if (!combo && scroll >= 0 && scroll < static_cast<int>(entries.size())) {
             SendMessageW(control, LB_SETTOPINDEX, scroll, 0);
         }
@@ -364,8 +422,10 @@ void updateList(int id, const std::vector<std::wstring>& entries, int selected, 
             SendMessageW(control, WM_SETREDRAW, TRUE, 0);
             InvalidateRect(control, nullptr, FALSE);
         }
-    } else if (SendMessageW(control, combo ? CB_GETCURSEL : LB_GETCURSEL, 0, 0) != selected) {
-        SendMessageW(control, select, selected, 0);
+    } else if ((multi ? selection(id)
+                      : SendMessageW(control, combo ? CB_GETCURSEL : LB_GETCURSEL, 0, 0)) !=
+               selected) {
+        selectRow();
     }
 }
 void refreshLists() {

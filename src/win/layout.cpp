@@ -449,7 +449,8 @@ void setupTooltips() {
         {BoneTool, L"Click the rig viewport to create a joint under the selected parent."},
         {Attach, L"Bind selected sprite to selected bone; choose No parent to unbind."},
         {SpriteList,
-         L"Sprites are sorted front to back. Select one and use the layer buttons below."},
+         L"Ctrl-click to toggle sprites; Shift-click to select a range. Use Hide Key or "
+          L"Opacity + Set Key to edit all selected sprites."},
         {LayerFront, L"Move selected sprite to the front of all other sprites."},
         {LayerBottom, L"Move selected sprite behind all other sprites."},
         {LayerForward, L"Move sprite one layer forward (Ctrl+Up)."},

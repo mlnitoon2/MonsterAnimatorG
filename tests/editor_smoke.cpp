@@ -142,6 +142,32 @@ int smokeTest(HWND w, const fs::path& fixture) {
         mag::poseAt(model, {false, 1}, 1)->scaleY != originalPose.scaleY) {
         return 106;
     }
+    // Native extended selection: hide multiple sprite tracks in one history entry.
+    refreshLists();
+    auto spriteList = GetDlgItem(w, SpriteList);
+    SendMessageW(spriteList, LB_SETSEL, TRUE, 0);
+    SendMessageW(spriteList, LB_SETSEL, TRUE, 1);
+    SendMessageW(spriteList, LB_SETCARETINDEX, 0, FALSE);
+    SendMessageW(w, WM_COMMAND, MAKEWPARAM(SpriteList, LBN_SELCHANGE),
+                 reinterpret_cast<LPARAM>(spriteList));
+    if (selectedSpriteTargets().size() != 2) {
+        return 201;
+    }
+    const auto beforeBatch = snapshot();
+    hideSelectedSprites();
+    if (mag::poseAt(model, {false, 0}, frameIndex) ||
+        mag::poseAt(model, {false, 1}, frameIndex)) {
+        return 202;
+    }
+    restoreHistory(false);
+    if (snapshot() != beforeBatch) {
+        return 203;
+    }
+    SendMessageW(spriteList, LB_SETSEL, FALSE, -1);
+    spriteIndex = 1;
+    renameBone = false;
+    frameIndex = 1;
+    refreshLists();
     auto originalName = model.sprites[1].name;
     auto originalKeys = spriteKeys[1];
     duplicateSelected();

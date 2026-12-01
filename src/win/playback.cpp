@@ -179,8 +179,7 @@ void decodeMP3(const fs::path& source, TemporaryWave& temporary, std::stop_token
     }
 }
 
-mag::Waveform prepareAudio(const fs::path& file, TemporaryWave& temporary,
-                           std::stop_token stop) {
+mag::Waveform prepareAudio(const fs::path& file, TemporaryWave& temporary, std::stop_token stop) {
     if (audioExtension(file) == L".mp3") {
         decodeMP3(file, temporary, stop);
         if (stop.stop_requested()) {
@@ -498,11 +497,12 @@ void drawWave(Graphics& g) {
                 if (t >= wave.duration) {
                     break;
                 }
-                const auto index = std::min(wave.peaks.size() - 1,
-                    static_cast<std::size_t>(t / wave.duration * wave.peaks.size()));
+                const auto index =
+                    std::min(wave.peaks.size() - 1,
+                             static_cast<std::size_t>(t / wave.duration * wave.peaks.size()));
                 const float amplitude = wave.peaks[index] * std::max(0, height - 4) * 0.5f;
-                background.DrawLine(&peak, float(px), height * 0.5f - amplitude,
-                                    float(px), height * 0.5f + amplitude);
+                background.DrawLine(&peak, float(px), height * 0.5f - amplitude, float(px),
+                                    height * 0.5f + amplitude);
             }
         }
         cachedRevision = waveRevision;

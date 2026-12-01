@@ -156,8 +156,8 @@ int smokeTest(HWND w, const fs::path& fixture) {
             Sleep(10);
             pollAudioImport();
         }
-        if (audioImportPending() || wave.duration < 0.05 || wave.duration > 1.0 || wave.peaks.empty() ||
-            *std::max_element(wave.peaks.begin(), wave.peaks.end()) < 0.01f ||
+        if (audioImportPending() || wave.duration < 0.05 || wave.duration > 1.0 ||
+            wave.peaks.empty() || *std::max_element(wave.peaks.begin(), wave.peaks.end()) < 0.01f ||
             audioPath != utf8(fs::weakly_canonical(mp3).wstring()) || snapshot() != before) {
             return 211;
         }
@@ -167,7 +167,8 @@ int smokeTest(HWND w, const fs::path& fixture) {
         const auto activeClip = project.active;
         if (project.clips.size() > 1) {
             switchClip((activeClip + 1) % project.clips.size());
-            if (audioImportPending() || wave.peaks != audioPeaks || wave.duration != audioDuration) {
+            if (audioImportPending() || wave.peaks != audioPeaks ||
+                wave.duration != audioDuration) {
                 return 214;
             }
             switchClip(activeClip);

@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths-ignore:
       - MonsterAnimatorG.zip
+      - MonsterAnimatorG.zip.sha256
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -19,13 +20,15 @@ concurrency:
 jobs:
   build:
     runs-on: windows-2022
-    timeout-minutes: 20
+    timeout-minutes: 30
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.12'
 
@@ -77,6 +80,98 @@ jobs:
         run: |
           $url = "https://github.com/godotengine/godot/releases/download/4.4.1-stable/Godot_v4.4.1-stable_win64.exe.zip"
           Invoke-WebRequest $url -OutFile godot.zip
+          Invoke-WebRequest "https://github.com/godotengine/godot/releases/download/4.4.1-stable/SHA512-SUMS.txt" -OutFile godot-checksums.txt
+          $matches = @(Get-Content godot-checksums.txt | Where-Object { $_ -match '^[0-9a-fA-F]{128}\s+\*?Godot_v4\.4\.1-stable_win64\.exe\.zip
+          Copy-Item MonsterAnimatorG.gd tests/godot/MonsterAnimatorG.gd
+          $godot = Resolve-Path godot-runtime/Godot_v4.4.1-stable_win64_console.exe
+          $fixture = Resolve-Path build/interop.bin
+          # A standalone preload must work before Godot registers any global script classes.
+          if (Test-Path tests/godot/.godot) { Remove-Item tests/godot/.godot -Recurse -Force }
+          $output = & $godot --headless --path tests/godot --quit-after 300 --script test.gd -- $fixture 2>&1
+          $output | Write-Host
+          if ($LASTEXITCODE -ne 0 -or ($output -join "`n") -notmatch "MAG_INTEROP_OK" -or ($output -join "`n") -match "SCRIPT ERROR|Parse Error") { throw "Godot interoperability test failed" }
+
+      - name: Package portable application
+        shell: pwsh
+        run: |
+          cmake --install build --config Release --prefix dist --component editor
+          if ($LASTEXITCODE -ne 0) { throw "Install failed" }
+          $expected = @('MonsterAnimatorG.exe', 'MonsterAnimatorG.gd') | Sort-Object
+          $actual = @(Get-ChildItem dist -Recurse -Force -File | ForEach-Object { [IO.Path]::GetRelativePath((Resolve-Path dist).Path, $_.FullName) } | Sort-Object)
+          if (Compare-Object $expected $actual) { throw "Unexpected portable package contents" }
+          if ((Get-FileHash dist/MonsterAnimatorG.exe).Hash -ne (Get-FileHash build/Release/MonsterAnimatorG.exe).Hash) { throw "Executable changed during installation" }
+          if ((Get-FileHash dist/MonsterAnimatorG.gd).Hash -ne (Get-FileHash MonsterAnimatorG.gd).Hash) { throw "Script changed during installation" }
+          Compress-Archive -Path dist/* -DestinationPath MonsterAnimatorG.zip -Force
+          Expand-Archive MonsterAnimatorG.zip -DestinationPath verify-package -Force
+          foreach ($name in $expected) {
+            if ((Get-FileHash "dist/$name").Hash -ne (Get-FileHash "verify-package/$name").Hash) { throw "ZIP verification failed: $name" }
+          }
+
+      - name: Microsoft Defender release scan
+        shell: pwsh
+        run: |
+          $state = Get-MpComputerStatus
+          if (!$state.AMServiceEnabled -or !$state.AntivirusEnabled) { throw "Defender unavailable; refusing to publish an unscanned build" }
+          $platform = Get-ChildItem "$env:ProgramData\Microsoft\Windows Defender\Platform" -Directory -ErrorAction SilentlyContinue |
+            Where-Object { Test-Path (Join-Path $_.FullName 'MpCmdRun.exe') } |
+            Sort-Object Name -Descending | Select-Object -First 1
+          $scanner = if ($platform) { Join-Path $platform.FullName 'MpCmdRun.exe' } else { Join-Path $env:ProgramFiles 'Windows Defender\MpCmdRun.exe' }
+          if (!(Test-Path $scanner)) { throw "Defender scanner unavailable" }
+          & $scanner -SignatureUpdate
+          if ($LASTEXITCODE -ne 0) { throw "Defender intelligence update failed" }
+          Get-MpComputerStatus | Select-Object AMEngineVersion, AntivirusSignatureVersion, AntivirusSignatureLastUpdated | Format-List
+          foreach ($target in @('dist', 'MonsterAnimatorG.zip', 'verify-package')) {
+            $path = (Resolve-Path $target).Path
+            # Custom scans with remediation disabled scan archives and ignore exclusions.
+            # A detection or scan error must stop publication, never whitelist the file.
+            & $scanner -Scan -ScanType 3 -File $path -DisableRemediation
+            if ($LASTEXITCODE -ne 0) { throw "Defender detected a threat or could not scan: $target" }
+          }
+          foreach ($name in @('MonsterAnimatorG.exe', 'MonsterAnimatorG.gd')) {
+            if ((Get-FileHash "dist/$name").Hash -ne (Get-FileHash "verify-package/$name").Hash) { throw "Package changed during scan" }
+          }
+          $hash = (Get-FileHash MonsterAnimatorG.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  MonsterAnimatorG.zip" | Set-Content MonsterAnimatorG.zip.sha256 -Encoding ascii
+          Write-Host "Verified ZIP SHA-256: $hash"
+
+      - name: Attest release provenance
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-path: MonsterAnimatorG.zip
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: MonsterAnimatorG
+          path: |
+            MonsterAnimatorG.zip
+            MonsterAnimatorG.zip.sha256
+          if-no-files-found: error
+
+      - name: Publish formatted sources and ZIP
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        shell: pwsh
+        run: |
+          git fetch origin main
+          if ($LASTEXITCODE -ne 0) { throw "Fetch failed" }
+          if ((git rev-parse origin/main) -ne $env:GITHUB_SHA) {
+            Write-Host "Skipping publish because main has moved."
+            exit 0
+          }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- src include tests MonsterAnimatorG.zip MonsterAnimatorG.zip.sha256
+          if ($LASTEXITCODE -ne 0) { throw "Stage failed" }
+          git diff --cached --quiet
+          if ($LASTEXITCODE -eq 0) { exit 0 }
+          git commit -m "Format sources and update portable build [skip ci]"
+          if ($LASTEXITCODE -ne 0) { throw "Commit failed" }
+          git push origin HEAD:main
+          if ($LASTEXITCODE -ne 0) { throw "Push failed" }
+ })
+          if ($matches.Count -ne 1) { throw "Godot checksum missing or ambiguous" }
+          $expected = ($matches[0] -split '\s+')[0]
+          if ((Get-FileHash godot.zip -Algorithm SHA512).Hash -ne $expected) { throw "Godot checksum mismatch" }
           Expand-Archive godot.zip -DestinationPath godot-runtime
           Copy-Item MonsterAnimatorG.gd tests/godot/MonsterAnimatorG.gd
           $godot = Resolve-Path godot-runtime/Godot_v4.4.1-stable_win64_console.exe

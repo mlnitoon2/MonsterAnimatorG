@@ -3160,7 +3160,8 @@ void placeSprite(POINT point) {
 void bindSelectedMesh() {
     auto selected = selectedTarget();
     if (!selected || selected->bone) {
-        throw std::runtime_error("Select the actual leg sprite in Sprites before clicking Bind bend.");
+        throw std::runtime_error(
+            "Select the actual leg sprite in Sprites before clicking Bind bend.");
     }
     BOOL a = FALSE, b = FALSE;
     auto first = GetDlgItemInt(mainWindow, MeshFirst, &a, FALSE),
@@ -3867,7 +3868,8 @@ bool beginDrag(POINT point) {
                     best = d;
                     // A segment leaving the master must not rotate the entire rig.
                     // For other segments, the proximal joint controls the segment.
-                    target = mag::Target{true, model.bones[parent].parent == mag::noBone ? i : parent};
+                    target =
+                        mag::Target{true, model.bones[parent].parent == mag::noBone ? i : parent};
                     handleMode = 1;
                 }
             }
@@ -7380,8 +7382,8 @@ int smokeTest(HWND w, const fs::path& fixture) {
     auto newWorld = worldBones(model.frames[30]);
     auto newChild = model.frames[30].bones[2];
     if (std::abs(model.frames[30].bones[0].rotation - base.rotation) > 0.001f ||
-        std::abs(newChild.rotation - oldChild.rotation) < 0.5f ||
-        oldChild.x != newChild.x || oldChild.y != newChild.y) {
+        std::abs(newChild.rotation - oldChild.rotation) < 0.5f || oldChild.x != newChild.x ||
+        oldChild.y != newChild.y) {
         return 137;
     }
     auto newArt = model.frames[30].sprites[0].pose;

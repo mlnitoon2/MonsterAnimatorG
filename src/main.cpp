@@ -238,7 +238,8 @@ enum Id {
     TimelineScroll,
     SquashLabel,
     SquashSlider,
-    CheckUpdates
+    CheckUpdates,
+    CleanBakedKeys
 };
 struct Sheet {
     std::unique_ptr<Bitmap> bitmap;
@@ -861,6 +862,32 @@ void captureKeys() {
     for (std::uint32_t i = 0; i < model.sprites.size(); ++i) {
         spriteKeys.push_back(mag::captureTrack(model, {false, i}));
     }
+}
+std::size_t repairImportedKeys(mag::Project& p) {
+    std::size_t removed = 0;
+    for (auto& clip : p.clips) {
+        auto& a = clip.animation;
+        if (a.boneKeys.size() != a.bones.size() || a.spriteKeys.size() != a.sprites.size()) {
+            a.boneKeys.clear();
+            a.spriteKeys.clear();
+            for (std::uint32_t i = 0; i < a.bones.size(); ++i)
+                a.boneKeys.push_back(mag::captureTrack(a, {true, i}));
+            for (std::uint32_t i = 0; i < a.sprites.size(); ++i)
+                a.spriteKeys.push_back(mag::captureTrack(a, {false, i}));
+        }
+        auto repair = [&](mag::KeyTrack& k, mag::Target target) {
+            auto reduced = mag::reduceBakedKeys(k);
+            if (reduced.size() < k.size()) {
+                removed += k.size() - reduced.size();
+                mag::bakeTrack(a, target, reduced);
+                k = std::move(reduced);
+            }
+        };
+        for (std::uint32_t i = 0; i < a.boneKeys.size(); ++i) repair(a.boneKeys[i], {true, i});
+        for (std::uint32_t i = 0; i < a.spriteKeys.size(); ++i) repair(a.spriteKeys[i], {false, i});
+        // IK targets have discrete pin/release and bend-direction semantics. Do not reduce them.
+    }
+    return removed;
 }
 mag::Project savedProject() {
     auto copy = project;
@@ -1997,6 +2024,7 @@ void appendClips() {
         return;
     }
     auto incoming = mag::importProject(path);
+    const auto removed = repairImportedKeys(incoming);
     if (project.clips.size() + incoming.clips.size() > 128) {
         throw std::runtime_error("Too many clips.");
     }
@@ -2055,13 +2083,15 @@ void appendClips() {
     project = std::move(combined);
     activateClip(first);
     dirty = true;
-    status(L"Imported animation clips into the current project.");
+    status(L"Imported animation clips. Removed " + std::to_wstring(removed) +
+           L" redundant baked keys.");
 }
 void openProjectPath(const fs::path& path) {
     if (!discard()) {
         return;
     }
     auto next = mag::importProject(path);
+    const auto removed = repairImportedKeys(next);
     addRecent(path);
     clearHistory();
     closeAudio();
@@ -2072,7 +2102,9 @@ void openProjectPath(const fs::path& path) {
     sheets.clear();
     project = std::move(next);
     activateClip(project.active);
-    dirty = false;
+    dirty = removed != 0;
+    if (removed) status(L"Imported BIN: removed " + std::to_wstring(removed) +
+                        L" redundant baked keys. Save BIN to keep the repair.");
 }
 void importBin() {
     wchar_t path[32768]{};
@@ -2651,6 +2683,21 @@ void smoothAnimation(bool wholeClip) {
     refreshTimeline();
     status(wholeClip ? L"Smooth Bezier applied across clip. Hold and visibility changes retained."
                      : L"Smooth Bezier applied across selected track.");
+}
+void cleanBakedKeys() {
+    // Do not destroy the original project or its undo history.
+    auto next = savedProject();
+    auto removed = repairImportedKeys(next);
+    if (!removed) {
+        status(L"No safely removable dense baked keys found.");
+        return;
+    }
+    remember();
+    project = std::move(next);
+    activateClip(project.active, true);
+    dirty = true;
+    status(L"Removed " + std::to_wstring(removed) +
+           L" redundant baked keys across clips. Undo available.");
 }
 void finishCurveDrag(bool commit) {
     if (!graphHandle) {
@@ -5789,6 +5836,7 @@ void setupMenus() {
                             {NextFrame, L"Next frame"},
                             {SetKey, L"Set key"},
                             {DeleteKey, L"Delete key\tShift+Del"},
+                            {CleanBakedKeys, L"Clean redundant keyframes"},
                             {0, L""},
                             {NewClip, L"New clip"},
                             {DuplicateClip, L"Clone clip"},
@@ -6814,6 +6862,9 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 break;
             case SmoothClip:
                 smoothAnimation(true);
+                break;
+            case CleanBakedKeys:
+                cleanBakedKeys();
                 break;
             case ApplyCurve:
                 setCurve();

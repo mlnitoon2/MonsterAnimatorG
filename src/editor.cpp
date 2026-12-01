@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <limits>
+#include <vector>
 
 namespace mag {
 namespace {
@@ -267,6 +269,105 @@ KeyTrack captureTrack(const Animation& a, Target target) {
         last = p;
     }
     return keys;
+}
+
+KeyTrack reduceBakedKeys(const KeyTrack& source) {
+    if (source.size() < 8) return source;
+    // Only treat consecutive runs of eight or more keys as potentially baked.
+    // Never remove sparse authored keys merely because they happen to be redundant.
+    std::vector<std::size_t> frames;
+    frames.reserve(source.size());
+    for (const auto& [frame, pose] : source) frames.push_back(frame);
+    std::vector<bool> dense(frames.size(), false), keep(frames.size(), true);
+    for (std::size_t begin = 0; begin < frames.size();) {
+        std::size_t end = begin + 1;
+        while (end < frames.size() && frames[end] == frames[end - 1] + 1) ++end;
+        if (end - begin >= 8) {
+            for (std::size_t i = begin; i < end; ++i) {
+                dense[i] = true;
+                if (i > begin && i + 1 < end) keep[i] = false;
+            }
+        }
+        begin = end;
+    }
+    for (std::size_t i = 1; i < frames.size(); ++i) {
+        auto a = source.find(frames[i - 1]), b = source.find(frames[i]);
+        if (a->second.has_value() != b->second.has_value() ||
+            source.curve(a->first).ease == Ease::Hold) {
+            keep[i - 1] = keep[i] = true;
+        }
+    }
+    // A hidden run can be compressed, but its transition boundaries above are retained.
+    if (std::all_of(keep.begin(), keep.end(), [](bool k) { return k; })) return source;
+    auto append = [&](KeyTrack& out, std::size_t i) {
+        auto frame = frames[i];
+        out[frame] = source.at(frame);
+        auto c = source.curve(frame);
+        if (dense[i] && c.ease != Ease::Hold) c = {Ease::SmoothBezier};
+        out.curves[frame] = c;
+    };
+    KeyTrack candidate;
+    for (std::size_t i = 0; i < frames.size(); ++i)
+        if (keep[i]) append(candidate, i);
+    const auto start = frames.front(), finish = frames.back();
+    if (finish - start > 100000) return source;
+    auto sample = [](const KeyTrack& k, KeyTrack::const_iterator a,
+                     KeyTrack::const_iterator b, std::size_t frame) {
+        if (!a->second || b == k.end() || !b->second) return a->second;
+        return std::optional<Pose>(sampleSegment(k, a, b, frame));
+    };
+    std::vector<std::optional<Pose>> reference(finish - start + 1);
+    auto a = source.begin(), b = std::next(a);
+    for (std::size_t frame = start; frame <= finish; ++frame) {
+        while (b != source.end() && b->first <= frame) { a = b; ++b; }
+        reference[frame - start] = sample(source, a, b, frame);
+    }
+    auto error = [](const std::optional<Pose>& actual, const std::optional<Pose>& expected) {
+        if (actual.has_value() != expected.has_value())
+            return std::numeric_limits<double>::infinity();
+        if (!actual) return 0.0;
+        const auto& a = *actual;
+        const auto& b = *expected;
+        // Half a local stage unit, 0.115 degree, 0.2% scale/opacity.
+        // Compare raw rotation, not wrapped angles, so complete turns are retained.
+        return std::max({std::abs(double(a.x) - b.x) / 0.5,
+                         std::abs(double(a.y) - b.y) / 0.5,
+                         std::abs(double(a.rotation) - b.rotation) / 0.002,
+                         std::abs(double(a.scaleX) - b.scaleX) / 0.002,
+                         std::abs(double(a.scaleY) - b.scaleY) / 0.002,
+                         std::abs(double(a.opacity) - b.opacity) / 0.002});
+    };
+    // Fit all channels jointly; retain the worst original sample of each failing segment.
+    // Recheck the entire candidate each pass, because Bezier tangents also depend on
+    // neighboring keys. The bounded pass count avoids pathological import stalls.
+    for (int pass = 0; pass < 24; ++pass) {
+        std::vector<std::size_t> add;
+        bool failed = false;
+        for (auto left = candidate.begin(), right = std::next(left);
+             right != candidate.end(); ++left, ++right) {
+            double worst = 1.0;
+            std::size_t at = left->first;
+            for (auto f = left->first + 1; f < right->first; ++f) {
+                const double deviation = error(sample(candidate, left, right, f), reference[f - start]);
+                if (deviation > worst) { worst = deviation; at = f; }
+            }
+            if (at == left->first) continue;
+            failed = true;
+            auto lo = std::upper_bound(frames.begin(), frames.end(), left->first);
+            auto hi = std::lower_bound(frames.begin(), frames.end(), right->first);
+            if (lo == hi) continue; // Adjacent original keys: another segment may restore tangents.
+            auto k = std::lower_bound(lo, hi, at);
+            if (k == hi) --k;
+            else if (k != lo && at - *std::prev(k) < *k - at) --k;
+            add.push_back(static_cast<std::size_t>(k - frames.begin()));
+        }
+        if (!failed) return candidate.size() < source.size() ? candidate : source;
+        if (add.empty()) break;
+        for (auto i : add) append(candidate, i);
+        if (candidate.size() == source.size()) break;
+    }
+    // Never trade visibly different motion for a smaller key count.
+    return source;
 }
 
 void bakeTrack(Animation& a, Target target, const KeyTrack& keys) {

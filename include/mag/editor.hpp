@@ -21,6 +21,9 @@ Pose sampleSegment(const KeyTrack& keys, KeyTrack::const_iterator left,
                    KeyTrack::const_iterator right, std::size_t frame);
 std::optional<Pose> poseAt(const Animation& a, Target target, std::size_t frame);
 KeyTrack captureTrack(const Animation& a, Target target);
+// Reduce dense baked samples into editable smooth-Bezier keys. Sparse authored keys,
+// visibility transitions and explicit holds remain untouched. Error is measured in local pose space.
+KeyTrack reduceBakedKeys(const KeyTrack& source);
 void bakeTrack(Animation& a, Target target, const KeyTrack& keys);
 // Preserve all retained samples and authored keys when trimming a partially completed segment.
 void trimTrack(const Animation& a, Target target, KeyTrack& keys, std::size_t count);

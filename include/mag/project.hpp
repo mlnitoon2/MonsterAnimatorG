@@ -15,6 +15,7 @@ struct MeshBinding {
     bool rigid = false;
     float split = 0.5f;
     std::vector<MeshVertex> vertices; // Normalized geometry offsets; weight of second bone.
+    std::map<std::size_t, std::vector<MeshVertex>> deformationKeys; // Animated normalized offsets.
 };
 struct MeshPoint {
     float x, y, u, v;
@@ -84,6 +85,7 @@ bool validMesh(const Animation& a, const MeshBinding& mesh);
 std::vector<MeshPoint> meshVertices(const Animation& a, const Frame& f, const SpritePose& pose,
                                     const MeshBinding& mesh);
 void initializeMeshVertices(MeshBinding& mesh);
+MeshBinding sampleMesh(const MeshBinding& mesh, std::size_t frame);
 void moveMeshVertex(const Animation& a, const Frame& f, const SpritePose& pose, MeshBinding& mesh,
                     std::size_t vertex, float worldX, float worldY);
 void pruneMeshes(Clip& clip);

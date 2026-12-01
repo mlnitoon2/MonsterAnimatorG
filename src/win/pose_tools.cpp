@@ -40,7 +40,7 @@ bool opaqueAt(const mag::Sprite& s, float u, float v) {
 }
 bool hitMesh(const mag::Frame& frame, const mag::SpritePose& entry, const mag::MeshBinding& mesh,
              PointF p) {
-    auto verts = mag::meshVertices(model, frame, entry, mesh);
+    auto verts = mag::meshVertices(model, frame, entry, mag::sampleMesh(mesh, frameIndex));
     const auto& sprite = model.sprites[entry.sprite];
     auto hit = [&](unsigned i, unsigned j, unsigned k) {
         auto a = verts[i], b = verts[j], c = verts[k];

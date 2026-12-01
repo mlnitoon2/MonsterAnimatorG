@@ -61,7 +61,7 @@ void drawWeighted(Graphics& g, const mag::Frame& frame, const mag::SpritePose& e
         triangle(b, d, c, second, b, c);
     }
 }
-void renderClean(Graphics& g, const mag::Frame& frame) {
+void renderClean(Graphics& g, const mag::Frame& frame, std::size_t sampleIndex) {
     g.SetInterpolationMode(InterpolationModeNearestNeighbor);
     g.SetPixelOffsetMode(PixelOffsetModeHalf);
     auto world = worldBones(frame);
@@ -93,7 +93,7 @@ void renderClean(Graphics& g, const mag::Frame& frame) {
         ImageAttributes attr;
         attr.SetColorMatrix(&cm);
         if (auto mesh = meshFor(s)) {
-            drawWeighted(g, frame, entry, *mesh, bmp, attr, 0, 0, 1);
+            drawWeighted(g, frame, entry, mag::sampleMesh(*mesh, sampleIndex), bmp, attr, 0, 0, 1);
         } else {
             Matrix m(t.a, t.b, t.c, t.d, t.x, t.y);
             g.SetTransform(&m);
@@ -130,7 +130,7 @@ void exportImagesTo(const fs::path& output, bool gif) {
         {
             Graphics g(&bitmap);
             g.Clear(Color(0, 0, 0, 0));
-            renderClean(g, mag::constrainedFrame(model, i, ikTracks));
+            renderClean(g, mag::constrainedFrame(model, i, ikTracks), i);
         }
         if (gif) {
             Rect r(0, 0, model.width, model.height);
@@ -206,7 +206,7 @@ void drawMeshOverlay(Graphics& g, const mag::Frame& frame, RectF r, float scale)
     if (!entry) {
         return;
     }
-    const auto& mesh = meshes[index];
+    auto mesh = mag::sampleMesh(meshes[index], frameIndex);
     if (mesh.rigid) {
         return;
     }
@@ -319,7 +319,7 @@ void draw(HDC dc, HRGN invalid) {
         const auto world = worldBones(frame);
         auto state = g.Save();
         g.SetClip(r, CombineModeIntersect);
-        auto renderFrame = [&](const mag::Frame& sample, float strength, float red, float green,
+        auto renderFrame = [&](const mag::Frame& sample, std::size_t sampleIndex, float strength, float red, float green,
                                float blue, bool /*outline*/) {
             const auto sampleWorld = worldBones(sample);
             std::vector<float> alpha;
@@ -353,7 +353,7 @@ void draw(HDC dc, HRGN invalid) {
                 ImageAttributes attr;
                 attr.SetColorMatrix(&cm);
                 if (auto mesh = meshFor(s)) {
-                    drawWeighted(g, sample, entry, *mesh, sheet.bitmap.get(), attr, r.X, r.Y,
+                    drawWeighted(g, sample, entry, mag::sampleMesh(*mesh, sampleIndex), sheet.bitmap.get(), attr, r.X, r.Y,
                                  scale);
                 } else {
                     g.DrawImage(
@@ -372,15 +372,15 @@ void draw(HDC dc, HRGN invalid) {
             int distance = ok ? static_cast<int>(std::clamp(step, 1u, 100u)) : 1;
             if (IsDlgButtonChecked(mainWindow, OnionPrev) == BST_CHECKED &&
                 frameIndex >= distance) {
-                renderFrame(previewFrame(frameIndex - distance), 0.30f, 1.0f, 0.45f, 0.48f, false);
+                renderFrame(previewFrame(frameIndex - distance), frameIndex - distance, 0.30f, 1.0f, 0.45f, 0.48f, false);
             }
             if (IsDlgButtonChecked(mainWindow, OnionNext) == BST_CHECKED &&
                 frameIndex + distance < static_cast<int>(model.frames.size())) {
-                renderFrame(previewFrame(frameIndex + distance), 0.30f, 0.42f, 0.9f, 1.0f, false);
+                renderFrame(previewFrame(frameIndex + distance), frameIndex + distance, 0.30f, 0.42f, 0.9f, 1.0f, false);
             }
         }
         if (preview != 2) {
-            renderFrame(frame, 1.0f, 1.0f, 1.0f, 1.0f, !playing && preview == 0);
+            renderFrame(frame, frameIndex, 1.0f, 1.0f, 1.0f, 1.0f, !playing && preview == 0);
         }
         if (preview != 1) {
             SolidBrush joint(Color(255, 80, 216, 240)), selected(Color(255, 248, 190, 80));

@@ -82,9 +82,18 @@ void moveMeshEdit(POINT p) {
     auto r = rigRect();
     auto pos = canvasPoint(p);
     auto mode = SendDlgItemMessageW(mainWindow, MeshEdit, CB_GETCURSEL, 0, 0);
-    if (mode == 1 && meshVertex >= 0) {
+    if ((mode == 1 || mode == 3) && meshVertex >= 0) {
         try {
-            mag::moveMeshVertex(model, f, *entry, mesh, meshVertex, pos.X, pos.Y);
+            if (mode == 3) {
+                auto sampled = mag::sampleMesh(mesh, frameIndex);
+                mag::moveMeshVertex(model, f, *entry, sampled, meshVertex, pos.X, pos.Y);
+                if (mesh.deformationKeys.empty() && frameIndex != 0) {
+                    mesh.deformationKeys[0] = mesh.vertices;
+                }
+                mesh.deformationKeys[frameIndex] = std::move(sampled.vertices);
+            } else {
+                mag::moveMeshVertex(model, f, *entry, mesh, meshVertex, pos.X, pos.Y);
+            }
             meshChanged = true;
         } catch (const std::exception&) {
             status(L"Cannot move vertex in this singular pose.");
@@ -129,10 +138,10 @@ bool beginMeshEdit(POINT p) {
         SendDlgItemMessageW(mainWindow, MeshEdit, CB_SETCURSEL, 0, 0);
         return false;
     }
-    auto points = mag::meshVertices(model, f, *entry, meshes[index]);
+    auto points = mag::meshVertices(model, f, *entry, mag::sampleMesh(meshes[index], frameIndex));
     auto r = rigRect();
     float scale = r.Width / model.width;
-    float nearest = mode == 1 ? 14 : 30;
+    float nearest = mode == 2 ? 30 : 14;
     int vertex = -1;
     for (int i = 0; i < static_cast<int>(points.size()); ++i) {
         float d = std::hypot(p.x - r.X - points[i].x * scale, p.y - r.Y - points[i].y * scale);
@@ -173,8 +182,9 @@ void finishMeshEdit(bool commit) {
         remember();
         meshes[index] = std::move(edited);
         dirty = true;
-        refreshHistory();
-        status(L"Mesh edit saved. Undo restores the previous mesh.");
+        refreshTimeline();
+        status(SendDlgItemMessageW(mainWindow, MeshEdit, CB_GETCURSEL, 0, 0) == 3 ?
+                   L"Mesh deformation key saved at this frame." : L"Mesh edit saved. Undo restores the previous mesh.");
     }
     meshChanged = false;
     repaint();
@@ -190,6 +200,7 @@ void resetMeshWeights() {
     }
     remember();
     meshes[index].vertices.clear();
+    meshes[index].deformationKeys.clear();
     mag::initializeMeshVertices(meshes[index]);
     dirty = true;
     refreshTimeline();

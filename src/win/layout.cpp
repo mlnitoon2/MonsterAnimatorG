@@ -682,7 +682,7 @@ void createUI() {
     button(MeshBind, L"Bind bend");
     button(MeshClear, L"Clear mesh");
     add(MeshEdit, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP);
-    for (auto n : {L"Mesh editing off", L"Move vertices", L"Paint weights"}) {
+    for (auto n : {L"Mesh editing off", L"Move vertices", L"Paint weights", L"Animate vertices"}) {
         SendDlgItemMessageW(mainWindow, MeshEdit, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(n));
     }
     SendDlgItemMessageW(mainWindow, MeshEdit, CB_SETCURSEL, 0, 0);

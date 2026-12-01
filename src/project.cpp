@@ -287,7 +287,8 @@ std::vector<std::uint8_t> encodeProject(const Project& p, bool fast) {
             meta.str(m.secondBone);
             meta.str(m.parent);
             meta.u32(m.divisions);
-            meta.u32((m.vertical ? 1u : 0u) | (m.rigid ? 2u : 0u));
+            meta.u32((m.vertical ? 1u : 0u) | (m.rigid ? 2u : 0u) |
+                     (m.deformationKeys.empty() ? 0u : 4u));
             for (auto v : m.first) {
                 meta.u32(std::bit_cast<std::uint32_t>(v));
             }
@@ -303,6 +304,16 @@ std::vector<std::uint8_t> encodeProject(const Project& p, bool fast) {
             for (const auto& v : vertices.vertices) {
                 for (float n : {v.offsetX, v.offsetY, v.weight}) {
                     meta.u32(std::bit_cast<std::uint32_t>(n));
+                }
+            }
+            if (!m.deformationKeys.empty()) {
+                meta.u32(static_cast<std::uint32_t>(m.deformationKeys.size()));
+                for (const auto& [frame, points] : m.deformationKeys) {
+                    meta.u32(static_cast<std::uint32_t>(frame));
+                    for (const auto& v : points) {
+                        meta.u32(std::bit_cast<std::uint32_t>(v.offsetX));
+                        meta.u32(std::bit_cast<std::uint32_t>(v.offsetY));
+                    }
                 }
             }
         }
@@ -436,7 +447,7 @@ Project decodeProject(std::span<const std::uint8_t> b) {
                 m.parent = reader.str();
                 m.divisions = reader.u32();
                 auto vertical = reader.u32();
-                check(vertical <= 3);
+                check(vertical <= 7 && ((vertical & 6) != 6));
                 m.vertical = (vertical & 1) != 0;
                 m.rigid = (vertical & 2) != 0;
                 for (auto& v : m.first) {
@@ -456,6 +467,21 @@ Project decodeProject(std::span<const std::uint8_t> b) {
                         v.offsetX = std::bit_cast<float>(reader.u32());
                         v.offsetY = std::bit_cast<float>(reader.u32());
                         v.weight = std::bit_cast<float>(reader.u32());
+                    }
+                }
+                if (vertical & 4) {
+                    auto n = reader.u32();
+                    check(n > 0 && n <= clip.animation.frames.size());
+                    for (unsigned k = 0; k < n; ++k) {
+                        auto frame = reader.u32();
+                        check(frame < clip.animation.frames.size() &&
+                              (m.deformationKeys.empty() || frame > m.deformationKeys.rbegin()->first));
+                        auto points = m.vertices;
+                        for (auto& v : points) {
+                            v.offsetX = std::bit_cast<float>(reader.u32());
+                            v.offsetY = std::bit_cast<float>(reader.u32());
+                        }
+                        m.deformationKeys.emplace(frame, std::move(points));
                     }
                 }
                 check(validMesh(clip.animation, m), "Invalid mesh binding");
@@ -1209,7 +1235,43 @@ bool validMesh(const Animation& a, const MeshBinding& m) {
             return false;
         }
     }
+    if (m.rigid && !m.deformationKeys.empty()) {
+        return false;
+    }
+    for (const auto& [frame, points] : m.deformationKeys) {
+        if (frame >= a.frames.size() || points.size() != (m.divisions + 1) * 2) {
+            return false;
+        }
+        for (const auto& v : points) {
+            if (!std::isfinite(v.offsetX) || !std::isfinite(v.offsetY) ||
+                std::abs(v.offsetX) > 2 || std::abs(v.offsetY) > 2) {
+                return false;
+            }
+        }
+    }
     return true;
+}
+MeshBinding sampleMesh(const MeshBinding& m, std::size_t frame) {
+    MeshBinding result{m.sprite, m.firstBone, m.secondBone, m.parent, m.first, m.second,
+                       m.divisions, m.vertical, m.rigid, m.split, m.vertices};
+    if (m.deformationKeys.empty()) {
+        return result;
+    }
+    initializeMeshVertices(result);
+    auto hi = m.deformationKeys.lower_bound(frame);
+    auto lo = hi;
+    if (hi == m.deformationKeys.end()) {
+        lo = hi = std::prev(hi);
+    } else if (hi != m.deformationKeys.begin() && hi->first != frame) {
+        lo = std::prev(hi);
+    }
+    float t = hi == lo ? 0.0f : float(frame - lo->first) / float(hi->first - lo->first);
+    t = t * t * (3 - 2 * t);
+    for (std::size_t i = 0; i < result.vertices.size(); ++i) {
+        result.vertices[i].offsetX = std::lerp(lo->second[i].offsetX, hi->second[i].offsetX, t);
+        result.vertices[i].offsetY = std::lerp(lo->second[i].offsetY, hi->second[i].offsetY, t);
+    }
+    return result;
 }
 void initializeMeshVertices(MeshBinding& m) {
     check(m.divisions >= 2 && m.divisions <= 32, "Invalid mesh subdivision");

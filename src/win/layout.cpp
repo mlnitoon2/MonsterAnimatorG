@@ -855,5 +855,4 @@ void createUI() {
     setupTooltips();
 }
 
-
 } // namespace magwin

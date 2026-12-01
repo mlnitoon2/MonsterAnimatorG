@@ -535,5 +535,4 @@ void drawDope(Graphics& g) {
     g.Restore(saved);
 }
 
-
 } // namespace magwin

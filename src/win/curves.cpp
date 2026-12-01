@@ -295,5 +295,4 @@ void drawGraph(Graphics& g) {
     g.Restore(saved);
 }
 
-
 } // namespace magwin

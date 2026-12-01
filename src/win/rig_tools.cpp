@@ -508,5 +508,4 @@ void renameSelected() {
     refreshTimeline();
 }
 
-
 } // namespace magwin

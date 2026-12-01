@@ -267,5 +267,4 @@ bool discard() {
                                  MB_YESNO | MB_ICONQUESTION) == IDYES;
 }
 
-
 } // namespace magwin

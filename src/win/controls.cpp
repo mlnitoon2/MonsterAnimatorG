@@ -323,8 +323,7 @@ void listAdd(int id, const std::wstring& s) {
 int selection(int id) {
     return static_cast<int>(SendDlgItemMessageW(mainWindow, id, LB_GETCURSEL, 0, 0));
 }
-void updateList(int id, const std::vector<std::wstring>& entries, int selected,
-                bool combo) {
+void updateList(int id, const std::vector<std::wstring>& entries, int selected, bool combo) {
     auto control = GetDlgItem(mainWindow, id);
     if (!control) {
         return;
@@ -407,6 +406,5 @@ void refreshLists() {
     updateList(BoneList, bones, boneIndex + 1);
     updateList(BoneParentSelect, parents, parentSelection, true);
 }
-
 
 } // namespace magwin

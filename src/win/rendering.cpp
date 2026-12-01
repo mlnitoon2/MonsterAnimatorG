@@ -6,7 +6,6 @@ void checker(Graphics& g, const RectF& r) {
     g.FillRectangle(&brush, r);
 }
 
-
 const mag::MeshBinding* meshFor(const mag::Sprite& s) {
     for (const auto& m : meshes) {
         if (m.sprite == s.name && mag::validMesh(model, m)) {
@@ -451,6 +450,5 @@ void draw(HDC dc, HRGN invalid) {
                                 float(timelineDivider.right - timelineDivider.left),
                                 float(timelineDivider.bottom - timelineDivider.top)));
 }
-
 
 } // namespace magwin

@@ -292,13 +292,21 @@ bool bodyEndpoint(std::uint32_t joint) {
 bool terminalArtworkEndpoint(std::uint32_t joint) {
     auto parent = model.bones.at(joint).parent;
     if (parent == mag::noBone || model.bones[parent].parent == mag::noBone ||
-        independentLimbJoint(joint) || independentLimbJoint(parent)) return false;
+        independentLimbJoint(joint) || independentLimbJoint(parent)) {
+        return false;
+    }
     if (std::any_of(model.bones.begin(), model.bones.end(),
-                    [&](const auto& b) { return b.parent == joint; })) return false;
+                    [&](const auto& b) { return b.parent == joint; })) {
+        return false;
+    }
     if (std::count_if(model.bones.begin(), model.bones.end(),
-                      [&](const auto& b) { return b.parent == parent; }) != 1) return false;
+                      [&](const auto& b) { return b.parent == parent; }) != 1) {
+        return false;
+    }
     if (std::any_of(model.sprites.begin(), model.sprites.end(),
-                    [&](const auto& art) { return art.bone == parent; })) return false;
+                    [&](const auto& art) { return art.bone == parent; })) {
+        return false;
+    }
     return std::any_of(model.sprites.begin(), model.sprites.end(),
                        [&](const auto& art) { return art.bone == joint; });
 }
@@ -425,7 +433,7 @@ bool beginDrag(POINT point) {
     }
     const auto picked = *target;
     const bool localRotation = (GetKeyState(VK_CONTROL) & 0x8000) ||
-        SendDlgItemMessageW(mainWindow, GizmoMode, CB_GETCURSEL, 0, 0) == 1;
+                               SendDlgItemMessageW(mainWindow, GizmoMode, CB_GETCURSEL, 0, 0) == 1;
     if (!editOffsets) {
         // Keep selection on the actual joint. A torso endpoint is a lever for
         // its incoming body segment; knees and terminal joints rotate locally.
@@ -447,8 +455,9 @@ bool beginDrag(POINT point) {
             }
         } else if (artHit && !target->bone && model.sprites[target->index].bone != mag::noBone) {
             auto bone = model.sprites[target->index].bone;
-            if (!localRotation && terminalArtworkEndpoint(bone))
+            if (!localRotation && terminalArtworkEndpoint(bone)) {
                 bone = model.bones[bone].parent;
+            }
             target = mag::Target{true, bone};
             handleMode = 1;
         }
@@ -590,6 +599,5 @@ void finishDrag(bool commit) {
         repaint();
     }
 }
-
 
 } // namespace magwin

@@ -36,5 +36,4 @@ void launchUpdater(bool manual) {
     }
 }
 
-
 } // namespace magwin

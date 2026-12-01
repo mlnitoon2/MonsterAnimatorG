@@ -586,5 +586,4 @@ void refreshHistory() {
     EnableWindow(GetDlgItem(mainWindow, Redo), !redoStack.empty());
 }
 
-
 } // namespace magwin

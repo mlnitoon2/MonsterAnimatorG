@@ -194,5 +194,4 @@ void drawWave(Graphics& g) {
     g.DrawLine(&cursor, playhead, r.Y, playhead, r.GetBottom());
 }
 
-
 } // namespace magwin

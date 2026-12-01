@@ -196,5 +196,4 @@ void resetMeshWeights() {
     status(L"Mesh geometry and weights reset to the original gradient.");
 }
 
-
 } // namespace magwin

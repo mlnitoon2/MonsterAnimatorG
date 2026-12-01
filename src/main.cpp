@@ -174,4 +174,3 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     CoUninitialize();
     return result < 0 ? 1 : static_cast<int>(msg.wParam);
 }
-

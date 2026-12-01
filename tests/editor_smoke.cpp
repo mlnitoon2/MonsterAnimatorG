@@ -632,5 +632,4 @@ int smokeTest(HWND w, const fs::path& fixture) {
     return 0;
 }
 
-
 } // namespace magwin

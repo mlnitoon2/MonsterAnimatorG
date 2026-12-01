@@ -359,5 +359,4 @@ void seekKey(bool forward) {
     showFrame();
 }
 
-
 } // namespace magwin

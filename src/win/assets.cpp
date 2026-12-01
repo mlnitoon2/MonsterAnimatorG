@@ -316,5 +316,4 @@ void importSheet() {
     }
 }
 
-
 } // namespace magwin

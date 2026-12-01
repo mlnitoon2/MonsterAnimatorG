@@ -207,5 +207,4 @@ mag::Frame previewFrame(std::size_t frame) {
     }
 }
 
-
 } // namespace magwin

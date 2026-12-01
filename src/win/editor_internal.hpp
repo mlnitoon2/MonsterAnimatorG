@@ -415,8 +415,7 @@ void edit(int id, const wchar_t* text, bool numeric = false);
 void list(int id);
 void listAdd(int id, const std::wstring& s);
 int selection(int id);
-void updateList(int id, const std::vector<std::wstring>& entries, int selected,
-                bool combo = false);
+void updateList(int id, const std::vector<std::wstring>& entries, int selected, bool combo = false);
 void refreshLists();
 std::optional<mag::Target> selectedTarget();
 mag::KeyTrack& track(mag::Target target);

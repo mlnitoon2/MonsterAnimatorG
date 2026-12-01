@@ -227,5 +227,4 @@ void recoverProject() {
     status(L"Recovered unsaved animation project. Export to save.");
 }
 
-
 } // namespace magwin

@@ -190,6 +190,29 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -- src include tests MonsterAnimatorG.zip MonsterAnimatorG.zip.sha256 update
           if ($LASTEXITCODE -ne 0) { throw "Stage failed" }
+          # Verify the exact Git blobs that will be served by raw.githubusercontent.com.
+          # Hashes of the working tree alone cannot detect Git newline conversion.
+          @'
+          import hashlib
+          import subprocess
+
+          def staged(path):
+              return subprocess.check_output(["git", "show", ":" + path])
+
+          fields = staged("update/manifest.txt").decode("ascii").split()
+          names = ["MonsterAnimatorG.exe", "MonsterAnimatorG.gd", "MonsterAnimatorGUpdater.exe"]
+          if len(fields) != 4 or fields[0] != "MAGUPDATE1":
+              raise SystemExit("Invalid staged update manifest")
+          for name, expected in zip(names, fields[1:]):
+              actual = hashlib.sha256(staged("update/" + name)).hexdigest()
+              if actual != expected:
+                  raise SystemExit("Published update hash mismatch: " + name)
+          expected_zip = staged("MonsterAnimatorG.zip.sha256").decode("ascii").split()[0]
+          if hashlib.sha256(staged("MonsterAnimatorG.zip")).hexdigest() != expected_zip:
+              raise SystemExit("Published ZIP hash mismatch")
+          print("Verified all staged update and ZIP hashes")
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { throw "Staged update integrity check failed" }
           git diff --cached --quiet
           if ($LASTEXITCODE -eq 0) { exit 0 }
           git commit -m "Format sources and update portable build [skip ci]"

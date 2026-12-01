@@ -80,24 +80,22 @@ std::string hash(std::span<const unsigned char> b) {
     }
     return s;
 }
-Bytes download(const wchar_t* file, size_t limit) {
+Bytes download(const wchar_t* host, const std::wstring& path, size_t limit) {
     Http session{WinHttpOpen(L"MonsterAnimatorG-Updater/1", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                              WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0)};
     require(session.h != nullptr, "Could not open HTTPS session.");
     WinHttpSetTimeouts(session.h, 5000, 5000, 10000, 15000);
     Http connection{
-        WinHttpConnect(session.h, L"raw.githubusercontent.com", INTERNET_DEFAULT_HTTPS_PORT, 0)};
+        WinHttpConnect(session.h, host, INTERNET_DEFAULT_HTTPS_PORT, 0)};
     require(connection.h != nullptr, "Could not connect to GitHub.");
-    std::wstring path = L"/mlnitoon2/MonsterAnimatorG/main/update/";
-    path += file;
     Http request{WinHttpOpenRequest(connection.h, L"GET", path.c_str(), nullptr, WINHTTP_NO_REFERER,
                                     WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE)};
     require(request.h != nullptr, "Could not open update request.");
     DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
     require(WinHttpSetOption(request.h, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy)),
             "Could not restrict redirects.");
-    require(WinHttpSendRequest(request.h, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA,
-                               0, 0, 0) &&
+    require(WinHttpSendRequest(request.h, L"Cache-Control: no-cache\r\nPragma: no-cache\r\n",
+                               static_cast<DWORD>(-1), WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
                 WinHttpReceiveResponse(request.h, nullptr),
             "Could not download update from GitHub.");
     DWORD status = 0, len = sizeof(status);
@@ -119,6 +117,31 @@ Bytes download(const wchar_t* file, size_t limit) {
         b.insert(b.end(), buffer.begin(), buffer.begin() + n);
     }
     return b;
+}
+// Resolve main exactly once. Every manifest and payload request then uses
+// the same immutable Git commit, even when a new build is published mid-download.
+std::wstring publishedCommit() {
+    auto bytes = download(L"api.github.com",
+                          L"/repos/mlnitoon2/MonsterAnimatorG/git/ref/heads/main", 16384);
+    std::string json(bytes.begin(), bytes.end());
+    auto object = json.find("\"object\"");
+    require(object != std::string::npos, "Invalid published update reference.");
+    auto field = json.find("\"sha\"", object);
+    require(field != std::string::npos, "Missing published update commit.");
+    auto colon = json.find(':', field + 5);
+    require(colon != std::string::npos, "Invalid published update commit.");
+    auto start = json.find_first_not_of(" \t\r\n", colon + 1);
+    require(start != std::string::npos && json[start] == '"', "Invalid published update commit.");
+    auto end = json.find('"', start + 1);
+    require(end != std::string::npos && end - start == 41, "Invalid published update commit.");
+    auto sha = json.substr(start + 1, 40);
+    require(sha.find_first_not_of("0123456789abcdef") == std::string::npos,
+            "Invalid published update commit.");
+    return std::wstring(sha.begin(), sha.end());
+}
+Bytes downloadPayload(const std::wstring& commit, const wchar_t* file, size_t limit) {
+    return download(L"raw.githubusercontent.com",
+                    L"/mlnitoon2/MonsterAnimatorG/" + commit + L"/update/" + file, limit);
 }
 using Manifest = std::array<std::string, 3>;
 Manifest manifest(const Bytes& b) {
@@ -230,7 +253,8 @@ int run(int argc, wchar_t** argv) {
     require(QueryFullProcessImageNameW(editor.h, 0, editorPath, &n) &&
                 _wcsicmp(editorPath, (folder / names[0]).c_str()) == 0,
             "Updater must run beside the editor.");
-    auto m = manifest(download(L"manifest.txt", 4096));
+    const auto commit = publishedCommit();
+    auto m = manifest(downloadPayload(commit, L"manifest.txt", 4096));
     bool current = true;
     for (size_t i = 0; i < 3; ++i) {
         current = current && sameHash(folder / names[i], m[i]);
@@ -253,9 +277,12 @@ int run(int argc, wchar_t** argv) {
     for (size_t i = 0; i < 3; ++i) {
         // Avoid downloading unchanged files. Verify every file regardless of origin.
         files[i] = sameHash(folder / names[i], m[i]) ? read(folder / names[i])
-                                                     : download(names[i], maxFile);
-        require(!files[i].empty() && hash(files[i]) == m[i],
-                "Update hash mismatch. Nothing installed; try again later.");
+                                                     : downloadPayload(commit, names[i], maxFile);
+        if (files[i].empty() || hash(files[i]) != m[i]) {
+            std::wstring name(names[i]);
+            throw std::runtime_error("Update hash mismatch for " + std::string(name.begin(), name.end()) +
+                                     ". Nothing installed.");
+        }
     }
     MessageBoxW(
         nullptr,

@@ -1,0 +1,3 @@
+# Update payloads are hashed as raw bytes; never normalize line endings.
+update/** -text
+MonsterAnimatorG.zip -text

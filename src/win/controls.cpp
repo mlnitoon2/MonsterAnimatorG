@@ -330,8 +330,8 @@ int selection(int id) {
         const auto count = SendMessageW(list, LB_GETSELCOUNT, 0, 0);
         if (count > 0) {
             std::vector<int> rows(static_cast<std::size_t>(count));
-            if (SendMessageW(list, LB_GETSELITEMS, count,
-                             reinterpret_cast<LPARAM>(rows.data())) > 0) {
+            if (SendMessageW(list, LB_GETSELITEMS, count, reinterpret_cast<LPARAM>(rows.data())) >
+                0) {
                 return rows.front();
             }
         }
@@ -342,8 +342,7 @@ int selection(int id) {
 
 std::vector<mag::Target> selectedSpriteTargets() {
     std::vector<mag::Target> targets;
-    if (renameBone || spriteIndex < 0 ||
-        spriteIndex >= static_cast<int>(model.sprites.size())) {
+    if (renameBone || spriteIndex < 0 || spriteIndex >= static_cast<int>(model.sprites.size())) {
         return targets;
     }
     auto list = GetDlgItem(mainWindow, SpriteList);
@@ -353,8 +352,8 @@ std::vector<mag::Target> selectedSpriteTargets() {
         const auto count = SendMessageW(list, LB_GETSELCOUNT, 0, 0);
         if (count > 0) {
             std::vector<int> rows(static_cast<std::size_t>(count));
-            const auto copied = SendMessageW(list, LB_GETSELITEMS, count,
-                                            reinterpret_cast<LPARAM>(rows.data()));
+            const auto copied =
+                SendMessageW(list, LB_GETSELITEMS, count, reinterpret_cast<LPARAM>(rows.data()));
             for (int i = 0; i < copied; ++i) {
                 const int index = static_cast<int>(model.sprites.size()) - 1 - rows[i];
                 if (index >= 0 && index < static_cast<int>(model.sprites.size())) {

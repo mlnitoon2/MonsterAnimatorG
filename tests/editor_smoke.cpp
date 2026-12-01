@@ -155,8 +155,7 @@ int smokeTest(HWND w, const fs::path& fixture) {
     }
     const auto beforeBatch = snapshot();
     hideSelectedSprites();
-    if (mag::poseAt(model, {false, 0}, frameIndex) ||
-        mag::poseAt(model, {false, 1}, frameIndex)) {
+    if (mag::poseAt(model, {false, 0}, frameIndex) || mag::poseAt(model, {false, 1}, frameIndex)) {
         return 202;
     }
     restoreHistory(false);

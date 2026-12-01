@@ -42,10 +42,10 @@ void refreshInspector() {
          {PosX, PosY, Angle, ScaleX, ScaleY, Opacity, SetKey, DeleteKey, PrevKey, NextKey}) {
         EnableWindow(GetDlgItem(mainWindow, id), target.has_value() && !playing);
     }
-    // In pose mode, an attached sprite and child joint retain their local offset.
-    bool locked = target && !rigOffsets() &&
-                  (target->bone ? model.bones[target->index].parent != mag::noBone
-                                : model.sprites[target->index].bone != mag::noBone);
+    // Child joints retain their local length in Pose mode, but bound artwork
+    // may animate its own parent-relative translation independently.
+    bool locked = target && target->bone && !rigOffsets() &&
+                  model.bones[target->index].parent != mag::noBone;
     for (int id : {PosX, PosY}) {
         EnableWindow(GetDlgItem(mainWindow, id), target.has_value() && !playing && !locked);
     }
@@ -71,6 +71,8 @@ void refreshInspector() {
     }
     if (locked) {
         title += L" | Offset locked";
+    } else if (target && !target->bone && model.sprites[target->index].bone != mag::noBone) {
+        title += L" | Bone-local";
     }
     if (multi) {
         title = std::to_wstring(batch.size()) + L" sprites selected | Opacity / Hide Key";

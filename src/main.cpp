@@ -86,8 +86,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         if (msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN) {
             wchar_t cls[32]{};
             GetClassNameW(GetFocus(), cls, 32);
-            bool editing = lstrcmpiW(cls, L"Edit") == 0 || lstrcmpiW(cls, L"ComboBox") == 0 ||
+            const bool textEditing = lstrcmpiW(cls, L"Edit") == 0;
+            bool editing = textEditing || lstrcmpiW(cls, L"ComboBox") == 0 ||
                            lstrcmpiW(cls, L"ComboLBox") == 0;
+            if (textEditing && msg.wParam == 'A' && (GetKeyState(VK_CONTROL) & 0x8000) &&
+                !(GetKeyState(VK_MENU) & 0x8000)) {
+                SendMessageW(GetFocus(), EM_SETSEL, 0, -1);
+                continue;
+            }
             if (msg.wParam == VK_ESCAPE &&
                 (footDrag >= 0 || meshDrag >= 0 || graphHandle || dragTarget || dragging ||
                  panning || dopeDrag || splitting || scrubbingTimeline)) {

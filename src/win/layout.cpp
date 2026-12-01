@@ -484,7 +484,8 @@ void setupTooltips() {
                   L"targets to key them."},
         {IKRelease, L"Release persistent IK at this frame."},
         {DopeToggle, L"Drag-select keys. Shift-drag to move; Ctrl-wheel zoom; Shift-wheel pan."},
-        {SelectionFilter, L"Choose whether viewport clicks select sprites, bones, or both."},
+        {SelectionFilter, L"Sprites only: edit artwork independently of its bone. Bones only: pose "
+                          L"the rig. Select all: joints take priority when overlapping."},
         {AudioImport, L"Session-only WAV or MP3. Audio and path are never saved."},
         {LinkRig, L"Share rig definitions with other linked clips."},
         {SpeedSelect, L"Preview speed; authored FPS is unchanged."},

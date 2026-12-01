@@ -266,6 +266,18 @@ void repaint() {
         }
     }
 }
+// Native single-line EDIT controls do not consistently implement Ctrl+A.
+LRESULT CALLBACK editSelectAllProc(HWND w, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id,
+                                   DWORD_PTR) {
+    if (msg == WM_CHAR && wp == 1) {
+        SendMessageW(w, EM_SETSEL, 0, -1);
+        return 0;
+    }
+    if (msg == WM_NCDESTROY) {
+        RemoveWindowSubclass(w, editSelectAllProc, id);
+    }
+    return DefSubclassProc(w, msg, wp, lp);
+}
 HWND add(int id, const wchar_t* cls, const wchar_t* title, DWORD style, DWORD ex) {
     if (lstrcmpiW(cls, L"COMBOBOX") == 0) {
         style |= CBS_OWNERDRAWFIXED | CBS_HASSTRINGS;
@@ -278,6 +290,9 @@ HWND add(int id, const wchar_t* cls, const wchar_t* title, DWORD style, DWORD ex
                  TRUE);
     if (lstrcmpiW(cls, L"BUTTON") == 0 && (style & BS_TYPEMASK) == BS_OWNERDRAW) {
         SetWindowSubclass(c, hoverProc, 2, 0);
+    }
+    if (lstrcmpiW(cls, L"EDIT") == 0) {
+        SetWindowSubclass(c, editSelectAllProc, 4, 0);
     }
     SetWindowTheme(c, darkTheme ? L"DarkMode_Explorer" : L"Explorer", nullptr);
     if (lstrcmpiW(cls, L"BUTTON") == 0 && (style & BS_TYPEMASK) == BS_AUTOCHECKBOX) {

@@ -114,7 +114,6 @@ std::optional<TransformBox> transformBox(const mag::Frame& frame, const RectF& r
     }
     TransformBox box{};
     box.target = *target;
-    box.offsetLocked = !target->bone && parent != mag::noBone && !rigOffsets();
     box.parent = parent == mag::noBone ? Affine{} : world[parent];
     box.poseWorld = compose(box.parent, transform(pose));
     float scale = r.Width / model.width;
@@ -149,11 +148,6 @@ std::optional<TransformBox> transformBox(const mag::Frame& frame, const RectF& r
     return box;
 }
 int hitTransform(const TransformBox& box, POINT point) {
-    // An attached sprite has a visible selection outline, but the local offset
-    // cannot be changed until the user explicitly switches to Rig offsets.
-    if (box.offsetLocked) {
-        return -1;
-    }
     auto distance = [&](PointF p) { return std::hypot(point.x - p.X, point.y - p.Y); };
     if (distance(box.rotation) <= 9) {
         return 9;
@@ -215,15 +209,6 @@ void drawTransformBox(Graphics& g, const TransformBox& box) {
     SolidBrush fill(Color(255, 232, 246, 249)), accent(Color(255, 79, 206, 221)),
         dark(Color(255, 25, 42, 52));
     PointF corners[] = {box.handles[0], box.handles[2], box.handles[4], box.handles[6]};
-    if (box.offsetLocked) {
-        outline.SetDashStyle(DashStyleDash);
-        g.DrawPolygon(&outline, corners, 4);
-        for (auto p : corners) {
-            g.FillRectangle(&accent, p.X - 3, p.Y - 3, 6.0f, 6.0f);
-        }
-        g.Restore(saved);
-        return;
-    }
     g.DrawPolygon(&outline, corners, 4);
     g.DrawLine(&outline, box.handles[1], box.rotation);
     for (unsigned i = 0; i < 8; ++i) {
@@ -322,7 +307,7 @@ bool beginDrag(POINT point) {
     std::optional<mag::Target> target;
     int handleMode = 0;
     const bool editOffsets = rigOffsets();
-    bool jointHit = false, artHit = false;
+    bool jointHit = false;
     auto box = transformBox(frame, r);
     int hit = -1;
     if (box && !(GetKeyState(VK_MENU) & 0x8000) && (box->target.bone ? filter != 1 : filter != 2)) {
@@ -406,7 +391,6 @@ bool beginDrag(POINT point) {
             if (mesh != meshes.end()) {
                 if (hitMesh(frame, *it, *mesh, v)) {
                     target = mag::Target{false, it->sprite};
-                    artHit = true;
                     break;
                 }
                 continue;
@@ -423,7 +407,6 @@ bool beginDrag(POINT point) {
             }
             if (opaqueAt(s, (p.X + s.pivotX) / s.crop.width, (p.Y + s.pivotY) / s.crop.height)) {
                 target = mag::Target{false, it->sprite};
-                artHit = true;
                 break;
             }
         }
@@ -453,14 +436,9 @@ bool beginDrag(POINT point) {
             } else {
                 handleMode = 5;
             }
-        } else if (artHit && !target->bone && model.sprites[target->index].bone != mag::noBone) {
-            auto bone = model.sprites[target->index].bone;
-            if (!localRotation && terminalArtworkEndpoint(bone)) {
-                bone = model.bones[bone].parent;
-            }
-            target = mag::Target{true, bone};
-            handleMode = 1;
         }
+        // Artwork retains its own animated local transform, even when bound to a bone.
+        // The inverse parent transform below makes canvas movement parent-relative.
     }
     auto pose = mag::poseAt(model, *target, frameIndex);
     if (!pose) {
@@ -501,7 +479,7 @@ bool beginDrag(POINT point) {
         dragTransform = 1;
     }
     dragTarget = target;
-    // Select the actual hit, even when a joint or artwork drag drives another bone.
+    // Select the actual hit, even when a joint drag drives its incoming bone.
     const auto selectionTarget = picked;
     renameBone = selectionTarget.bone;
     if (renameBone) {
@@ -510,8 +488,8 @@ bool beginDrag(POINT point) {
     } else {
         spriteIndex = selectionTarget.index;
         atlasIndex = model.sprites[spriteIndex].atlas;
-        if (!editOffsets && target->bone) {
-            boneIndex = target->index;
+        if (model.sprites[spriteIndex].bone != mag::noBone) {
+            boneIndex = static_cast<int>(model.sprites[spriteIndex].bone);
         }
         set(NameField, wide(model.sprites[spriteIndex].name));
     }

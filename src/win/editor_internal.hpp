@@ -297,7 +297,6 @@ struct TransformBox {
     Affine parent, poseWorld;
     std::array<PointF, 8> handles, localHandles;
     PointF center, rotation, pivot;
-    bool offsetLocked = false;
 };
 inline constexpr UINT controlActive = 0x10000, controlPrimary = 0x20000, controlTab = 0x40000;
 

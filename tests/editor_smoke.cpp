@@ -182,6 +182,24 @@ int smokeTest(HWND w, const fs::path& fixture) {
             return 212;
         }
     }
+    // Ctrl+A must select all in numeric and ordinary input controls.
+    for (int id : {FrameCount, FPS, CanvasW, NameField, ClipName, PosX}) {
+        auto input = GetDlgItem(w, id);
+        if (!input) {
+            return 220;
+        }
+        auto original = textOf(id);
+        set(id, L"12345");
+        SendMessageW(input, EM_SETSEL, 2, 2);
+        SendMessageW(input, WM_CHAR, 1, 0);
+        DWORD first = 0, last = 0;
+        SendMessageW(input, EM_GETSEL, reinterpret_cast<WPARAM>(&first),
+                     reinterpret_cast<LPARAM>(&last));
+        set(id, original);
+        if (first != 0 || last != 5) {
+            return 221;
+        }
+    }
     RECT client{};
     GetClientRect(w, &client);
     layout(client.right, client.bottom);
@@ -536,17 +554,17 @@ int smokeTest(HWND w, const fs::path& fixture) {
         }
     }
     restoreHistory(false);
-    // Select attached artwork: its outline remains visible in Pose mode.
+    // Attached artwork has editable handles and local X/Y in Pose mode.
     spriteIndex = 0;
     renameBone = false;
     frameIndex = 30;
     refreshTimeline();
     auto attachedBox = transformBox(previewFrame(30), rigRect());
-    if (!attachedBox || !attachedBox->offsetLocked) {
+    if (!attachedBox || !IsWindowEnabled(GetDlgItem(w, PosX)) ||
+        !IsWindowEnabled(GetDlgItem(w, PosY))) {
         return 142;
     }
-    // Click opaque attached artwork away from its joint; retain the sprite as
-    // the selection even though subsequent drags rotate the bone.
+    // Click opaque attached artwork away from its joint and animate it locally.
     spriteKeys[0][0] = mag::Pose{40, -30, 0, 80, 80, 1};
     mag::bakeTrack(model, {false, 0}, spriteKeys[0]);
     attachedBox = transformBox(previewFrame(30), rigRect());
@@ -556,12 +574,44 @@ int smokeTest(HWND w, const fs::path& fixture) {
     POINT artPoint{LONG(std::lround(attachedBox->center.X)),
                    LONG(std::lround(attachedBox->center.Y))};
     clearObjectSelection();
-    if (!beginDrag(artPoint) || !dragTarget || !dragTarget->bone || dragTarget->index != 2 ||
+    SendDlgItemMessageW(w, SelectionFilter, CB_SETCURSEL, 1, 0);
+    const auto previousBones = model.frames[30].bones;
+    const auto previousArt = mag::poseAt(model, {false, 0}, 30).value();
+    if (!beginDrag(artPoint) || !dragTarget || dragTarget->bone || dragTarget->index != 0 ||
         !selectedTarget() || selectedTarget()->bone || selectedTarget()->index != 0) {
         return 147;
     }
-    finishDrag(false);
+    moveDrag({artPoint.x + 18, artPoint.y + 8});
+    finishDrag(true);
     ReleaseCapture();
+    const auto localArt = mag::poseAt(model, {false, 0}, 30).value();
+    if (std::hypot(localArt.x - previousArt.x, localArt.y - previousArt.y) < 1 ||
+        !spriteKeys[0].contains(30) || model.sprites[0].bone != 2) {
+        return 222;
+    }
+    for (std::size_t i = 0; i < previousBones.size(); ++i) {
+        const auto& a = previousBones[i];
+        const auto& b = model.frames[30].bones[i];
+        if (a.x != b.x || a.y != b.y || a.rotation != b.rotation ||
+            a.scaleX != b.scaleX || a.scaleY != b.scaleY) {
+            return 223;
+        }
+    }
+    set(PosX, decimal(localArt.x + 7));
+    set(PosY, decimal(localArt.y - 5));
+    setKey();
+    const auto typed = mag::poseAt(model, {false, 0}, 30).value();
+    if (std::abs(typed.x - localArt.x - 7) > 0.001f ||
+        std::abs(typed.y - localArt.y + 5) > 0.001f || model.sprites[0].bone != 2) {
+        return 224;
+    }
+    restoreHistory(false);
+    restoreHistory(false);
+    spriteIndex = 0;
+    renameBone = false;
+    refreshLists();
+    refreshTimeline();
+    SendDlgItemMessageW(w, SelectionFilter, CB_SETCURSEL, 0, 0);
     // The first dropdown entry detaches a sprite without moving it in world space.
     auto bound =
         compose(worldBones(model.frames[30])[2], transform(model.frames[30].sprites[0].pose));

@@ -4006,20 +4006,29 @@ void drawTransformBox(Graphics& g, const TransformBox& box) {
 // for the incoming body segment. Knee/foot joints remain independent.
 bool independentLimbJoint(std::uint32_t joint) {
     const auto& name = model.bones.at(joint).name;
-    if (std::any_of(meshes.begin(), meshes.end(), [&](const auto& mesh) {
-            return mesh.rigid && mesh.secondBone == name;
-        })) return true;
+    if (std::any_of(meshes.begin(), meshes.end(),
+                    [&](const auto& mesh) { return mesh.rigid && mesh.secondBone == name; })) {
+        return true;
+    }
     for (const auto& [tip, keys] : ikTracks) {
-        if (tip >= model.bones.size()) continue;
+        if (tip >= model.bones.size()) {
+            continue;
+        }
         auto knee = model.bones[tip].parent;
-        if (joint == tip || joint == knee) return true;
-        if (knee != mag::noBone && model.bones[knee].parent == joint) return true;
+        if (joint == tip || joint == knee) {
+            return true;
+        }
+        if (knee != mag::noBone && model.bones[knee].parent == joint) {
+            return true;
+        }
     }
     return false;
 }
 bool bodyEndpoint(std::uint32_t joint) {
     auto parent = model.bones.at(joint).parent;
-    if (parent == mag::noBone || independentLimbJoint(joint)) return false;
+    if (parent == mag::noBone || independentLimbJoint(joint)) {
+        return false;
+    }
     // A joint ending a body segment and beginning the next segment is not a
     // terminal head/hand handle. Do not infer a body role from arbitrary names.
     return std::any_of(model.bones.begin(), model.bones.end(),
@@ -4059,7 +4068,8 @@ bool beginDrag(POINT point) {
                            point.y - (r.Y + world[i].y * r.Height / model.height));
             // Ignore hidden coincident IK helper joints unless explicitly selected.
             auto parent = model.bones[i].parent;
-            bool hidden = parent != mag::noBone &&
+            bool hidden =
+                parent != mag::noBone &&
                 std::hypot((world[i].x - world[parent].x) * r.Width / model.width,
                            (world[i].y - world[parent].y) * r.Height / model.height) <= 5 &&
                 (!renameBone || boneIndex != static_cast<int>(i));
@@ -4098,8 +4108,8 @@ bool beginDrag(POINT point) {
                     // A segment is controlled by its proximal bone. Only a rigid knee
                     // directly under the master is isolated, so the head/neck segment
                     // no longer silently redirects to the head joint.
-                    bool isolatedKnee = model.bones[parent].parent == mag::noBone &&
-                                        independentLimbJoint(i);
+                    bool isolatedKnee =
+                        model.bones[parent].parent == mag::noBone && independentLimbJoint(i);
                     target = mag::Target{true, isolatedKnee ? i : parent};
                     handleMode = 1;
                 }
@@ -8006,13 +8016,13 @@ int smokeTest(HWND w, const fs::path& fixture) {
         auto originalBoneKeys = boneKeys, originalSpriteKeys = spriteKeys;
         auto originalMeshes = meshes;
         auto originalIK = ikTracks;
-        model.bones = {{"body", mag::noBone}, {"neck", 0}, {"head", 1},
-                       {"hip", 0}, {"knee", 3}, {"foot", 4}};
+        model.bones = {{"body", mag::noBone}, {"neck", 0}, {"head", 1}, {"hip", 0},
+                       {"knee", 3},           {"foot", 4}};
         model.sprites = {{"body art", 0, 0, {0, 0, 1, 1}, 0, 0},
                          {"head art", 0, 2, {0, 0, 1, 1}, 0, 0}};
         for (auto& f : model.frames) {
             f.bones = {mag::Pose{256, 256}, mag::Pose{0, -110}, mag::Pose{0, -70},
-                       mag::Pose{0, 30}, mag::Pose{0, 55}, mag::Pose{0, 55}};
+                       mag::Pose{0, 30},    mag::Pose{0, 55},   mag::Pose{0, 55}};
             f.sprites = {{0, mag::Pose{}}, {1, mag::Pose{}}};
         }
         meshes.clear();
@@ -8026,16 +8036,21 @@ int smokeTest(HWND w, const fs::path& fixture) {
                          LONG(std::lround(area.Y + world[i].y * area.Height / model.height))};
         };
         auto neck = pt(1);
-        if (!beginDrag(neck) || !dragTarget || dragTarget->index != 0 ||
-            !selectedTarget() || selectedTarget()->index != 1 || dragTransform != 1)
+        if (!beginDrag(neck) || !dragTarget || dragTarget->index != 0 || !selectedTarget() ||
+            selectedTarget()->index != 1 || dragTransform != 1) {
             return 191;
+        }
         moveDrag({neck.x + 35, neck.y});
-        if (std::abs(dragPreview.rotation - dragOriginal.rotation) < 0.1f) return 192;
+        if (std::abs(dragPreview.rotation - dragOriginal.rotation) < 0.1f) {
+            return 192;
+        }
         finishDrag(false);
         ReleaseCapture();
         // The IK chain's knee is still independent, even with a child foot.
         ikTracks[5][0] = mag::footTarget(model, model.frames[frameIndex], 5);
-        if (bodyEndpoint(4) || !independentLimbJoint(4)) return 193;
+        if (bodyEndpoint(4) || !independentLimbJoint(4)) {
+            return 193;
+        }
         model = std::move(original);
         boneKeys = std::move(originalBoneKeys);
         spriteKeys = std::move(originalSpriteKeys);

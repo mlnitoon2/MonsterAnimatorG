@@ -21,7 +21,9 @@ struct MediaFoundation {
     MediaFoundation() {
         requireMF(MFStartup(MF_VERSION), "Windows Media Foundation is unavailable.");
     }
-    ~MediaFoundation() { MFShutdown(); }
+    ~MediaFoundation() {
+        MFShutdown();
+    }
 };
 
 struct TemporaryWave {
@@ -140,7 +142,8 @@ void decodeMP3(const fs::path& source, TemporaryWave& temporary) {
             requireMF(buffer->Lock(&data, nullptr, &length), "Could not lock audio buffer.");
             if (length > maxPcmBytes - size || length % (channels * 2)) {
                 buffer->Unlock();
-                throw std::runtime_error("MP3 exceeds the 128 MiB decoded audio limit or is invalid.");
+                throw std::runtime_error(
+                    "MP3 exceeds the 128 MiB decoded audio limit or is invalid.");
             }
             if (length) {
                 out.write(reinterpret_cast<const char*>(data), length);
@@ -319,8 +322,9 @@ void importAudioPath(const fs::path& path) {
 }
 void importAudio() {
     wchar_t path[32768]{};
-    if (pick(path, L"Audio (*.wav;*.mp3)\0*.wav;*.mp3\0PCM WAV (*.wav)\0*.wav\0"
-                   L"MP3 (*.mp3)\0*.mp3\0\0",
+    if (pick(path,
+             L"Audio (*.wav;*.mp3)\0*.wav;*.mp3\0PCM WAV (*.wav)\0*.wav\0"
+             L"MP3 (*.mp3)\0*.mp3\0\0",
              L"wav", false)) {
         importAudioPath(path);
     }

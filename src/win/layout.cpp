@@ -250,6 +250,7 @@ void layout(int w, int h) {
         one(ImportClips);
         pair(MirrorClip, Retarget);
         one(Loop);
+        one(ExportMA);
         pair(ExportPNG, ExportGIF);
         break;
     case 5: // Setup
@@ -364,6 +365,7 @@ void setupMenus() {
     section(L"&File", {{NewFile, L"&New project"},
                        {ImportBin, L"&Open BIN..."},
                        {ExportBin, L"&Export BIN..."},
+                       {ExportMA, L"Export to MA..."},
                        {0, L""},
                        {ImportSheet, L"Import &PNG..."},
                        {ImportClips, L"Add BIN clips..."},
@@ -488,6 +490,7 @@ void setupTooltips() {
         {ShortcutSettings, L"Change keyboard shortcuts; settings saved locally."},
         {LimitApply, L"Bake rotation limits into authored keys (not live constraints)."},
         {Recover, L"Open the latest autosaved recovery BIN."},
+        {ExportMA, L"Export the current clip to Roblox Monster Animator JSON. Bakes IK and follows."},
         {ExportPNG, L"Export current clip as transparent numbered PNG frames."},
         {ExportGIF, L"Export current clip as an animated GIF with limited palette."}};
     for (auto [id, text] : tips) {
@@ -701,6 +704,7 @@ void createUI() {
     button(ShortcutSettings, L"Shortcuts");
     button(MirrorClip, L"Mirror clip");
     button(Retarget, L"Retarget BIN");
+    button(ExportMA, L"Export to MA");
     button(ExportPNG, L"PNG sequence");
     button(ExportGIF, L"Export GIF");
     add(RecentSelect, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL);

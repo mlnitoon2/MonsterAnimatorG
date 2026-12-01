@@ -8,7 +8,12 @@
 #include <iterator>
 #include <stdexcept>
 
+int testMAExport();
+
 int main(int argc, char** argv) {
+    if (auto result = testMAExport()) {
+        return 210 + result;
+    }
     auto a = mag::spriteSheet({"gfx/monsters/1_sheet.png", 2, 1}, 1, 1, 24, 0, false);
     a.builddate = 1700000001;
     a.creationdate = 1700000000;

@@ -1,0 +1,339 @@
+#include "mag/ma_export.hpp"
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <iomanip>
+#include <iterator>
+#include <limits>
+#include <locale>
+#include <numbers>
+#include <ostream>
+#include <stdexcept>
+
+namespace mag {
+namespace {
+struct Matrix {
+    double a = 1, b = 0, c = 0, d = 1, x = 0, y = 0;
+};
+Matrix local(const Pose& p) {
+    const double c = std::cos(p.rotation), s = std::sin(p.rotation);
+    return {c * p.scaleX, s * p.scaleX, -s * p.scaleY, c * p.scaleY, p.x, p.y};
+}
+Matrix compose(const Matrix& p, const Matrix& q) {
+    return {p.a * q.a + p.c * q.b, p.b * q.a + p.d * q.b,
+            p.a * q.c + p.c * q.d, p.b * q.c + p.d * q.d,
+            p.a * q.x + p.c * q.y + p.x, p.b * q.x + p.d * q.y + p.y};
+}
+std::string_view trim(std::string_view s) {
+    constexpr auto whitespace = " \t\r\n";
+    auto first = s.find_first_not_of(whitespace);
+    if (first == s.npos) {
+        return {};
+    }
+    return s.substr(first, s.find_last_not_of(whitespace) - first + 1);
+}
+std::string lower(std::string s) {
+    for (auto& c : s) {
+        if (c >= 'A' && c <= 'Z') {
+            c = char(c + 'a' - 'A');
+        }
+    }
+    return s;
+}
+std::string imageId(std::string_view s) {
+    s = trim(s);
+    constexpr std::string_view prefix = "rbxassetid://";
+    if (lower(std::string(s.substr(0, prefix.size()))) == prefix) {
+        s = trim(s.substr(prefix.size()));
+    }
+    if (s.empty() || s.find_first_not_of("0123456789") != s.npos ||
+        s.find_first_not_of('0') == s.npos) {
+        throw std::invalid_argument("Enter a valid numeric Roblox image asset ID for each atlas.");
+    }
+    return std::string(prefix) + std::string(s);
+}
+void quoted(std::ostream& out, std::string_view value) {
+    constexpr char hex[] = "0123456789abcdef";
+    out << '"';
+    for (unsigned char c : value) {
+        if (c == '"' || c == '\\') {
+            out << '\\' << char(c);
+        } else if (c < 32) {
+            out << "\\u00" << hex[c >> 4] << hex[c & 15];
+        } else {
+            out << char(c);
+        }
+    }
+    out << '"';
+}
+void number(std::ostream& out, double n) {
+    if (!std::isfinite(n)) {
+        throw std::runtime_error("Non-finite pose in MA export.");
+    }
+    // Retain subpixel motion; avoid negative zero in JSON.
+    out << (std::abs(n) < 0.000005 ? 0.0 : n);
+}
+void pair(std::ostream& out, double x, double y) {
+    out << '[';
+    number(out, x);
+    out << ',';
+    number(out, y);
+    out << ']';
+}
+struct Sample {
+    std::size_t frame;
+    double x, y, w, h, angle, transparency;
+    bool flip;
+};
+struct Track {
+    std::vector<Sample> samples;
+};
+using Layer = std::pair<std::uint32_t, std::size_t>; // sprite index, 1-based draw rank
+struct Bounds {
+    double left = std::numeric_limits<double>::infinity(), top = left;
+    double right = -left, bottom = -left;
+    void include(double x, double y) {
+        left = std::min(left, x);
+        top = std::min(top, y);
+        right = std::max(right, x);
+        bottom = std::max(bottom, y);
+    }
+    void include(const Sample& s, const Matrix& m, const Sprite& def) {
+        const double a = s.angle * std::numbers::pi / 180;
+        const double hw = (std::abs(std::cos(a)) * s.w + std::abs(std::sin(a)) * s.h) / 2;
+        const double hh = (std::abs(std::sin(a)) * s.w + std::abs(std::cos(a)) * s.h) / 2;
+        include(s.x - hw, s.y - hh);
+        include(s.x + hw, s.y + hh);
+        // Also enclose the true transformed corners if shear had to be approximated.
+        for (double u : {-double(def.pivotX), double(def.crop.width) - def.pivotX}) {
+            for (double v : {-double(def.pivotY), double(def.crop.height) - def.pivotY}) {
+                include(m.a * u + m.c * v + m.x, m.b * u + m.d * v + m.y);
+            }
+        }
+    }
+};
+void crop(std::ostream& out, const Sprite& s, const Sample& pose, double scale) {
+    out << "\"rectOffset\":";
+    pair(out, (double(s.crop.x) + (pose.flip ? s.crop.width : 0)) * scale, s.crop.y * scale);
+    out << ",\"rectSize\":";
+    pair(out, (pose.flip ? -double(s.crop.width) : double(s.crop.width)) * scale,
+         s.crop.height * scale);
+}
+void writePose(std::ostream& out, const Sample& p, const Sprite& s, const std::string& id,
+               double scale, bool key) {
+    out << '{';
+    if (key) {
+        out << "\"frame\":" << p.frame << ',';
+    }
+    out << "\"scaleType\":\"Stretch\",\"imageId\":";
+    quoted(out, id);
+    out << ",\"center\":";
+    pair(out, p.x, p.y);
+    out << ",\"size\":";
+    pair(out, p.w, p.h);
+    out << ",\"rotation\":";
+    number(out, p.angle);
+    out << ",\"transparency\":";
+    number(out, p.transparency);
+    out << ',';
+    crop(out, s, p, scale);
+    out << '}';
+}
+Sample hidden(Sample p, std::size_t frame) {
+    p.frame = frame;
+    p.transparency = 1;
+    return p;
+}
+void append(Track& t, Sample p) {
+    auto& keys = t.samples;
+    if (keys.empty()) {
+        if (p.frame > 0) {
+            keys.push_back(hidden(p, 0));
+            if (p.frame > 1) {
+                keys.push_back(hidden(p, p.frame - 1));
+            }
+        }
+    } else {
+        const auto prev = keys.back();
+        p.angle += 360 * std::round((prev.angle - p.angle) / 360);
+        if (p.frame > prev.frame + 1) {
+            keys.push_back(hidden(prev, prev.frame + 1));
+            if (p.frame > prev.frame + 2) {
+                keys.push_back(hidden(p, p.frame - 1));
+            }
+        }
+    }
+    keys.push_back(p);
+}
+} // namespace
+
+std::vector<std::string> parseMAImageIds(std::string_view input, std::size_t count) {
+    std::vector<std::string> ids;
+    while (true) {
+        auto comma = input.find(',');
+        ids.push_back(imageId(input.substr(0, comma)));
+        if (comma == input.npos) {
+            break;
+        }
+        input.remove_prefix(comma + 1);
+    }
+    if (ids.size() != count) {
+        throw std::invalid_argument("Enter exactly one image asset ID per atlas, separated by commas.");
+    }
+    return ids;
+}
+MAExportResult writeMA(std::ostream& out, const Clip& clip, const std::vector<std::string>& ids,
+                       bool enableBounds, bool scaleAtlas) {
+    const auto& a = clip.animation;
+    if (a.frames.empty() || !a.fps || !a.width || !a.height || a.atlases.empty() ||
+        ids.size() != a.atlases.size()) {
+        throw std::invalid_argument("MA export needs a nonempty clip and an ID for each atlas.");
+    }
+    std::vector<std::string> images;
+    std::vector<double> scales;
+    for (std::size_t i = 0; i < ids.size(); ++i) {
+        images.push_back(imageId(ids[i]));
+        const auto& atlas = a.atlases[i];
+        if (!atlas.width || !atlas.height) {
+            throw std::invalid_argument("Atlas dimensions are invalid.");
+        }
+        scales.push_back(scaleAtlas ? std::min(1.0, 1024.0 / std::max(atlas.width, atlas.height))
+                                    : 1.0);
+    }
+    const auto name = lower(clip.name);
+    const bool loop = name == "idle" || name == "mute";
+    // MA's totalFrames denotes the inclusive final key index. Include a terminal
+    // sample at N so the source's N/FPS duration is preserved.
+    const auto total = a.frames.size();
+    std::map<Layer, Track> tracks;
+    Bounds bounds;
+    MAExportResult result;
+    result.ignoredMeshes = !clip.meshes.empty();
+    std::size_t keyCount = 0;
+    for (std::size_t i = 0; i <= total; ++i) {
+        const auto sample = i == total ? (loop ? 0 : total - 1) : i;
+        auto f = constrainedFrame(a, sample, clip.ik);
+        applyFollows(a, f, clip.follows);
+        std::vector<Matrix> world;
+        std::vector<double> alpha;
+        world.reserve(a.bones.size());
+        alpha.reserve(a.bones.size());
+        for (std::size_t j = 0; j < a.bones.size(); ++j) {
+            auto p = a.bones[j].parent;
+            auto m = local(f.bones.at(j));
+            world.push_back(p == noBone ? m : compose(world.at(p), m));
+            alpha.push_back(f.bones[j].opacity * (p == noBone ? 1 : alpha.at(p)));
+        }
+        for (std::size_t j = 0; j < f.sprites.size(); ++j) {
+            const auto& e = f.sprites[j];
+            const auto& s = a.sprites.at(e.sprite);
+            auto m = local(e.pose);
+            double opacity = e.pose.opacity;
+            if (s.bone != noBone) {
+                m = compose(world.at(s.bone), m);
+                opacity *= alpha.at(s.bone);
+            }
+            if (opacity <= 0 || !s.crop.width || !s.crop.height) {
+                continue;
+            }
+            if (s.atlas >= images.size()) {
+                throw std::runtime_error("Sprite references an unknown atlas.");
+            }
+            const double sx = std::hypot(m.a, m.b), ylen = std::hypot(m.c, m.d);
+            const double det = m.a * m.d - m.b * m.c;
+            if (!std::isfinite(sx) || !std::isfinite(ylen) || !std::isfinite(det) ||
+                !std::isfinite(opacity)) {
+                throw std::runtime_error("Non-finite transform in MA export.");
+            }
+            if (sx < 1e-8 || ylen < 1e-8 || std::abs(det) < 1e-12) {
+                continue; // zero area: the renderer cannot display this sprite
+            }
+            if (std::abs(m.a * m.c + m.b * m.d) > 1e-4 * sx * ylen) {
+                result.approximatedShear = true;
+            }
+            const bool flip = det < 0;
+            const double u = s.crop.width / 2.0 - s.pivotX, v = s.crop.height / 2.0 - s.pivotY;
+            const Sample pose{i, m.a * u + m.c * v + m.x, m.b * u + m.d * v + m.y,
+                              sx * s.crop.width, std::abs(det) / sx * s.crop.height,
+                              std::atan2(flip ? -m.b : m.b, flip ? -m.a : m.a) * 180 /
+                                  std::numbers::pi,
+                              1 - std::clamp(opacity, 0.0, 1.0), flip};
+            bounds.include(pose, m, s);
+            // MA zIndex is static; independent rank variants preserve dynamic draw order.
+            auto& track = tracks[{e.sprite, j + 1}];
+            auto before = track.samples.size();
+            append(track, pose);
+            keyCount += track.samples.size() - before;
+            if (keyCount > 4000000) {
+                throw std::runtime_error("MA export exceeds four million baked keys. Split the clip.");
+            }
+        }
+    }
+    if (tracks.empty()) {
+        throw std::runtime_error("No visible artwork in the selected clip.");
+    }
+    result.layers = tracks.size();
+    out.imbue(std::locale::classic());
+    out << std::fixed << std::setprecision(5);
+    out << "{\"formatVersion\":3,\"pixelsPerFrame\":12,\"totalFrames\":" << total
+        << ",\"fps\":" << a.fps << ",\"playbackSpeed\":1,\"audioOffsetFrames\":0,\"stageSize\":["
+        << a.width << ',' << a.height << "],\"loop\":" << (loop ? "true" : "false")
+        << ",\"cropEnabled\":false,\"bones\":[],\"boundingBox\":{\"enabled\":"
+        << (enableBounds ? "true" : "false") << ",\"rotation\":0,\"center\":";
+    pair(out, (bounds.left + bounds.right) / 2, (bounds.top + bounds.bottom) / 2);
+    out << ",\"size\":";
+    pair(out, std::max(1.0, bounds.right - bounds.left + 16),
+         std::max(1.0, bounds.bottom - bounds.top + 16));
+    out << '}';
+    if (scales.front() < 1 &&
+        std::all_of(scales.begin(), scales.end(), [&](double v) { return v == scales.front(); })) {
+        out << ",\"atlasCoordinateScale\":";
+        number(out, scales.front());
+    }
+    out << ",\"sprites\":[";
+    bool first = true;
+    for (auto& [layer, track] : tracks) {
+        auto& keys = track.samples;
+        if (keys.back().frame < total) {
+            auto last = keys.back();
+            keys.push_back(hidden(last, last.frame + 1));
+            if (last.frame + 1 < total) {
+                keys.push_back(hidden(last, total));
+            }
+        }
+        const auto& s = a.sprites[layer.first];
+        const auto& id = images[s.atlas];
+        const auto scale = scales[s.atlas];
+        if (!first) {
+            out << ',';
+        }
+        first = false;
+        out << "{\"name\":";
+        auto other = tracks.upper_bound({layer.first, std::numeric_limits<std::size_t>::max()});
+        auto lower = tracks.lower_bound({layer.first, 0});
+        const bool variants = std::next(lower) != other;
+        quoted(out, variants ? s.name + " [layer " + std::to_string(layer.second) + "]" : s.name);
+        out << ",\"imageId\":";
+        quoted(out, id);
+        out << ",\"zIndex\":" << layer.second
+            << ",\"locked\":false,\"hidden\":false,\"bindings\":[],"
+               "\"anchor\":{\"x\":0.5,\"y\":0.5},\"scaleType\":\"Stretch\",";
+        crop(out, s, keys.front(), scale);
+        out << ",\"rest\":";
+        writePose(out, keys.front(), s, id, scale, false);
+        out << ",\"keyframes\":[";
+        for (std::size_t i = 0; i < keys.size(); ++i) {
+            if (i) {
+                out << ',';
+            }
+            writePose(out, keys[i], s, id, scale, true);
+        }
+        out << "]}";
+    }
+    out << "]}";
+    if (!out) {
+        throw std::runtime_error("Could not write MA JSON.");
+    }
+    return result;
+}
+} // namespace mag

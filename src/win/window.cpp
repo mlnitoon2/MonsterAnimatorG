@@ -369,6 +369,9 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             case Retarget:
                 retargetCurrent();
                 break;
+            case ExportMA:
+                exportMA();
+                break;
             case ExportPNG:
                 exportImages(false);
                 break;

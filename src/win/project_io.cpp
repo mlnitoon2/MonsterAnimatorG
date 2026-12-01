@@ -1,4 +1,5 @@
 #include "editor_internal.hpp"
+#include "mag/ma_export.hpp"
 
 namespace magwin {
 void activateClip(std::uint32_t index, bool keepWorkspace) {
@@ -434,6 +435,155 @@ void exportBin() {
     addRecent(path);
     dirty = false;
     status(L"Exported MAGX: all clips and editor PNG source paths; no audio or texture bytes.");
+}
+
+
+namespace {
+struct MAOptions {
+    std::vector<std::string> ids;
+    bool bounds = false, scale = true;
+};
+constexpr int MAIds = 401, MABounds = 402, MAScale = 403, MAAtlasList = 404;
+INT_PTR CALLBACK maDialog(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg == WM_INITDIALOG) {
+        SetWindowLongPtrW(w, DWLP_USER, lp);
+        SetWindowTextW(w, L"Export to MA");
+        auto control = [&](const wchar_t* cls, const wchar_t* text, DWORD style,
+                           int x, int y, int width, int height, int id, DWORD ex = 0) {
+            RECT r{x, y, x + width, y + height};
+            MapDialogRect(w, &r);
+            auto child = CreateWindowExW(ex, cls, text, WS_CHILD | WS_VISIBLE | style,
+                                         r.left, r.top, r.right - r.left, r.bottom - r.top, w,
+                                         reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),
+                                         GetModuleHandleW(nullptr), nullptr);
+            SendMessageW(child, WM_SETFONT,
+                         reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)), TRUE);
+            return child;
+        };
+        control(L"STATIC", L"Roblox sprite asset IDs (one per atlas, comma-separated):",
+                0, 8, 7, 286, 12, -1);
+        auto input = control(L"EDIT", L"", WS_TABSTOP | ES_AUTOHSCROLL, 8, 22, 286, 15,
+                             MAIds, WS_EX_CLIENTEDGE);
+        SendMessageW(input, EM_SETLIMITTEXT, 32767, 0);
+        std::wstring atlasNames;
+        for (std::size_t i = 0; i < model.atlases.size(); ++i) {
+            const auto& atlas = model.atlases[i];
+            atlasNames += std::to_wstring(i + 1) + L". " + wide(atlas.path) + L" (" +
+                          std::to_wstring(atlas.width) + L"x" + std::to_wstring(atlas.height) +
+                          L")\r\n";
+        }
+        control(L"EDIT", atlasNames.c_str(),
+                ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL,
+                8, 42, 286, 46, MAAtlasList, WS_EX_CLIENTEDGE);
+        control(L"BUTTON", L"Enable MA bounding box (bounds are always calculated)",
+                WS_TABSTOP | BS_AUTOCHECKBOX, 8, 94, 286, 13, MABounds);
+        control(L"BUTTON", L"Scale atlas crop coordinates to Roblox's 1024px limit",
+                WS_TABSTOP | BS_AUTOCHECKBOX, 8, 110, 286, 13, MAScale);
+        CheckDlgButton(w, MAScale, BST_CHECKED);
+        control(L"STATIC", L"Current clip only. IK / foot pins are baked; meshes are ignored.",
+                0, 8, 128, 286, 12, -1);
+        control(L"BUTTON", L"Export...", WS_TABSTOP | BS_DEFPUSHBUTTON, 176, 146, 56, 16,
+                IDOK);
+        control(L"BUTTON", L"Cancel", WS_TABSTOP | BS_PUSHBUTTON, 238, 146, 56, 16, IDCANCEL);
+        SetFocus(input);
+        return FALSE;
+    }
+    if (msg == WM_COMMAND && LOWORD(wp) == IDOK) {
+        auto* options = reinterpret_cast<MAOptions*>(GetWindowLongPtrW(w, DWLP_USER));
+        auto input = GetDlgItem(w, MAIds);
+        std::wstring value(GetWindowTextLengthW(input) + 1, L'\0');
+        value.resize(GetWindowTextW(input, value.data(), static_cast<int>(value.size())));
+        try {
+            options->ids = mag::parseMAImageIds(utf8(value), model.atlases.size());
+            options->bounds = IsDlgButtonChecked(w, MABounds) == BST_CHECKED;
+            options->scale = IsDlgButtonChecked(w, MAScale) == BST_CHECKED;
+            EndDialog(w, IDOK);
+        } catch (const std::exception& e) {
+            MessageBoxW(w, wide(e.what()).c_str(), L"Invalid Roblox image ID", MB_OK | MB_ICONWARNING);
+            SetFocus(input);
+        }
+        return TRUE;
+    }
+    if (msg == WM_CLOSE || (msg == WM_COMMAND && LOWORD(wp) == IDCANCEL)) {
+        EndDialog(w, IDCANCEL);
+        return TRUE;
+    }
+    return FALSE;
+}
+} // namespace
+
+void exportMA() {
+    if (model.atlases.empty() || model.sprites.empty()) {
+        throw std::runtime_error("Import a spritesheet and create artwork before exporting to MA.");
+    }
+    const auto count = number(FrameCount, 100000), fps = number(FPS, 240),
+               w = number(CanvasW, 8192), h = number(CanvasH, 8192);
+    if (count != model.frames.size() || fps != model.fps || w != model.width || h != model.height) {
+        status(L"Apply pending clip or stage settings before exporting.");
+        return;
+    }
+    if (utf8(textOf(ClipName)) != project.clips.at(project.active).name) {
+        status(L"Apply the pending clip rename before exporting to MA.");
+        return;
+    }
+    struct alignas(4) Template {
+        DLGTEMPLATE dialog;
+        WORD menu = 0, windowClass = 0, title = 0;
+    } t{};
+    t.dialog.style = WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_MODALFRAME | DS_CENTER;
+    t.dialog.cx = 302;
+    t.dialog.cy = 171;
+    MAOptions options;
+    const auto choice = DialogBoxIndirectParamW(GetModuleHandleW(nullptr), &t.dialog, mainWindow,
+                                                maDialog, reinterpret_cast<LPARAM>(&options));
+    if (choice == -1) {
+        throw std::runtime_error("Could not open MA export settings.");
+    }
+    if (choice != IDOK) {
+        return;
+    }
+    wchar_t path[32768]{};
+    if (!pick(path, L"Monster Animator JSON (*.json)\0*.json\0\0", L"json", true)) {
+        return;
+    }
+    mag::Clip clip{project.clips.at(project.active).name, model};
+    clip.ik = ikTracks;
+    clip.follows = follows;
+    clip.meshes = meshes;
+    // The live frame buffer already contains the editor's baked easing and draw order.
+    // The MA writer resolves IK and follows on copies of these frames.
+    fs::path destination(path);
+    auto temp = destination;
+    temp += L".magtmp_" + std::to_wstring(GetCurrentProcessId());
+    mag::MAExportResult result;
+    try {
+        std::ofstream output(temp, std::ios::binary | std::ios::trunc);
+        if (!output) {
+            throw std::runtime_error("Could not create MA JSON.");
+        }
+        result = mag::writeMA(output, clip, options.ids, options.bounds, options.scale);
+        output.close();
+        if (!output || !MoveFileExW(temp.c_str(), destination.c_str(),
+                                    MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+            throw std::runtime_error("Could not replace MA JSON. Existing file was retained.");
+        }
+    } catch (...) {
+        std::error_code ec;
+        fs::remove(temp, ec);
+        throw;
+    }
+    status(L"Exported MA v3 JSON (" + std::to_wstring(result.layers) +
+           L" layers). BIN project unchanged.");
+    std::wstring warning;
+    if (result.ignoredMeshes) {
+        warning += L"Mesh and rigid-split deformation was ignored; sprites use their ordinary transforms.\n";
+    }
+    if (result.approximatedShear) {
+        warning += L"Sheared transforms were approximated as rotated rectangles (Roblox MA limitation).\n";
+    }
+    if (!warning.empty()) {
+        MessageBoxW(mainWindow, warning.c_str(), L"MA export limitations", MB_OK | MB_ICONINFORMATION);
+    }
 }
 
 void restoreHistory(bool redo) {

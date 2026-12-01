@@ -1,0 +1,61 @@
+#include "mag/ma_export.hpp"
+#include <sstream>
+#include <stdexcept>
+
+int testMAExport() {
+    mag::Clip clip{"sing", {}};
+    auto& a = clip.animation;
+    a.width = 100;
+    a.height = 80;
+    a.fps = 30;
+    a.atlases = {{"sheet.png", 2048, 1024}};
+    a.bones = {{"master", mag::noBone}, {"hip", 0}, {"knee", 1}, {"foot", 2}};
+    a.sprites = {{"foot", 0, 3, {40, 20, 8, 4}, 4, 2},
+                 {"shadow", 0, mag::noBone, {0, 0, 4, 4}, 2, 2}};
+    a.frames = {{{mag::Pose{50, 0}, mag::Pose{}, mag::Pose{0, 10}, mag::Pose{0, 10}},
+                 {{1, mag::Pose{30, 30}}, {0, mag::Pose{}}}}};
+    a.frames.push_back(a.frames[0]);
+    a.frames[1].bones[0].y = 5;
+    clip.ik[3][0] = mag::footTarget(a, a.frames[0], 3);
+    clip.follows.push_back(mag::bindFollow(a, a.frames[0], 1, 0, false));
+    auto ids = mag::parseMAImageIds(" rbxassetid://123456789012345 ", 1);
+    std::ostringstream out;
+    auto result = mag::writeMA(out, clip, ids, true);
+    auto json = out.str();
+    auto has = [&](const std::string& s) { return json.find(s) != std::string::npos; };
+    if (result.layers != 2 || !has("\"formatVersion\":3") || !has("\"loop\":false") ||
+        !has("\"totalFrames\":2") || !has("\"bones\":[]") || !has("\"enabled\":true") ||
+        !has("\"rectOffset\":[20.00000,10.00000]") || !has("\"rectSize\":[4.00000,2.00000]") ||
+        !has("\"center\":[30.00000,35.00000]") ||
+        !has("\"center\":[50.00000,20.00000]") ||
+        !has("\"imageId\":\"rbxassetid://123456789012345\"")) {
+        return 1;
+    }
+    // The pinned foot must be present at both sampled frames, not at the unsolved y=25.
+    const std::string planted = "\"center\":[50.00000,20.00000]";
+    auto first = json.find(planted);
+    auto second = json.find(planted, first + planted.size());
+    auto third = second == std::string::npos ? second : json.find(planted, second + planted.size());
+    if (third == std::string::npos || has("\"center\":[50.00000,25.00000]") ||
+        a.frames[1].bones[0].y != 5) {
+        return 2;
+    }
+    // Reorder layers and hide a sprite. The fixed-z MA variants must be separate.
+    a.frames[1].sprites = {{0, mag::Pose{0, 0, 0, -1, 1}}};
+    clip.name = "Mute";
+    std::ostringstream mute;
+    auto variants = mag::writeMA(mute, clip, ids, false, false);
+    auto m = mute.str();
+    if (variants.layers != 3 || m.find("\"loop\":true") == std::string::npos ||
+        m.find("\"rectSize\":[-8.00000,4.00000]") == std::string::npos ||
+        m.find("\"transparency\":1.00000") == std::string::npos ||
+        m.find("\"name\":\"foot [layer 1]\"") == std::string::npos) {
+        return 3;
+    }
+    try {
+        mag::parseMAImageIds("123, invalid", 2);
+        return 4;
+    } catch (const std::invalid_argument&) {
+    }
+    return 0;
+}

@@ -238,6 +238,7 @@ enum Id {
     PinFoot,
     FootHint,
     TimelineScroll,
+    ExportMA,
     SquashLabel,
     SquashSlider,
     CheckUpdates,
@@ -474,6 +475,7 @@ void applyStageSize();
 void applySettings();
 void extendTimeline();
 void exportBin();
+void exportMA();
 RectF fitted(const RECT& r, float w, float h);
 RectF zoomed(RectF r, const ViewZoom& z);
 RectF rigRect();

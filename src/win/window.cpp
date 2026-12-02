@@ -681,8 +681,9 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 boneMode = true;
                 placeMode = false;
                 refreshLists();
-                status(L"Click points to build a connected chain. Click an existing joint to branch, "
-                       L"or choose None (root) to start a new chain.");
+                status(
+                    L"Click points to build a connected chain. Click an existing joint to branch, "
+                    L"or choose None (root) to start a new chain.");
                 break;
             case PlaceTool:
                 SendDlgItemMessageW(w, GizmoMode, CB_SETCURSEL, 0, 0);

@@ -143,8 +143,8 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             const auto id = LOWORD(wp), code = HIWORD(wp);
             // Commit an edited pose field on focus loss, not on every keystroke.
             // Capture the original text so merely visiting a field never creates a key.
-            if (id == PosX || id == PosY || id == Angle || id == ScaleX ||
-                id == ScaleY || id == Opacity) {
+            if (id == PosX || id == PosY || id == Angle || id == ScaleX || id == ScaleY ||
+                id == Opacity) {
                 static int focusedPoseField = -1;
                 static std::wstring originalText;
                 if (code == EN_SETFOCUS) {

@@ -99,8 +99,8 @@ mag::Pose readTransformFields() {
         values.push_back(v);
     }
     if (std::abs(values[0]) > 1000000 || std::abs(values[1]) > 1000000 ||
-        std::abs(values[2]) > 3600 || values[3] < 0.001f || values[3] > 10 ||
-        values[4] < 0.001f || values[4] > 10 || std::abs(values[5]) > 1) {
+        std::abs(values[2]) > 3600 || values[3] < 0.001f || values[3] > 10 || values[4] < 0.001f ||
+        values[4] > 10 || std::abs(values[5]) > 1) {
         throw std::runtime_error("Invalid transform offsets (scale 0.001-10; opacity -1 to 1).");
     }
     return {values[0], values[1], values[2] * pi / 180, values[3], values[4], values[5]};
@@ -124,8 +124,8 @@ std::vector<std::size_t> matchingEffects(int i) {
     for (std::size_t j = 0; j < effects.size(); ++j) {
         const auto& e = effects[j];
         if (e.visibility == 0 && std::any_of(targets.begin(), targets.end(), [&](auto t) {
-                return e.bone == t.bone && e.target ==
-                    (t.bone ? model.bones[t.index].name : model.sprites[t.index].name);
+                return e.bone == t.bone && e.target == (t.bone ? model.bones[t.index].name
+                                                               : model.sprites[t.index].name);
             })) {
             result.push_back(j);
         }
@@ -272,12 +272,11 @@ void smartAutoEdit() {
     const auto p = readTransformFields();
     auto& effects = smartControls()[i].effects;
     auto differs = [&](const mag::Pose& d) {
-        return d.x != p.x || d.y != p.y || d.rotation != p.rotation ||
-               d.scaleX != p.scaleX || d.scaleY != p.scaleY || d.opacity != p.opacity;
+        return d.x != p.x || d.y != p.y || d.rotation != p.rotation || d.scaleX != p.scaleX ||
+               d.scaleY != p.scaleY || d.opacity != p.opacity;
     };
-    if (std::none_of(matches.begin(), matches.end(), [&](auto j) {
-            return differs(effects[j].delta);
-        })) {
+    if (std::none_of(matches.begin(), matches.end(),
+                     [&](auto j) { return differs(effects[j].delta); })) {
         return;
     }
     remember();

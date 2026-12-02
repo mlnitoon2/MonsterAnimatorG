@@ -404,7 +404,8 @@ void setKey() {
                 fieldFloat(ScaleX, -1000, 1000),
                 fieldFloat(ScaleY, -1000, 1000),
                 fieldFloat(Opacity, 0, 1)};
-    if (!rigOffsets() && target->bone && model.bones[target->index].parent != mag::noBone) {
+    if (!rigOffsets() && target->bone && !smartTranslationDriver(target->index) &&
+        model.bones[target->index].parent != mag::noBone) {
         if (auto old = mag::poseAt(model, *target, frameIndex)) {
             p.x = old->x;
             p.y = old->y;

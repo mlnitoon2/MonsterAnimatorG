@@ -423,6 +423,8 @@ bool beginDrag(POINT point) {
         // Ctrl explicitly requests local joint rotation even at a torso endpoint.
         if (jointHit && target->bone && smartTranslationDriver(target->index)) {
             handleMode = 0;
+        } else if (jointHit && target->bone && smartPhysicalDriver(target->index)) {
+            handleMode = 5;
         } else if (jointHit && target->bone && model.bones[target->index].parent != mag::noBone) {
             auto parent = model.bones[target->index].parent;
             if (!localRotation &&
@@ -576,7 +578,7 @@ void finishDrag(bool commit) {
                     }
                 }
             }
-            if (!attached) {
+            if (!attached && !smartPhysicalDriver(target.index)) {
                 status(L"Bone moved, but no sprites are attached to it. Select a sprite and choose "
                        L"its bone in Pose.");
             }

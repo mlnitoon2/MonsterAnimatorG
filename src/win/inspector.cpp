@@ -48,7 +48,8 @@ void refreshInspector() {
     // Child joints retain their local length in Pose mode, but bound artwork
     // may animate its own parent-relative translation independently.
     bool locked =
-        target && target->bone && !rigOffsets() && model.bones[target->index].parent != mag::noBone;
+        target && target->bone && !rigOffsets() && !smartTranslationDriver(target->index) &&
+        model.bones[target->index].parent != mag::noBone;
     for (int id : {PosX, PosY}) {
         EnableWindow(GetDlgItem(mainWindow, id), target.has_value() && !playing && !locked);
     }

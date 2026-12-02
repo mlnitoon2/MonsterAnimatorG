@@ -336,6 +336,12 @@ void refreshSmartUI() {
                     L" targets)";
     }
     set(SmartValueLabel, labelText);
+    const bool physical = i >= 0 && !smartControls()[i].driverBone.empty();
+    const int minimum = physical ? -100 : 0;
+    if (SendDlgItemMessageW(mainWindow, SmartValue, TBM_GETRANGEMIN, 0, 0) != minimum) {
+        SendDlgItemMessageW(mainWindow, SmartValue, TBM_SETRANGE, TRUE,
+                            MAKELPARAM(minimum, 100));
+    }
     if (previewIndex < 0 &&
         SendDlgItemMessageW(mainWindow, SmartValue, TBM_GETPOS, 0, 0) != std::lround(value * 100)) {
         SendDlgItemMessageW(mainWindow, SmartValue, TBM_SETPOS, TRUE, std::lround(value * 100));
@@ -463,6 +469,14 @@ void smartNew(bool link) {
     refreshHistory();
     repaint();
     status(L"Smart bone ready. Move to a frame, then drag the action dial to key it.");
+}
+bool smartPhysicalDriver(std::uint32_t bone) {
+    if (project.clips.empty() || bone >= model.bones.size()) {
+        return false;
+    }
+    return std::any_of(smartControls().begin(), smartControls().end(), [&](const auto& c) {
+        return c.driverBone == model.bones[bone].name;
+    });
 }
 bool smartTranslationDriver(std::uint32_t bone) {
     if (project.clips.empty() || bone >= model.bones.size()) {

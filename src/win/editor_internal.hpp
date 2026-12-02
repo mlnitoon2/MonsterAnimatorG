@@ -480,6 +480,7 @@ void smartDeleteKey();
 void smartRemove();
 void smartBindDriver(bool clear);
 bool smartTranslationDriver(std::uint32_t bone);
+bool smartPhysicalDriver(std::uint32_t bone);
 void smartSlider(UINT code, UINT position);
 void smartAutoEdit();
 void smartFieldsChanged();

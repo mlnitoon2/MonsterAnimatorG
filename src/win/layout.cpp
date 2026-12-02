@@ -651,8 +651,8 @@ void createUI() {
     add(SmartSelect, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL);
     edit(SmartName, L"");
     add(SmartPreset, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP);
-    for (auto name : {L"Transform offsets", L"Capture poses", L"Show sprite",
-                      L"Hide sprite", L"Visible interval", L"Sprite sequence"}) {
+    for (auto name : {L"Transform offsets", L"Capture poses", L"Show sprite", L"Hide sprite",
+                      L"Visible interval", L"Sprite sequence"}) {
         SendDlgItemMessageW(mainWindow, SmartPreset, CB_ADDSTRING, 0,
                             reinterpret_cast<LPARAM>(name));
     }

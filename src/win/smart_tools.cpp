@@ -6,10 +6,18 @@ namespace {
 int previewIndex = -1, previewAt = -1;
 float previewAmount = 0;
 int selectedDial() {
-    const auto index = static_cast<int>(SendDlgItemMessageW(mainWindow, SmartSelect, CB_GETCURSEL, 0, 0));
+    const auto index =
+        static_cast<int>(SendDlgItemMessageW(mainWindow, SmartSelect, CB_GETCURSEL, 0, 0));
     return index >= 0 && index < static_cast<int>(smartControls().size()) ? index : -1;
 }
-enum ActionMode { TransformOffsets, CapturePoses, ShowSprite, HideSprite, VisibleInterval, SpriteSequence };
+enum ActionMode {
+    TransformOffsets,
+    CapturePoses,
+    ShowSprite,
+    HideSprite,
+    VisibleInterval,
+    SpriteSequence
+};
 int presetIndex() {
     return static_cast<int>(SendDlgItemMessageW(mainWindow, SmartPreset, CB_GETCURSEL, 0, 0));
 }
@@ -86,16 +94,17 @@ std::vector<mag::SmartEffect> selectedEffects() {
         if (std::abs(params[0]) > 1000000 || std::abs(params[1]) > 1000000 ||
             std::abs(params[2]) > 3600 || params[3] < 0.001f || params[3] > 10 ||
             params[4] < 0.001f || params[4] > 10 || std::abs(params[5]) > 1) {
-            throw std::runtime_error("Invalid transform offsets (scale 0.001-10; opacity -1 to 1).");
+            throw std::runtime_error(
+                "Invalid transform offsets (scale 0.001-10; opacity -1 to 1).");
         }
     } else if (mode == CapturePoses || mode == VisibleInterval) {
         params = actionParams(2);
         if (mode == CapturePoses &&
-            (params[0] < 1 || params[1] < 1 ||
-             params[0] > model.frames.size() || params[1] > model.frames.size() ||
-             std::floor(params[0]) != params[0] || std::floor(params[1]) != params[1] ||
-             params[0] == params[1])) {
-            throw std::runtime_error("Enter two distinct existing frame numbers, neutral then action.");
+            (params[0] < 1 || params[1] < 1 || params[0] > model.frames.size() ||
+             params[1] > model.frames.size() || std::floor(params[0]) != params[0] ||
+             std::floor(params[1]) != params[1] || params[0] == params[1])) {
+            throw std::runtime_error(
+                "Enter two distinct existing frame numbers, neutral then action.");
         }
         if (mode == VisibleInterval &&
             (params[0] < 0 || params[1] > 100 || params[0] >= params[1])) {
@@ -103,7 +112,8 @@ std::vector<mag::SmartEffect> selectedEffects() {
         }
     }
     if (mode == SpriteSequence && targets.size() < 2) {
-        throw std::runtime_error("Ctrl-click or Shift-click at least two sprites in the Sprites list.");
+        throw std::runtime_error(
+            "Ctrl-click or Shift-click at least two sprites in the Sprites list.");
     }
     std::vector<mag::SmartEffect> result;
     for (std::size_t i = 0; i < targets.size(); ++i) {
@@ -133,9 +143,8 @@ std::vector<mag::SmartEffect> selectedEffects() {
                     throw std::runtime_error("Captured neutral poses need nonzero scale.");
                 }
                 effect.reference = a;
-                effect.delta = {b.x - a.x, b.y - a.y, b.rotation - a.rotation,
-                                b.scaleX / a.scaleX, b.scaleY / a.scaleY,
-                                b.opacity - a.opacity};
+                effect.delta = {b.x - a.x,           b.y - a.y,           b.rotation - a.rotation,
+                                b.scaleX / a.scaleX, b.scaleY / a.scaleY, b.opacity - a.opacity};
                 if (effect.delta.scaleX < 0.001f || effect.delta.scaleX > 10 ||
                     effect.delta.scaleY < 0.001f || effect.delta.scaleY > 10 ||
                     std::abs(effect.delta.x) > 1000000 || std::abs(effect.delta.y) > 1000000 ||
@@ -146,7 +155,8 @@ std::vector<mag::SmartEffect> selectedEffects() {
         } else {
             auto base = visibleReference(t, frameIndex);
             if (!base) {
-                throw std::runtime_error("Every target needs a visible pose somewhere in this clip.");
+                throw std::runtime_error(
+                    "Every target needs a visible pose somewhere in this clip.");
             }
             effect.reference = *base;
             switch (mode) {
@@ -202,7 +212,7 @@ void smartPresetChanged() {
         break;
     case CapturePoses:
         set(SmartParams, L"1, " + std::to_wstring(std::min<std::size_t>(
-            model.frames.size(), std::max(2, frameIndex + 1))));
+                                      model.frames.size(), std::max(2, frameIndex + 1))));
         break;
     case VisibleInterval:
         set(SmartParams, L"0, 100");
@@ -234,8 +244,8 @@ void refreshSmartUI() {
         keyed = control.keys.contains(frameIndex);
         labelText = wide(control.name) + L": " +
                     std::to_wstring(static_cast<int>(std::lround(value * 100))) + L"%" +
-                    (keyed ? L" | KEY" : L"") + L" (" +
-                    std::to_wstring(control.effects.size()) + L" targets)";
+                    (keyed ? L" | KEY" : L"") + L" (" + std::to_wstring(control.effects.size()) +
+                    L" targets)";
     }
     set(SmartValueLabel, labelText);
     if (previewIndex < 0) {
@@ -250,15 +260,26 @@ void refreshSmartUI() {
     const bool hasTargets = !targets.empty() && !playing;
     EnableWindow(GetDlgItem(mainWindow, SmartNew), hasTargets);
     EnableWindow(GetDlgItem(mainWindow, SmartLink), i >= 0 && hasTargets);
-    EnableWindow(GetDlgItem(mainWindow, SmartParams), !playing &&
-        (mode == TransformOffsets || mode == CapturePoses || mode == VisibleInterval));
+    EnableWindow(GetDlgItem(mainWindow, SmartParams),
+                 !playing &&
+                     (mode == TransformOffsets || mode == CapturePoses || mode == VisibleInterval));
     std::wstring hint = std::to_wstring(targets.size()) + L" selected | ";
     switch (mode) {
-    case TransformOffsets: hint += L"X, Y, degrees, scale X/Y, opacity offset"; break;
-    case CapturePoses: hint += L"Neutral frame, action frame (existing poses)"; break;
-    case VisibleInterval: hint += L"Visible from %, to %"; break;
-    case SpriteSequence: hint += L"Switch sprites in list order, top to bottom"; break;
-    default: hint += L"Visibility changes across the dial"; break;
+    case TransformOffsets:
+        hint += L"X, Y, degrees, scale X/Y, opacity offset";
+        break;
+    case CapturePoses:
+        hint += L"Neutral frame, action frame (existing poses)";
+        break;
+    case VisibleInterval:
+        hint += L"Visible from %, to %";
+        break;
+    case SpriteSequence:
+        hint += L"Switch sprites in list order, top to bottom";
+        break;
+    default:
+        hint += L"Visibility changes across the dial";
+        break;
     }
     set(SmartHint, hint);
 }
@@ -285,11 +306,13 @@ void smartNew(bool link) {
             }
         }
         if (name.size() > 1024 || std::any_of(name.begin(), name.end(),
-            [](unsigned char c) { return c < 32 || c == 127; })) {
+                                              [](unsigned char c) { return c < 32 || c == 127; })) {
             throw std::runtime_error("Enter a valid smart bone name.");
         }
-        if (std::any_of(controls.begin(), controls.end(), [&](const auto& c) { return c.name == name; })) {
-            throw std::runtime_error("Smart bone name already exists. Use Link target or choose a new name.");
+        if (std::any_of(controls.begin(), controls.end(),
+                        [&](const auto& c) { return c.name == name; })) {
+            throw std::runtime_error(
+                "Smart bone name already exists. Use Link target or choose a new name.");
         }
     }
     // Validate and merge before recording history; the whole selected batch is one action.
@@ -332,7 +355,8 @@ void smartKey() {
     if (i < 0) {
         return;
     }
-    const float value = static_cast<float>(SendDlgItemMessageW(mainWindow, SmartValue, TBM_GETPOS, 0, 0)) / 100;
+    const float value =
+        static_cast<float>(SendDlgItemMessageW(mainWindow, SmartValue, TBM_GETPOS, 0, 0)) / 100;
     clearSmartPreview();
     auto& c = smartControls()[i];
     if (c.keys.contains(frameIndex) && c.keys.at(frameIndex) == value) {
@@ -388,7 +412,8 @@ void smartSlider(UINT code) {
     if (code == TB_THUMBTRACK) {
         previewIndex = i;
         previewAt = frameIndex;
-        previewAmount = static_cast<float>(SendDlgItemMessageW(mainWindow, SmartValue, TBM_GETPOS, 0, 0)) / 100;
+        previewAmount =
+            static_cast<float>(SendDlgItemMessageW(mainWindow, SmartValue, TBM_GETPOS, 0, 0)) / 100;
         refreshSmartUI();
         repaint();
     } else if (code == TB_ENDTRACK || code == TB_LINEUP || code == TB_LINEDOWN ||

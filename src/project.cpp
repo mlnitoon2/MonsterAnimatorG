@@ -337,44 +337,46 @@ std::vector<std::uint8_t> encodeProject(const Project& p, bool fast) {
             }
         }
         if (!c.smart.empty()) {
-            check(c.smart.size() <= 128 &&
-                      c.animation.boneKeys.size() == c.animation.bones.size() &&
-                      c.animation.spriteKeys.size() == c.animation.sprites.size(),
+            check(c.smart.size() <= 128 && c.animation.boneKeys.size() == c.animation.bones.size() &&
+                  c.animation.spriteKeys.size() == c.animation.sprites.size(),
                   "Smart bones require authored tracks");
             Writer smart;
             smart.u32(static_cast<std::uint32_t>(c.smart.size()));
             std::vector<std::string> seen;
             for (const auto& control : c.smart) {
                 check(validName(control.name) &&
-                          std::find(seen.begin(), seen.end(), control.name) == seen.end() &&
-                          !control.effects.empty() && control.effects.size() <= 1024 &&
-                          !control.keys.empty() && control.keys.size() <= c.animation.frames.size(),
+                      std::find(seen.begin(), seen.end(), control.name) == seen.end() &&
+                      !control.effects.empty() && control.effects.size() <= 1024 &&
+                      !control.keys.empty() && control.keys.size() <= c.animation.frames.size(),
                       "Invalid smart bone");
                 seen.push_back(control.name);
                 smart.str(control.name);
                 smart.u32(static_cast<std::uint32_t>(control.keys.size()));
                 for (const auto& [frame, value] : control.keys) {
-                    check(frame < c.animation.frames.size() && std::isfinite(value) && value >= 0 &&
-                              value <= 1,
-                          "Invalid smart bone key");
+                    check(frame < c.animation.frames.size() && std::isfinite(value) &&
+                          value >= 0 && value <= 1, "Invalid smart bone key");
                     smart.u32(static_cast<std::uint32_t>(frame));
                     smart.u32(std::bit_cast<std::uint32_t>(value));
                 }
                 smart.u32(static_cast<std::uint32_t>(control.effects.size()));
                 for (const auto& effect : control.effects) {
-                    check(validName(effect.target) && effect.visibility <= 2 &&
-                              (!effect.bone || effect.visibility == 0) &&
-                              (effect.bone
-                                   ? std::any_of(
-                                         c.animation.bones.begin(), c.animation.bones.end(),
-                                         [&](const auto& b) { return b.name == effect.target; })
-                                   : std::any_of(
-                                         c.animation.sprites.begin(), c.animation.sprites.end(),
-                                         [&](const auto& a) { return a.name == effect.target; })),
+                    check(validName(effect.target) && effect.visibility <= 3 &&
+                          (!effect.bone || effect.visibility == 0) &&
+                          (effect.bone ? std::any_of(c.animation.bones.begin(), c.animation.bones.end(),
+                               [&](const auto& b) { return b.name == effect.target; })
+                                       : std::any_of(c.animation.sprites.begin(), c.animation.sprites.end(),
+                               [&](const auto& a) { return a.name == effect.target; })),
                           "Invalid smart bone target");
                     smart.u32(effect.bone ? 1 : 0);
                     smart.str(effect.target);
                     smart.u32(effect.visibility);
+                    if (effect.visibility == 3) {
+                        check(std::isfinite(effect.rangeStart) && std::isfinite(effect.rangeEnd) &&
+                              effect.rangeStart >= 0 && effect.rangeEnd <= 1 &&
+                              effect.rangeStart < effect.rangeEnd, "Invalid smart visibility interval");
+                        smart.u32(std::bit_cast<std::uint32_t>(effect.rangeStart));
+                        smart.u32(std::bit_cast<std::uint32_t>(effect.rangeEnd));
+                    }
                     for (const auto& pose : {effect.delta, effect.reference}) {
                         for (float v : {pose.x, pose.y, pose.rotation, pose.scaleX, pose.scaleY,
                                         pose.opacity}) {
@@ -384,9 +386,9 @@ std::vector<std::uint8_t> encodeProject(const Project& p, bool fast) {
                         }
                     }
                     check(effect.delta.scaleX >= 0.001f && effect.delta.scaleX <= 10 &&
-                              effect.delta.scaleY >= 0.001f && effect.delta.scaleY <= 10 &&
-                              effect.delta.opacity >= -1 && effect.delta.opacity <= 1 &&
-                              effect.reference.opacity >= 0 && effect.reference.opacity <= 1,
+                          effect.delta.scaleY >= 0.001f && effect.delta.scaleY <= 10 &&
+                          effect.delta.opacity >= -1 && effect.delta.opacity <= 1 &&
+                          effect.reference.opacity >= 0 && effect.reference.opacity <= 1,
                           "Invalid smart bone effect");
                 }
             }
@@ -593,6 +595,10 @@ Project decodeProject(std::span<const std::uint8_t> b) {
                     effect.bone = type != 0;
                     effect.target = smart.str();
                     effect.visibility = smart.u32();
+                    if (effect.visibility == 3) {
+                        effect.rangeStart = std::bit_cast<float>(smart.u32());
+                        effect.rangeEnd = std::bit_cast<float>(smart.u32());
+                    }
                     for (auto* pose : {&effect.delta, &effect.reference}) {
                         for (auto* channel : {&pose->x, &pose->y, &pose->rotation, &pose->scaleX,
                                               &pose->scaleY, &pose->opacity}) {
@@ -715,9 +721,8 @@ void applySmart(const Animation& a, Frame& f, const std::vector<SmartControl>& c
                 std::size_t frame, int previewControl, float previewValue) {
     for (std::size_t i = 0; i < controls.size(); ++i) {
         const auto& control = controls[i];
-        const float value = std::clamp(
-            static_cast<int>(i) == previewControl ? previewValue : smartValue(control, frame), 0.0f,
-            1.0f);
+        const float value = std::clamp(static_cast<int>(i) == previewControl
+                                           ? previewValue : smartValue(control, frame), 0.0f, 1.0f);
         for (const auto& effect : control.effects) {
             if (value == 0 && effect.visibility == 0) {
                 continue;
@@ -738,7 +743,15 @@ void applySmart(const Animation& a, Frame& f, const std::vector<SmartControl>& c
                 auto id = static_cast<std::uint32_t>(def - a.sprites.begin());
                 auto it = std::find_if(f.sprites.begin(), f.sprites.end(),
                                        [&](const auto& p) { return p.sprite == id; });
-                if (it == f.sprites.end() && effect.visibility == 1 && value > 0) {
+                const bool inRange = effect.visibility == 3 && value >= effect.rangeStart &&
+                    (value < effect.rangeEnd || (value == 1 && effect.rangeEnd == 1));
+                if (effect.visibility == 3 && !inRange) {
+                    if (it != f.sprites.end()) {
+                        f.sprites.erase(it);
+                    }
+                    continue;
+                }
+                if (it == f.sprites.end() && ((effect.visibility == 1 && value > 0) || inRange)) {
                     auto where = std::find_if(f.sprites.begin(), f.sprites.end(),
                                               [&](const auto& p) { return p.sprite > id; });
                     it = f.sprites.insert(where, {id, effect.reference});
@@ -757,7 +770,13 @@ void applySmart(const Animation& a, Frame& f, const std::vector<SmartControl>& c
             pose->scaleX *= std::lerp(1.0f, d.scaleX, value);
             pose->scaleY *= std::lerp(1.0f, d.scaleY, value);
             if (effect.visibility == 1) {
-                pose->opacity = value;
+                pose->opacity = effect.reference.opacity * value;
+            } else if (effect.visibility == 3) {
+                // Visibility intervals are discrete. A variant hidden by opacity
+                // rather than by omission must also be made visible in its interval.
+                if (pose->opacity <= 0) {
+                    pose->opacity = effect.reference.opacity;
+                }
             } else if (effect.visibility == 2) {
                 pose->opacity *= 1 - value;
             } else {
@@ -770,10 +789,10 @@ void pruneSmart(Clip& clip) {
     for (auto& c : clip.smart) {
         std::erase_if(c.effects, [&](const auto& effect) {
             return effect.bone
-                       ? std::none_of(clip.animation.bones.begin(), clip.animation.bones.end(),
-                                      [&](const auto& b) { return b.name == effect.target; })
-                       : std::none_of(clip.animation.sprites.begin(), clip.animation.sprites.end(),
-                                      [&](const auto& s) { return s.name == effect.target; });
+                ? std::none_of(clip.animation.bones.begin(), clip.animation.bones.end(),
+                               [&](const auto& b) { return b.name == effect.target; })
+                : std::none_of(clip.animation.sprites.begin(), clip.animation.sprites.end(),
+                               [&](const auto& s) { return s.name == effect.target; });
         });
         c.keys.erase(c.keys.lower_bound(clip.animation.frames.size()), c.keys.end());
         if (c.keys.empty()) {

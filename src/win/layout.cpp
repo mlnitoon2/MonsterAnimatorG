@@ -473,11 +473,11 @@ void setupTooltips() {
         {Apply, L"Apply total frames and FPS. Enter also applies these fields."},
         {ConnectRoots, L"Select the main body root. Connect every other root while retaining the "
                        L"current pose. Undoable."},
-        {SmartNew, L"Create a smart-bone dial from the selected sprite or bone and action preset."},
-        {SmartLink, L"Add or replace the selected target's action on the current dial."},
+        {SmartNew, L"Create a generic action dial for the selected bone or multiple sprites."},
+        {SmartLink, L"Add or replace actions for all selected objects on the current dial."},
         {SmartValue, L"0 = neutral, 100 = full action. Drag to preview; release to key."},
-        {SmartParams, L"Custom action: local X, Y, angle in degrees, X/Y scale multipliers, "
-                      L"opacity offset (-1 to 1)."},
+        {SmartParams, L"Transform: X,Y,degrees,scale X/Y,opacity. Capture: two frame numbers. "
+                      L"Visible interval: start/end percentages. Sequence: no values needed."},
         {QuickBind,
          L"Select <no bone> to detach, or a bone to attach. Keeps the current world pose."},
         {UnbindSprite,
@@ -651,16 +651,16 @@ void createUI() {
     add(SmartSelect, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL);
     edit(SmartName, L"");
     add(SmartPreset, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP);
-    for (auto name : {L"Blink (compress eye)", L"Eyelid reveal", L"Eyelid hide", L"Head squash",
-                      L"Head stretch", L"Custom action"}) {
+    for (auto name : {L"Transform offsets", L"Capture poses", L"Show sprite",
+                      L"Hide sprite", L"Visible interval", L"Sprite sequence"}) {
         SendDlgItemMessageW(mainWindow, SmartPreset, CB_ADDSTRING, 0,
                             reinterpret_cast<LPARAM>(name));
     }
     SendDlgItemMessageW(mainWindow, SmartPreset, CB_SETCURSEL, 0, 0);
     label(SmartHint, L"Select a sprite or bone. New creates a dial; Link adds a target.");
-    edit(SmartParams, L"0, 0, 0, 1, 0.05, 0");
+    edit(SmartParams, L"0, 0, 0, 1, 1, 0");
     button(SmartNew, L"New dial");
-    button(SmartLink, L"Link target");
+    button(SmartLink, L"Link selected");
     label(SmartValueLabel, L"Action: 0%");
     add(SmartValue, TRACKBAR_CLASSW, L"", TBS_HORZ | TBS_NOTICKS | WS_TABSTOP);
     SendDlgItemMessageW(mainWindow, SmartValue, TBM_SETRANGE, TRUE, MAKELPARAM(0, 100));

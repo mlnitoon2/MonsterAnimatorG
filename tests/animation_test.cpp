@@ -67,8 +67,8 @@ int main(int argc, char** argv) {
         auto middle = mag::constrainedFrame(anim, 1, {}, clip.smart);
         auto neutral = mag::constrainedFrame(anim, 0, {}, clip.smart);
         auto full = mag::constrainedFrame(anim, 2, {}, clip.smart);
-        if (neutral.sprites.size() != 1 || full.sprites.size() != 2 || middle.sprites.size() != 2 ||
-            std::abs(middle.sprites[1].pose.opacity - 0.5f) > 1e-5f ||
+        if (neutral.sprites.size() != 1 || full.sprites.size() != 2 ||
+            middle.sprites.size() != 2 || std::abs(middle.sprites[1].pose.opacity - 0.5f) > 1e-5f ||
             std::abs(full.sprites[0].pose.scaleY - 0.15f) > 1e-5f ||
             std::abs(full.bones[1].scaleX - 1.25f) > 1e-5f ||
             std::abs(full.bones[1].scaleY - 0.8f) > 1e-5f ||
@@ -102,6 +102,48 @@ int main(int argc, char** argv) {
         mag::deleteSprite(decoded, 1);
         if (decoded.smart.size() != 1 || decoded.smart.front().effects.size() != 2) {
             return 195;
+        }
+        // Discrete sprite sequence: only the chosen variant exists at each dial value,
+        // including a sprite hidden in the base animation and the exact 100% endpoint.
+        mag::SmartControl sequence;
+        sequence.name = "Sequence";
+        sequence.keys = {{0, 0}, {1, 0.5f}, {2, 1}};
+        mag::SmartEffect first, second;
+        first.target = anim.sprites[0].name;
+        first.visibility = 3;
+        first.rangeEnd = 0.5f;
+        first.reference = anim.frames[0].sprites[0].pose;
+        second.target = anim.sprites[1].name;
+        second.visibility = 3;
+        second.rangeStart = 0.5f;
+        second.reference = {7, 8, 0, 1, 1, 1};
+        sequence.effects = {first, second};
+        mag::Clip seq{"sequence", a};
+        seq.animation = anim;
+        seq.smart = {sequence};
+        // Return to the original authored tracks, since anim was already baked above.
+        mag::bakeSmart(seq);
+        for (std::size_t f = 0; f < 3; ++f) {
+            const auto& sprites = seq.animation.frames[f].sprites;
+            if (sprites.size() != 1 || sprites[0].sprite != (f == 0 ? 0u : 1u)) {
+                return 196;
+            }
+        }
+        // Also restore a sequence member that exists with opacity zero.
+        auto zeroAlpha = anim.frames[0];
+        auto hidden = second.reference;
+        hidden.opacity = 0;
+        zeroAlpha.sprites.push_back({1, hidden});
+        mag::applySmart(anim, zeroAlpha, {sequence}, 1);
+        if (zeroAlpha.sprites.size() != 1 || zeroAlpha.sprites[0].sprite != 1 ||
+            zeroAlpha.sprites[0].pose.opacity != 1) {
+            return 198;
+        }
+        auto sequenceRoundtrip = mag::decodeProject(mag::encodeProject({{seq}, 0}));
+        const auto& restored = sequenceRoundtrip.clips.front().smart.front().effects;
+        if (restored.size() != 2 || restored[0].rangeEnd != 0.5f ||
+            restored[1].rangeStart != 0.5f || restored[1].visibility != 3) {
+            return 197;
         }
     }
     // Smooth tracks share tangents through unevenly spaced intermediate keys.

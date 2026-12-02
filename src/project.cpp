@@ -896,6 +896,125 @@ void bakeSmart(Clip& clip) {
         applySmart(a, a.frames[i], clip.smart, i);
     }
 }
+// An explicitly marked root opts a long chain into FABRIK without changing MAGX.
+// Ordinary foot IK retains the existing analytic two-link solver.
+static std::vector<std::uint32_t> longIKChain(const Animation& a, std::uint32_t tip) {
+    std::vector<std::uint32_t> chain;
+    for (auto id = tip; id != noBone; id = a.bones.at(id).parent) {
+        chain.push_back(id);
+        if (a.bones[id].name.ends_with(" [IK chain]")) {
+            if (chain.size() < 4) {
+                return {};
+            }
+            std::reverse(chain.begin(), chain.end());
+            return chain;
+        }
+    }
+    return {};
+}
+static void solveLongIK(const Animation& a, Frame& f,
+                        const std::vector<std::uint32_t>& chain, float x, float y,
+                        bool reverse) {
+    struct Point {
+        double x, y;
+        Point operator+(Point p) const { return {x + p.x, y + p.y}; }
+        Point operator-(Point p) const { return {x - p.x, y - p.y}; }
+        Point operator*(double n) const { return {x * n, y * n}; }
+        double length() const { return std::hypot(x, y); }
+    };
+    const auto parent = world(a, f, a.bones[chain.front()].parent);
+    const double det = parent.a * parent.d - parent.b * parent.c;
+    check(std::abs(det) > 1e-10, "IK parent transform is singular");
+    auto toLocal = [&](double wx, double wy) -> Point {
+        wx -= parent.x;
+        wy -= parent.y;
+        return {(parent.d * wx - parent.c * wy) / det,
+                (-parent.b * wx + parent.a * wy) / det};
+    };
+    std::vector<Point> points;
+    for (auto id : chain) {
+        const auto m = world(a, f, id);
+        points.push_back(toLocal(m.x, m.y));
+    }
+    const Point target = toLocal(x, y), root = points.front();
+    if (!reverse && (points.back() - target).length() < 0.001) {
+        return;
+    }
+    std::vector<double> lengths;
+    double total = 0;
+    for (std::size_t i = 0; i + 1 < chain.size(); ++i) {
+        const auto& pose = f.bones[chain[i]];
+        check(pose.scaleX > 0.00001f && std::abs(pose.scaleX - pose.scaleY) < 0.00001f,
+              "Long IK requires uniform positive chain-bone scales");
+        const double len = (points[i + 1] - points[i]).length();
+        check(len > 1e-5, "IK bones must have nonzero lengths");
+        lengths.push_back(len);
+        total += len;
+    }
+    auto unit = [](Point p, Point fallback) {
+        const double len = p.length();
+        return len > 1e-10 ? p * (1.0 / len) : fallback;
+    };
+    const Point axis = unit(target - root, unit(points.back() - root, {0, -1}));
+    const Point side{-axis.y, axis.x};
+    const auto original = points;
+    if ((target - root).length() >= total - 1e-6) {
+        for (std::size_t i = 0; i < lengths.size(); ++i) {
+            points[i + 1] = points[i] + axis * lengths[i];
+        }
+    } else {
+        double maxBend = 0;
+        for (std::size_t i = 1; i + 1 < points.size(); ++i) {
+            const auto offset = points[i] - root;
+            const double lateral = offset.x * side.x + offset.y * side.y;
+            maxBend = std::max(maxBend, std::abs(lateral));
+            if (reverse) {
+                points[i] = points[i] - side * (2 * lateral);
+            }
+        }
+        // An initially straight chain cannot fold when target motion is collinear.
+        if (maxBend < total * 0.0001) {
+            for (std::size_t i = 1; i + 1 < points.size(); ++i) {
+                const double t = double(i) / double(points.size() - 1);
+                points[i] = points[i] + side * ((reverse ? -1 : 1) * total * 0.05 *
+                                               std::sin(3.141592653589793 * t));
+            }
+        }
+        for (unsigned iteration = 0; iteration < 96; ++iteration) {
+            points.back() = target;
+            for (std::size_t i = lengths.size(); i-- > 0;) {
+                const Point fallback = unit(original[i] - original[i + 1], axis * -1);
+                points[i] = points[i + 1] +
+                            unit(points[i] - points[i + 1], fallback) * lengths[i];
+            }
+            points.front() = root;
+            for (std::size_t i = 0; i < lengths.size(); ++i) {
+                const Point fallback = unit(original[i + 1] - original[i], axis);
+                points[i + 1] = points[i] +
+                                unit(points[i + 1] - points[i], fallback) * lengths[i];
+            }
+            if ((points.back() - target).length() < 0.01) {
+                break;
+            }
+        }
+    }
+    // Reconstruct joint rotations in parent order, preserving translations and scale.
+    for (std::size_t i = 0; i < lengths.size(); ++i) {
+        const auto id = chain[i], child = chain[i + 1];
+        const auto m = world(a, f, a.bones[id].parent);
+        const double d = m.a * m.d - m.b * m.c;
+        check(std::abs(d) > 1e-10, "IK parent transform is singular");
+        const auto dir = points[i + 1] - points[i];
+        const double wx = parent.a * dir.x + parent.c * dir.y;
+        const double wy = parent.b * dir.x + parent.d * dir.y;
+        const double lx = (m.d * wx - m.c * wy) / d;
+        const double ly = (-m.b * wx + m.a * wy) / d;
+        auto& joint = f.bones[id];
+        const auto& next = f.bones[child];
+        joint.rotation = nearAngle(std::atan2(ly, lx) - std::atan2(next.y, next.x),
+                                   joint.rotation);
+    }
+}
 Frame constrainedFrame(const Animation& a, std::size_t frame,
                        const std::map<std::uint32_t, KeyTrack>& ik,
                        const std::vector<SmartControl>& smart, int previewControl,
@@ -916,6 +1035,11 @@ Frame constrainedFrame(const Animation& a, std::size_t frame,
             auto sample = sampleSegment(keys, prev, next, frame);
             p.x = sample.x;
             p.y = sample.y;
+        }
+        auto chain = longIKChain(a, tip);
+        if (!chain.empty()) {
+            solveLongIK(a, f, chain, p.x, p.y, p.opacity > 0.5f);
+            continue;
         }
         auto solution = solveFrame(a, f, tip, p.x, p.y, p.opacity > 0.5f);
         auto mid = a.bones.at(tip).parent, root = a.bones.at(mid).parent;

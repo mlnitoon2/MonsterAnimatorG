@@ -566,6 +566,37 @@ int main(int argc, char** argv) {
         std::abs(far.middle.rotation) > 0.001f) {
         return 36;
     }
+    // Marked chains solve all joints, but the master and end-joint rotation stay authored.
+    {
+        mag::Animation neck;
+        neck.bones = {{"master", mag::noBone}, {"neck [IK chain]", 0}};
+        for (unsigned i = 2; i <= 7; ++i) {
+            neck.bones.push_back({"joint" + std::to_string(i), i - 1});
+        }
+        mag::Frame pose;
+        pose.bones = {mag::Pose{30, 90}, mag::Pose{}};
+        for (unsigned i = 2; i <= 7; ++i) {
+            pose.bones.push_back(mag::Pose{0, -10});
+        }
+        pose.bones.back().rotation = 0.3f;
+        neck.frames = {pose};
+        for (auto target : {mag::Pose{55, 50, 0, 1, 1, 0},
+                            mag::Pose{30, 55, 0, 1, 1, 0},
+                            mag::Pose{30, 55, 0, 1, 1, 1}}) {
+            auto solved = mag::constrainedFrame(neck, 0, {{7, {{0, target}}}});
+            auto end = mag::footTarget(neck, solved, 7);
+            if (std::hypot(end.x - target.x, end.y - target.y) > 0.08f ||
+                solved.bones[0].rotation != 0 || solved.bones.back().rotation != 0.3f) {
+                return 211;
+            }
+        }
+        const mag::Pose farTarget{30, -100, 0, 1, 1, 0};
+        auto solved = mag::constrainedFrame(neck, 0, {{7, {{0, farTarget}}}});
+        auto end = mag::footTarget(neck, solved, 7);
+        if (std::hypot(end.x - 30, end.y - 30) > 0.01f) {
+            return 212;
+        }
+    }
     // Every previous project signature, and the internal payload wrapper, is rejected.
     for (unsigned version = 1; version <= 9; ++version) {
         auto old = bundle;

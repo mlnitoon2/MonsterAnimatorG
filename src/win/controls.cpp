@@ -246,7 +246,7 @@ void refreshTabPaint() {
     }
 }
 void repaint() {
-    set(RigTitle, boneMode       ? L"CANVAS / Add joints; click joint to choose parent"
+    set(RigTitle, boneMode       ? L"CANVAS / Add chain; click an existing joint to branch"
                   : ikMode       ? L"CANVAS / Place IK target"
                   : rigOffsets() ? L"RIG OFFSETS / Adjust joints and artwork"
                                  : L"POSE / Drag limb to rotate; root to move");

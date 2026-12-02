@@ -185,6 +185,9 @@ void createBone(POINT point) {
     boneKeys.back().curves[0] = {mag::Ease::SmoothBezier};
     renameBone = true;
     boneIndex = static_cast<int>(model.bones.size() - 1);
+    // Each new joint extends the chain from the previous one. Explicitly
+    // choosing an existing joint or None starts a branch or a new root.
+    placementParent = model.bones.back().name;
     dirty = true;
     set(NameField, wide(model.bones.back().name));
     refreshLists();
@@ -193,9 +196,8 @@ void createBone(POINT point) {
         scenePage = 2;
         relayout();
     }
-    status(L"Bone created. Placement parent remains " +
-           (placementParent.empty() ? std::wstring(L"None (root)") : wide(placementParent)) +
-           L". Click an existing joint or choose a parent to change it.");
+    status(L"Joint created. Next point connects to " + wide(placementParent) +
+           L". Click an existing joint to branch, or choose None (root) for a new chain.");
 }
 
 void setFollow(bool clear) {

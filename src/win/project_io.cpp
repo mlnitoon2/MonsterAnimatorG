@@ -15,6 +15,20 @@ void activateClip(std::uint32_t index, bool keepWorkspace) {
     auto selectedBone = boneIndex >= 0 && boneIndex < static_cast<int>(model.bones.size())
                             ? model.bones[boneIndex].name
                             : std::string{};
+    // If undo removes the active chain tip, continue from its nearest surviving ancestor.
+    std::vector<std::string> placementAncestors;
+    if (keepWorkspace && savedBoneMode && !placementParent.empty()) {
+        auto it = std::find_if(model.bones.begin(), model.bones.end(),
+                               [&](const auto& b) { return b.name == placementParent; });
+        if (it != model.bones.end()) {
+            auto parent = static_cast<std::uint32_t>(it - model.bones.begin());
+            while (parent != mag::noBone && parent < model.bones.size() &&
+                   placementAncestors.size() < model.bones.size()) {
+                placementAncestors.push_back(model.bones[parent].name);
+                parent = model.bones[parent].parent;
+            }
+        }
+    }
     auto selectedSprite = spriteIndex >= 0 && spriteIndex < static_cast<int>(model.sprites.size())
                               ? model.sprites[spriteIndex].name
                               : std::string{};
@@ -102,6 +116,21 @@ void activateClip(std::uint32_t index, bool keepWorkspace) {
         for (int i = 0; i < static_cast<int>(model.bones.size()); ++i) {
             if (model.bones[i].name == selectedBone) {
                 boneIndex = i;
+            }
+        }
+        if (savedBoneMode && !placementAncestors.empty()) {
+            placementParent.clear();
+            for (const auto& name : placementAncestors) {
+                auto it = std::find_if(model.bones.begin(), model.bones.end(),
+                                       [&](const auto& b) { return b.name == name; });
+                if (it != model.bones.end()) {
+                    placementParent = name;
+                    if (boneIndex < 0) {
+                        boneIndex = static_cast<int>(it - model.bones.begin());
+                        renameBone = true;
+                    }
+                    break;
+                }
             }
         }
         for (int i = 0; i < static_cast<int>(model.sprites.size()); ++i) {

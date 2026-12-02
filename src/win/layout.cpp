@@ -103,7 +103,7 @@ void layout(int w, int h) {
     p(RigTitle, rx, top - 1, rw, 24);
     p(AtlasTitle, bx, top - 1, browser, 24);
     set(AtlasTitle, showSheet ? L"SPRITE SHEET" : L"SCENE");
-    set(RigTitle, boneMode       ? L"CANVAS / Add joints; click joint to choose parent"
+    set(RigTitle, boneMode       ? L"CANVAS / Add chain; click an existing joint to branch"
                   : ikMode       ? L"CANVAS / Place IK target"
                   : rigOffsets() ? L"RIG OFFSETS / Adjust joints and artwork"
                                  : L"POSE / Drag limb to rotate; root to move");
@@ -463,7 +463,8 @@ void setupTooltips() {
         {RelinkAtlas, L"Select a texture path and locate a replacement with matching dimensions."},
         {CropTool, L"Drag a rectangle on the sprite sheet to create a sprite."},
         {Recrop, L"Replace the selected sprite crop without changing its animation keys."},
-        {BoneTool, L"Click the rig viewport to create a joint under the selected parent."},
+        {BoneTool, L"Click successive points to extend a bone chain. Click an existing joint "
+                   L"to branch or choose None (root) to start a separate chain."},
         {Attach, L"Bind selected sprite to selected bone; choose No parent to unbind."},
         {SpriteList,
          L"Ctrl-click to toggle sprites; Shift-click to select a range. Use Hide Key or "

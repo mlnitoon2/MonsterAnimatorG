@@ -448,27 +448,45 @@ int smokeTest(HWND w, const fs::path& fixture) {
     };
     createBone(at(0.3f, 0.3f));
     createBone(at(0.6f, 0.3f));
-    if (model.bones.size() != 2 || model.bones[1].parent != mag::noBone) {
+    if (model.bones.size() != 2 || model.bones[0].parent != mag::noBone ||
+        model.bones[1].parent != 0 || placementParent != model.bones[1].name ||
+        SendDlgItemMessageW(w, BoneParentSelect, CB_GETCURSEL, 0, 0) != 2) {
         return 119;
     }
+    // Branch from the first joint, then continue from the new chain tip.
     placementParent = model.bones[0].name;
     createBone(at(0.3f, 0.6f));
     createBone(at(0.6f, 0.6f));
-    if (model.bones[2].parent != 0 || model.bones[3].parent != 0) {
+    if (model.bones[2].parent != 0 || model.bones[3].parent != 2 ||
+        placementParent != model.bones[3].name) {
         return 120;
     }
     rigZoom.zoom = 1.75f;
     rigZoom.x = 17;
     restoreHistory(false);
-    if (model.bones.size() != 3 || !boneMode || placementParent != model.bones[0].name ||
+    if (model.bones.size() != 3 || !boneMode || placementParent != model.bones[2].name ||
         rigZoom.zoom != 1.75f || rigZoom.x != 17) {
         return 121;
     }
     stage = rigRect();
     createBone(at(0.5f, 0.5f));
-    if (model.bones.size() != 4 || model.bones.back().parent != 0) {
+    if (model.bones.size() != 4 || model.bones.back().parent != 2) {
         return 122;
     }
+    // Explicit root selection starts an independent chain. Keep the later
+    // pose tests' original topology (one separate root and two siblings).
+    placementParent.clear();
+    createBone(at(0.4f, 0.4f));
+    if (model.bones.back().parent != mag::noBone) {
+        return 234;
+    }
+    restoreHistory(false);
+    auto next = savedProject();
+    auto& clip = next.clips[next.active];
+    mag::reparentBone(clip, 1, mag::noBone);
+    mag::reparentBone(clip, 3, 0);
+    project = std::move(next);
+    activateClip(project.active, true);
     // Actual canvas gesture at a later frame: attached artwork follows its moved parent,
     // creates a key, and undo restores the original pose.
     model.atlases.push_back({"gfx/monsters/1_sheet.png", 2, 1});

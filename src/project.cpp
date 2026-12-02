@@ -912,15 +912,22 @@ static std::vector<std::uint32_t> longIKChain(const Animation& a, std::uint32_t 
     }
     return {};
 }
-static void solveLongIK(const Animation& a, Frame& f,
-                        const std::vector<std::uint32_t>& chain, float x, float y,
-                        bool reverse) {
+static void solveLongIK(const Animation& a, Frame& f, const std::vector<std::uint32_t>& chain,
+                        float x, float y, bool reverse) {
     struct Point {
         double x, y;
-        Point operator+(Point p) const { return {x + p.x, y + p.y}; }
-        Point operator-(Point p) const { return {x - p.x, y - p.y}; }
-        Point operator*(double n) const { return {x * n, y * n}; }
-        double length() const { return std::hypot(x, y); }
+        Point operator+(Point p) const {
+            return {x + p.x, y + p.y};
+        }
+        Point operator-(Point p) const {
+            return {x - p.x, y - p.y};
+        }
+        Point operator*(double n) const {
+            return {x * n, y * n};
+        }
+        double length() const {
+            return std::hypot(x, y);
+        }
     };
     const auto parent = world(a, f, a.bones[chain.front()].parent);
     const double det = parent.a * parent.d - parent.b * parent.c;
@@ -928,8 +935,7 @@ static void solveLongIK(const Animation& a, Frame& f,
     auto toLocal = [&](double wx, double wy) -> Point {
         wx -= parent.x;
         wy -= parent.y;
-        return {(parent.d * wx - parent.c * wy) / det,
-                (-parent.b * wx + parent.a * wy) / det};
+        return {(parent.d * wx - parent.c * wy) / det, (-parent.b * wx + parent.a * wy) / det};
     };
     std::vector<Point> points;
     for (auto id : chain) {
@@ -977,21 +983,19 @@ static void solveLongIK(const Animation& a, Frame& f,
             for (std::size_t i = 1; i + 1 < points.size(); ++i) {
                 const double t = double(i) / double(points.size() - 1);
                 points[i] = points[i] + side * ((reverse ? -1 : 1) * total * 0.05 *
-                                               std::sin(3.141592653589793 * t));
+                                                std::sin(3.141592653589793 * t));
             }
         }
         for (unsigned iteration = 0; iteration < 96; ++iteration) {
             points.back() = target;
             for (std::size_t i = lengths.size(); i-- > 0;) {
                 const Point fallback = unit(original[i] - original[i + 1], axis * -1);
-                points[i] = points[i + 1] +
-                            unit(points[i] - points[i + 1], fallback) * lengths[i];
+                points[i] = points[i + 1] + unit(points[i] - points[i + 1], fallback) * lengths[i];
             }
             points.front() = root;
             for (std::size_t i = 0; i < lengths.size(); ++i) {
                 const Point fallback = unit(original[i + 1] - original[i], axis);
-                points[i + 1] = points[i] +
-                                unit(points[i + 1] - points[i], fallback) * lengths[i];
+                points[i + 1] = points[i] + unit(points[i + 1] - points[i], fallback) * lengths[i];
             }
             if ((points.back() - target).length() < 0.01) {
                 break;
@@ -1011,8 +1015,7 @@ static void solveLongIK(const Animation& a, Frame& f,
         const double ly = (-m.b * wx + m.a * wy) / d;
         auto& joint = f.bones[id];
         const auto& next = f.bones[child];
-        joint.rotation = nearAngle(std::atan2(ly, lx) - std::atan2(next.y, next.x),
-                                   joint.rotation);
+        joint.rotation = nearAngle(std::atan2(ly, lx) - std::atan2(next.y, next.x), joint.rotation);
     }
 }
 Frame constrainedFrame(const Animation& a, std::size_t frame,

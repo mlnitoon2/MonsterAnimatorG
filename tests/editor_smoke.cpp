@@ -908,10 +908,9 @@ int smokeTest(HWND w, const fs::path& fixture) {
     newTarget.x += 15;
     ikTracks[3][30] = newTarget;
     addClip(false);
-    if (!ikTracks.contains(3) || ikTracks.at(3).size() != 1 ||
-        !ikTracks.at(3).at(0) ||
-        std::hypot(ikTracks.at(3).at(0)->x - newTarget.x,
-                   ikTracks.at(3).at(0)->y - newTarget.y) > 0.001f) {
+    if (!ikTracks.contains(3) || ikTracks.at(3).size() != 1 || !ikTracks.at(3).at(0) ||
+        std::hypot(ikTracks.at(3).at(0)->x - newTarget.x, ikTracks.at(3).at(0)->y - newTarget.y) >
+            0.001f) {
         return 213;
     }
     // Releasing an anchor before adding another clip must not reactivate it.

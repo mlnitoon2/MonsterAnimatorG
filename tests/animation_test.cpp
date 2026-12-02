@@ -580,8 +580,7 @@ int main(int argc, char** argv) {
         }
         pose.bones.back().rotation = 0.3f;
         neck.frames = {pose};
-        for (auto target : {mag::Pose{55, 50, 0, 1, 1, 0},
-                            mag::Pose{30, 55, 0, 1, 1, 0},
+        for (auto target : {mag::Pose{55, 50, 0, 1, 1, 0}, mag::Pose{30, 55, 0, 1, 1, 0},
                             mag::Pose{30, 55, 0, 1, 1, 1}}) {
             auto solved = mag::constrainedFrame(neck, 0, {{7, {{0, target}}}});
             auto end = mag::footTarget(neck, solved, 7);

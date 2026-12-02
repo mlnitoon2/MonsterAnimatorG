@@ -31,7 +31,7 @@ struct SmartEffect {
     std::string target;
     Pose delta{0, 0, 0, 1, 1, 0}; // local offsets, scale multipliers, opacity offset
     std::uint32_t visibility = 0; // 0 normal, 1 reveal, 2 hide
-    Pose reference; // fallback pose for a hidden eyelid
+    Pose reference;               // fallback pose for a hidden eyelid
 };
 struct SmartControl {
     std::string name;
@@ -78,8 +78,8 @@ void pruneSmart(Clip& clip);
 void bakeSmart(Clip& clip);
 Frame constrainedFrame(const Animation& a, std::size_t frame,
                        const std::map<std::uint32_t, KeyTrack>& ik,
-                       const std::vector<SmartControl>& smart = {},
-                       int previewControl = -1, float previewValue = 0);
+                       const std::vector<SmartControl>& smart = {}, int previewControl = -1,
+                       float previewValue = 0);
 void bakeIK(Animation& a, const std::map<std::uint32_t, KeyTrack>& ik);
 void trimIKTrack(KeyTrack& keys, std::size_t count);
 void syncSharedRig(Project& p, std::uint32_t source);

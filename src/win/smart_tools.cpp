@@ -6,17 +6,24 @@ namespace {
 int previewIndex = -1, previewAt = -1;
 float previewAmount = 0;
 int selectedDial() {
-    const auto index = static_cast<int>(SendDlgItemMessageW(mainWindow, SmartSelect, CB_GETCURSEL, 0, 0));
+    const auto index =
+        static_cast<int>(SendDlgItemMessageW(mainWindow, SmartSelect, CB_GETCURSEL, 0, 0));
     return index >= 0 && index < static_cast<int>(smartControls().size()) ? index : -1;
 }
 std::wstring presetName(int i) {
     switch (i) {
-    case 0: return L"Blink";
-    case 1: return L"Eyelid reveal";
-    case 2: return L"Eyelid hide";
-    case 3: return L"Head squash";
-    case 4: return L"Head stretch";
-    default: return L"Action";
+    case 0:
+        return L"Blink";
+    case 1:
+        return L"Eyelid reveal";
+    case 2:
+        return L"Eyelid hide";
+    case 3:
+        return L"Head squash";
+    case 4:
+        return L"Head stretch";
+    default:
+        return L"Action";
     }
 }
 int presetIndex() {
@@ -36,7 +43,8 @@ mag::SmartEffect selectedEffect() {
     auto& p = effect.delta;
     float angle = 0;
     if (!(in >> p.x >> p.y >> angle >> p.scaleX >> p.scaleY >> p.opacity)) {
-        throw std::runtime_error("Enter six action values: X, Y, degrees, scale X, scale Y, opacity.");
+        throw std::runtime_error(
+            "Enter six action values: X, Y, degrees, scale X, scale Y, opacity.");
     }
     in >> std::ws;
     if (!in.eof() || !std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(angle) ||
@@ -44,7 +52,8 @@ mag::SmartEffect selectedEffect() {
         std::abs(p.x) > 1000000 || std::abs(p.y) > 1000000 || std::abs(angle) > 3600 ||
         p.scaleX < 0.001f || p.scaleX > 10 || p.scaleY < 0.001f || p.scaleY > 10 ||
         p.opacity < -1 || p.opacity > 1) {
-        throw std::runtime_error("Invalid smart bone parameters (scale 0.001-10, opacity -1 to 1).");
+        throw std::runtime_error(
+            "Invalid smart bone parameters (scale 0.001-10, opacity -1 to 1).");
     }
     p.rotation = angle * pi / 180;
     const auto preset = presetIndex();
@@ -89,12 +98,22 @@ void clearSmartPreview() {
 void smartPresetChanged() {
     const auto preset = presetIndex();
     switch (preset) {
-    case 0: set(SmartParams, L"0, 0, 0, 1, 0.05, 0"); break;
+    case 0:
+        set(SmartParams, L"0, 0, 0, 1, 0.05, 0");
+        break;
     case 1:
-    case 2: set(SmartParams, L"0, 0, 0, 1, 1, 0"); break;
-    case 3: set(SmartParams, L"0, 0, 0, 1.25, 0.8, 0"); break;
-    case 4: set(SmartParams, L"0, 0, 0, 0.8, 1.25, 0"); break;
-    default: set(SmartParams, L"0, 0, 0, 1, 1, 0"); break;
+    case 2:
+        set(SmartParams, L"0, 0, 0, 1, 1, 0");
+        break;
+    case 3:
+        set(SmartParams, L"0, 0, 0, 1.25, 0.8, 0");
+        break;
+    case 4:
+        set(SmartParams, L"0, 0, 0, 0.8, 1.25, 0");
+        break;
+    default:
+        set(SmartParams, L"0, 0, 0, 1, 1, 0");
+        break;
     }
 }
 void refreshSmartUI() {
@@ -118,8 +137,8 @@ void refreshSmartUI() {
         keyed = control.keys.contains(frameIndex);
         labelText = wide(control.name) + L": " +
                     std::to_wstring(static_cast<int>(std::lround(value * 100))) + L"%" +
-                    (keyed ? L" | KEY" : L"") + L" (" +
-                    std::to_wstring(control.effects.size()) + L" targets)";
+                    (keyed ? L" | KEY" : L"") + L" (" + std::to_wstring(control.effects.size()) +
+                    L" targets)";
     }
     set(SmartValueLabel, labelText);
     if (previewIndex < 0) {
@@ -132,9 +151,10 @@ void refreshSmartUI() {
     EnableWindow(GetDlgItem(mainWindow, SmartDeleteKey), i >= 0 && keyed && !playing);
     EnableWindow(GetDlgItem(mainWindow, SmartNew), target.has_value() && !playing);
     EnableWindow(GetDlgItem(mainWindow, SmartLink), i >= 0 && target.has_value() && !playing);
-    set(SmartHint, target ? L"Target: " + wide(target->bone ? model.bones[target->index].name
-                                                         : model.sprites[target->index].name)
-                            + L" | X, Y, degrees, scale X/Y, opacity"
+    set(SmartHint, target ? L"Target: " +
+                                wide(target->bone ? model.bones[target->index].name
+                                                  : model.sprites[target->index].name) +
+                                L" | X, Y, degrees, scale X/Y, opacity"
                           : L"Select a sprite or bone. New creates a dial; Link adds a target.");
 }
 void smartNew(bool link) {
@@ -154,11 +174,13 @@ void smartNew(bool link) {
             name = utf8(presetName(presetIndex())) + " - " + effect.target;
         }
         if (name.size() > 1024 || std::any_of(name.begin(), name.end(),
-            [](unsigned char c) { return c < 32 || c == 127; })) {
+                                              [](unsigned char c) { return c < 32 || c == 127; })) {
             throw std::runtime_error("Enter a valid smart bone name.");
         }
-        if (std::any_of(controls.begin(), controls.end(), [&](const auto& c) { return c.name == name; })) {
-            throw std::runtime_error("Smart bone name already exists. Use Link target or choose a new name.");
+        if (std::any_of(controls.begin(), controls.end(),
+                        [&](const auto& c) { return c.name == name; })) {
+            throw std::runtime_error(
+                "Smart bone name already exists. Use Link target or choose a new name.");
         }
     }
     remember();
@@ -195,7 +217,8 @@ void smartKey() {
     if (i < 0) {
         return;
     }
-    const float value = static_cast<float>(SendDlgItemMessageW(mainWindow, SmartValue, TBM_GETPOS, 0, 0)) / 100;
+    const float value =
+        static_cast<float>(SendDlgItemMessageW(mainWindow, SmartValue, TBM_GETPOS, 0, 0)) / 100;
     clearSmartPreview();
     auto& c = smartControls()[i];
     if (c.keys.contains(frameIndex) && c.keys.at(frameIndex) == value) {
@@ -251,7 +274,8 @@ void smartSlider(UINT code) {
     if (code == TB_THUMBTRACK) {
         previewIndex = i;
         previewAt = frameIndex;
-        previewAmount = static_cast<float>(SendDlgItemMessageW(mainWindow, SmartValue, TBM_GETPOS, 0, 0)) / 100;
+        previewAmount =
+            static_cast<float>(SendDlgItemMessageW(mainWindow, SmartValue, TBM_GETPOS, 0, 0)) / 100;
         refreshSmartUI();
         repaint();
     } else if (code == TB_ENDTRACK || code == TB_LINEUP || code == TB_LINEDOWN ||

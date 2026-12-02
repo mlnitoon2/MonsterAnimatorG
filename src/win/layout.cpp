@@ -651,8 +651,8 @@ void createUI() {
     add(SmartSelect, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL);
     edit(SmartName, L"");
     add(SmartPreset, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP);
-    for (auto name : {L"Blink (compress eye)", L"Eyelid reveal", L"Eyelid hide",
-                      L"Head squash", L"Head stretch", L"Custom action"}) {
+    for (auto name : {L"Blink (compress eye)", L"Eyelid reveal", L"Eyelid hide", L"Head squash",
+                      L"Head stretch", L"Custom action"}) {
         SendDlgItemMessageW(mainWindow, SmartPreset, CB_ADDSTRING, 0,
                             reinterpret_cast<LPARAM>(name));
     }

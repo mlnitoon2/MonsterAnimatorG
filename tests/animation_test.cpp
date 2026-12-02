@@ -67,8 +67,8 @@ int main(int argc, char** argv) {
         auto middle = mag::constrainedFrame(anim, 1, {}, clip.smart);
         auto neutral = mag::constrainedFrame(anim, 0, {}, clip.smart);
         auto full = mag::constrainedFrame(anim, 2, {}, clip.smart);
-        if (neutral.sprites.size() != 1 || full.sprites.size() != 2 ||
-            middle.sprites.size() != 2 || std::abs(middle.sprites[1].pose.opacity - 0.5f) > 1e-5f ||
+        if (neutral.sprites.size() != 1 || full.sprites.size() != 2 || middle.sprites.size() != 2 ||
+            std::abs(middle.sprites[1].pose.opacity - 0.5f) > 1e-5f ||
             std::abs(full.sprites[0].pose.scaleY - 0.15f) > 1e-5f ||
             std::abs(full.bones[1].scaleX - 1.25f) > 1e-5f ||
             std::abs(full.bones[1].scaleY - 0.8f) > 1e-5f ||

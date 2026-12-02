@@ -316,7 +316,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                         SendMessageW(list, LB_SETCARETINDEX, row, FALSE);
                     }
                     boneIndex = selection(BoneList) - 1;
-                    if (boneMode) {
+                    if (boneMode && autoConnectBones()) {
                         placementParent =
                             boneIndex >= 0 ? model.bones[boneIndex].name : std::string{};
                         SendDlgItemMessageW(w, BoneParentSelect, CB_SETCURSEL, boneIndex + 1, 0);
@@ -346,6 +346,13 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 }
                 darkTheme = IsDlgButtonChecked(w, DarkTheme) == BST_CHECKED;
                 applyTheme();
+                break;
+            case BoneAutoConnect:
+                placementParent.clear();
+                refreshLists();
+                repaint();
+                status(autoConnectBones() ? L"Auto-connect on. Click a joint to branch or place a new root."
+                                          : L"Auto-connect off. New bones are independent.");
                 break;
             case SmartNew:
                 smartNew(false);
@@ -674,7 +681,9 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 relayout();
                 SendDlgItemMessageW(w, MeshEdit, CB_SETCURSEL, 0, 0);
                 ikMode = false;
-                if (!boneMode) {
+                if (!autoConnectBones()) {
+                    placementParent.clear();
+                } else if (!boneMode) {
                     placementParent =
                         renameBone && boneIndex >= 0 ? model.bones[boneIndex].name : std::string{};
                 }
@@ -969,16 +978,18 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                         nearest = i;
                     }
                 }
-                if (nearest >= 0) {
+                const bool independent = (wp & MK_CONTROL) != 0;
+                if (nearest >= 0 && !independent) {
                     boneIndex = nearest;
                     renameBone = true;
-                    placementParent = model.bones[nearest].name;
+                    placementParent = autoConnectBones() ? model.bones[nearest].name : std::string{};
                     refreshLists();
                     refreshTimeline();
-                    set(NameField, wide(placementParent));
-                    status(L"Placement parent: " + wide(placementParent));
+                    set(NameField, wide(model.bones[nearest].name));
+                    status(autoConnectBones() ? L"Placement parent: " + wide(placementParent)
+                                              : L"Joint selected. Auto-connect is off.");
                 } else {
-                    createBone(p);
+                    createBone(p, independent);
                 }
             } else if (PtInRect(&rigView, p)) {
                 if (!beginDrag(p)) {

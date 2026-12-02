@@ -246,7 +246,8 @@ void refreshTabPaint() {
     }
 }
 void repaint() {
-    set(RigTitle, boneMode       ? L"CANVAS / Add chain; click an existing joint to branch"
+    set(RigTitle, boneMode       ? (autoConnectBones() ? L"CANVAS / Add chain; Ctrl-click for new root"
+                                                        : L"CANVAS / Add independent bones")
                   : ikMode       ? L"CANVAS / Place IK target"
                   : rigOffsets() ? L"RIG OFFSETS / Adjust joints and artwork"
                                  : L"POSE / Drag limb to rotate; root to move");
@@ -478,6 +479,7 @@ void refreshLists() {
                spriteIndex < 0 ? -1 : static_cast<int>(model.sprites.size()) - 1 - spriteIndex);
     updateList(BoneList, bones, boneIndex + 1);
     updateList(BoneParentSelect, parents, parentSelection, true);
+    EnableWindow(GetDlgItem(mainWindow, BoneParentSelect), autoConnectBones());
 }
 
 } // namespace magwin

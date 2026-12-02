@@ -221,6 +221,7 @@ enum Id {
     LayerFront,
     LayerBottom,
     BoneParentSelect,
+    BoneAutoConnect,
     FollowBind,
     FollowClear,
     FollowAxis,
@@ -535,7 +536,8 @@ bool canCrop();
 void trimExisting();
 void createSprite();
 std::vector<Affine> worldBones(const mag::Frame& f);
-void createBone(POINT point);
+bool autoConnectBones();
+void createBone(POINT point, bool independent = false);
 void writeKey(mag::Target target, std::optional<mag::Pose> pose);
 void flipSelected(bool horizontal);
 float fieldFloat(int id, float lower, float upper);

@@ -475,12 +475,25 @@ int smokeTest(HWND w, const fs::path& fixture) {
     }
     // Explicit root selection starts an independent chain. Keep the later
     // pose tests' original topology (one separate root and two siblings).
-    placementParent.clear();
-    createBone(at(0.4f, 0.4f));
-    if (model.bones.back().parent != mag::noBone) {
+    createBone(at(0.4f, 0.4f), true);
+    if (model.bones.back().parent != mag::noBone ||
+        placementParent != model.bones.back().name) {
         return 234;
     }
     restoreHistory(false);
+    // Turning off Auto-connect permits multiple independent roots even when
+    // a previous chain parent was selected.
+    CheckDlgButton(w, BoneAutoConnect, BST_UNCHECKED);
+    placementParent = model.bones[0].name;
+    createBone(at(0.4f, 0.4f));
+    createBone(at(0.7f, 0.4f));
+    if (model.bones.size() != 6 || model.bones[4].parent != mag::noBone ||
+        model.bones[5].parent != mag::noBone || !placementParent.empty()) {
+        return 235;
+    }
+    restoreHistory(false);
+    restoreHistory(false);
+    CheckDlgButton(w, BoneAutoConnect, BST_CHECKED);
     auto next = savedProject();
     auto& clip = next.clips[next.active];
     mag::reparentBone(clip, 1, mag::noBone);

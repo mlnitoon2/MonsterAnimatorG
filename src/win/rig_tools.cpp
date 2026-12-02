@@ -143,7 +143,10 @@ std::vector<Affine> worldBones(const mag::Frame& f) {
     }
     return world;
 }
-void createBone(POINT point) {
+bool autoConnectBones() {
+    return IsDlgButtonChecked(mainWindow, BoneAutoConnect) == BST_CHECKED;
+}
+void createBone(POINT point, bool independent) {
     auto r = rigRect();
     if (!contains(r, point)) {
         return;
@@ -154,11 +157,14 @@ void createBone(POINT point) {
             mag::maxPayload / 2) {
         throw std::runtime_error("Bone limit reached.");
     }
+    const bool chain = autoConnectBones();
     auto parent = mag::noBone;
-    for (std::uint32_t i = 0; i < model.bones.size(); ++i) {
-        if (model.bones[i].name == placementParent) {
-            parent = i;
-            break;
+    if (chain && !independent) {
+        for (std::uint32_t i = 0; i < model.bones.size(); ++i) {
+            if (model.bones[i].name == placementParent) {
+                parent = i;
+                break;
+            }
         }
     }
     PointF p{(point.x - r.X) * model.width / r.Width, (point.y - r.Y) * model.height / r.Height};
@@ -187,7 +193,7 @@ void createBone(POINT point) {
     boneIndex = static_cast<int>(model.bones.size() - 1);
     // Each new joint extends the chain from the previous one. Explicitly
     // choosing an existing joint or None starts a branch or a new root.
-    placementParent = model.bones.back().name;
+    placementParent = chain ? model.bones.back().name : std::string{};
     dirty = true;
     set(NameField, wide(model.bones.back().name));
     refreshLists();
@@ -196,8 +202,9 @@ void createBone(POINT point) {
         scenePage = 2;
         relayout();
     }
-    status(L"Joint created. Next point connects to " + wide(placementParent) +
-           L". Click an existing joint to branch, or choose None (root) for a new chain.");
+    status(chain ? L"Next point connects to " + wide(placementParent) +
+                       L". Ctrl-click to start a new root."
+                 : L"Independent bone created. Enable Auto-connect to create chains.");
 }
 
 void setFollow(bool clear) {

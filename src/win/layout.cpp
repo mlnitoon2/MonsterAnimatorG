@@ -103,7 +103,8 @@ void layout(int w, int h) {
     p(RigTitle, rx, top - 1, rw, 24);
     p(AtlasTitle, bx, top - 1, browser, 24);
     set(AtlasTitle, showSheet ? L"SPRITE SHEET" : L"SCENE");
-    set(RigTitle, boneMode       ? L"CANVAS / Add chain; click an existing joint to branch"
+    set(RigTitle, boneMode       ? (autoConnectBones() ? L"CANVAS / Add chain; Ctrl-click for new root"
+                                                        : L"CANVAS / Add independent bones")
                   : ikMode       ? L"CANVAS / Place IK target"
                   : rigOffsets() ? L"RIG OFFSETS / Adjust joints and artwork"
                                  : L"POSE / Drag limb to rotate; root to move");
@@ -112,7 +113,7 @@ void layout(int w, int h) {
     p(SceneTextures, bx, sy, bw, 26);
     p(SceneSprites, bx + bw + 4, sy, bw, 26);
     p(SceneBones, bx + 2 * bw + 8, sy, browser - 2 * bw - 8, 26);
-    int ly = sy + 32, foot = scenePage == 1 ? 94 : 32;
+    int ly = sy + 32, foot = scenePage == 1 ? 94 : scenePage == 2 ? 60 : 32;
     int lh = std::max(24, bottom - ly - foot);
     p(scenePage == 0 ? AtlasList : scenePage == 1 ? SpriteList : BoneList, bx, ly, browser, lh);
     if (scenePage == 0) {
@@ -127,6 +128,7 @@ void layout(int w, int h) {
         p(LayerBack, bx + half + 4, bottom - 58, browser - half - 4, 27);
         p(SceneDuplicate, bx, bottom - 27, browser, 27);
     } else {
+        p(BoneAutoConnect, bx, bottom - 55, browser, 24);
         p(BoneParentSelect, bx, bottom - 27, browser, 220);
     }
     // Inspector pages. The scene lists remain available on the other side.
@@ -492,7 +494,7 @@ void setupTooltips() {
         {PlaceTool, L"Return to normal posing (V or Escape). Drag to key transforms; Ctrl-resize "
                     L"from the center, Shift-resize proportionally."},
         {BoneParentSelect,
-         L"Choose the parent for subsequent new bones. New joints do not change this selection."},
+         L"Choose a chain's starting parent. With Auto-connect on, new joints advance it."},
         {FollowBind, L"Select shadow sprite, then body bone. Follows translation only; X-only "
                      L"keeps shadow on ground."},
         {FollowClear, L"Remove translation follow while retaining the current position."},
@@ -818,6 +820,8 @@ void createUI() {
     label(BoneLabel, L"Bone hierarchy");
     list(BoneList);
     add(BoneParentSelect, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP);
+    add(BoneAutoConnect, L"BUTTON", L"Auto-connect bones", WS_TABSTOP | BS_AUTOCHECKBOX);
+    CheckDlgButton(mainWindow, BoneAutoConnect, BST_CHECKED);
     add(FollowAxis, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP);
     for (auto title : {L"Follow X only (ground shadow)", L"Follow X and Y"}) {
         SendDlgItemMessageW(mainWindow, FollowAxis, CB_ADDSTRING, 0,

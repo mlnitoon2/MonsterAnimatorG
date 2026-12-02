@@ -421,7 +421,9 @@ bool beginDrag(POINT point) {
         // Keep selection on the actual joint. A torso endpoint is a lever for
         // its incoming body segment; knees and terminal joints rotate locally.
         // Ctrl explicitly requests local joint rotation even at a torso endpoint.
-        if (jointHit && target->bone && model.bones[target->index].parent != mag::noBone) {
+        if (jointHit && target->bone && smartTranslationDriver(target->index)) {
+            handleMode = 0;
+        } else if (jointHit && target->bone && model.bones[target->index].parent != mag::noBone) {
             auto parent = model.bones[target->index].parent;
             if (!localRotation &&
                 (bodyEndpoint(target->index) || terminalArtworkEndpoint(target->index))) {
@@ -476,7 +478,8 @@ bool beginDrag(POINT point) {
                     : (GetKeyState(VK_CONTROL) & 0x8000) ? 2
                     : editOffsets                        ? 0
                                   : static_cast<int>(std::clamp<LRESULT>(mode, 0, 2));
-    if (!editOffsets && target->bone && model.bones[target->index].parent != mag::noBone &&
+    if (!editOffsets && target->bone && !smartTranslationDriver(target->index) &&
+        model.bones[target->index].parent != mag::noBone &&
         (dragTransform == 0 || dragTransform == 3)) {
         dragTransform = 1;
     }

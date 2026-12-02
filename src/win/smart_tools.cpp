@@ -327,7 +327,8 @@ void refreshSmartUI() {
     std::wstring labelText = L"Action: 0%";
     if (i >= 0) {
         const auto& control = smartControls()[i];
-        value = previewIndex == i ? previewAmount : mag::smartValue(control, frameIndex);
+        value = previewIndex == i ? previewAmount :
+            mag::smartDriverValue(model, model.frames.at(frameIndex), control, frameIndex);
         keyed = control.keys.contains(frameIndex);
         labelText = wide(control.name) + L": " +
                     std::to_wstring(static_cast<int>(std::lround(value * 100))) + L"%" +
@@ -356,10 +357,16 @@ void refreshSmartUI() {
         }
         fieldsContext = std::move(context);
     }
-    for (int id : {SmartValue, SmartRemove}) {
-        EnableWindow(GetDlgItem(mainWindow, id), i >= 0 && !playing);
-    }
-    EnableWindow(GetDlgItem(mainWindow, SmartDeleteKey), i >= 0 && keyed && !playing);
+    const bool driven = i >= 0 && !smartControls()[i].driverBone.empty();
+    EnableWindow(GetDlgItem(mainWindow, SmartValue), i >= 0 && !driven && !playing);
+    EnableWindow(GetDlgItem(mainWindow, SmartRemove), i >= 0 && !playing);
+    EnableWindow(GetDlgItem(mainWindow, SmartDeleteKey), i >= 0 && !driven && keyed && !playing);
+    const auto selected = selectedTarget();
+    EnableWindow(GetDlgItem(mainWindow, SmartDriverBind),
+                 i >= 0 && selected && selected->bone && !playing);
+    EnableWindow(GetDlgItem(mainWindow, SmartDriverClear), driven && !playing);
+    set(SmartDriverLabel, driven ? L"Driver: " + wide(smartControls()[i].driverBone) +
+        L" | Move/rotate bone to animate" : L"Bone driver: select axis and distance, then choose a bone");
     const bool hasTargets = !targets.empty() && !playing;
     EnableWindow(GetDlgItem(mainWindow, SmartNew), hasTargets);
     EnableWindow(GetDlgItem(mainWindow, SmartLink), i >= 0 && hasTargets);
@@ -457,9 +464,60 @@ void smartNew(bool link) {
     repaint();
     status(L"Smart bone ready. Move to a frame, then drag the action dial to key it.");
 }
-void smartKey() {
+bool smartTranslationDriver(std::uint32_t bone) {
+    if (project.clips.empty() || bone >= model.bones.size()) {
+        return false;
+    }
+    return std::any_of(smartControls().begin(), smartControls().end(), [&](const auto& c) {
+        return c.driverAxis < 2 && c.driverBone == model.bones[bone].name;
+    });
+}
+void smartBindDriver(bool clear) {
     const auto i = selectedDial();
     if (i < 0) {
+        return;
+    }
+    auto& control = smartControls()[i];
+    if (clear) {
+        if (control.driverBone.empty()) {
+            return;
+        }
+        remember();
+        control.driverBone.clear();
+    } else {
+        auto t = selectedTarget();
+        if (!t || !t->bone) {
+            throw std::runtime_error("Select the controller bone first.");
+        }
+        const auto& name = model.bones[t->index].name;
+        if (std::any_of(control.effects.begin(), control.effects.end(), [&](const auto& e) {
+                return e.bone && e.target == name;
+            })) {
+            throw std::runtime_error("Use a separate controller bone, not a bone affected by this dial.");
+        }
+        const int axis = static_cast<int>(SendDlgItemMessageW(mainWindow, SmartDriverAxis, CB_GETCURSEL, 0, 0));
+        float span = fieldFloat(SmartDriverSpan, -100000, 100000);
+        if (axis < 0 || axis > 2 || std::abs(span) < 0.01f) {
+            throw std::runtime_error("Choose a driver axis and a nonzero distance or angle.");
+        }
+        const auto& p = model.frames.at(frameIndex).bones.at(t->index);
+        const float neutral = axis == 0 ? p.x : axis == 1 ? p.y : p.rotation;
+        remember();
+        control.driverBone = name;
+        control.driverAxis = static_cast<std::uint32_t>(axis);
+        control.driverNeutral = neutral;
+        control.driverSpan = axis == 2 ? span * pi / 180 : span;
+    }
+    clearSmartPreview();
+    dirty = true;
+    refreshSmartUI();
+    refreshHistory();
+    repaint();
+    status(clear ? L"Bone driver removed." : L"Bone driver linked. Move the controller in Pose mode.");
+}
+void smartKey() {
+    const auto i = selectedDial();
+    if (i < 0 || !smartControls()[i].driverBone.empty()) {
         return;
     }
     const float value =
@@ -513,7 +571,7 @@ void smartRemove() {
 }
 void smartSlider(UINT code, UINT position) {
     const auto i = selectedDial();
-    if (i < 0 || playing) {
+    if (i < 0 || playing || !smartControls()[i].driverBone.empty()) {
         return;
     }
     if (code == TB_THUMBTRACK) {

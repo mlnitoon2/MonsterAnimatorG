@@ -398,6 +398,29 @@ std::vector<std::uint8_t> encodeProject(const Project& p, bool fast) {
                           "Invalid smart bone effect");
                 }
             }
+            // Optional driver extension inside SMT1; runtime readers skip the blob.
+            if (std::any_of(c.smart.begin(), c.smart.end(),
+                            [](const auto& control) { return !control.driverBone.empty(); })) {
+                smart.u32(0x31565244); // DRV1
+                smart.u32(static_cast<std::uint32_t>(c.smart.size()));
+                for (const auto& control : c.smart) {
+                    smart.u32(control.driverBone.empty() ? 0 : 1);
+                    if (control.driverBone.empty()) {
+                        continue;
+                    }
+                    check(control.driverAxis <= 2 &&
+                              std::isfinite(control.driverNeutral) &&
+                              std::isfinite(control.driverSpan) &&
+                              std::abs(control.driverSpan) >= 0.0001f &&
+                              std::any_of(c.animation.bones.begin(), c.animation.bones.end(),
+                                          [&](const auto& b) { return b.name == control.driverBone; }),
+                          "Invalid smart bone driver");
+                    smart.str(control.driverBone);
+                    smart.u32(control.driverAxis);
+                    smart.u32(std::bit_cast<std::uint32_t>(control.driverNeutral));
+                    smart.u32(std::bit_cast<std::uint32_t>(control.driverSpan));
+                }
+            }
             meta.u32(0x31544d53); // SMT1: editor-only smart bone data
             meta.blob(smart.data);
         }
@@ -615,6 +638,22 @@ Project decodeProject(std::span<const std::uint8_t> b) {
                 }
                 clip.smart.push_back(std::move(control));
             }
+            if (smart.pos != smart.data.size()) {
+                check(smart.u32() == 0x31565244 && smart.u32() == n, "Invalid smart drivers");
+                for (auto& control : clip.smart) {
+                    auto present = smart.u32();
+                    check(present <= 1);
+                    if (present) {
+                        control.driverBone = smart.str();
+                        control.driverAxis = smart.u32();
+                        control.driverNeutral = std::bit_cast<float>(smart.u32());
+                        control.driverSpan = std::bit_cast<float>(smart.u32());
+                        check(control.driverAxis <= 2 && std::isfinite(control.driverNeutral) &&
+                              std::isfinite(control.driverSpan) &&
+                              std::abs(control.driverSpan) >= 0.0001f);
+                    }
+                }
+            }
             check(smart.pos == smart.data.size());
         }
         check(reader.pos == metadata.size());
@@ -723,14 +762,35 @@ float smartValue(const SmartControl& control, std::size_t frame) {
     return std::lerp(prev->second, next->second, u * u * (3 - 2 * u));
 }
 
+float smartDriverValue(const Animation& a, const Frame& f, const SmartControl& control,
+                       std::size_t frame) {
+    if (control.driverBone.empty()) {
+        return smartValue(control, frame);
+    }
+    auto it = std::find_if(a.bones.begin(), a.bones.end(),
+                           [&](const auto& b) { return b.name == control.driverBone; });
+    if (it == a.bones.end() || std::abs(control.driverSpan) < 0.0001f) {
+        return 0;
+    }
+    const auto& p = f.bones.at(it - a.bones.begin());
+    const float channel = control.driverAxis == 0 ? p.x :
+                          control.driverAxis == 1 ? p.y : p.rotation;
+    return std::clamp((channel - control.driverNeutral) / control.driverSpan, -1.0f, 1.0f);
+}
 void applySmart(const Animation& a, Frame& f, const std::vector<SmartControl>& controls,
                 std::size_t frame, int previewControl, float previewValue) {
+    // Sample all driver channels before applying effects, avoiding order-dependent feedback.
+    std::vector<float> values;
+    values.reserve(controls.size());
+    for (std::size_t i = 0; i < controls.size(); ++i) {
+        values.push_back(static_cast<int>(i) == previewControl ? previewValue :
+                         smartDriverValue(a, f, controls[i], frame));
+    }
     for (std::size_t i = 0; i < controls.size(); ++i) {
         const auto& control = controls[i];
-        const float value = std::clamp(
-            static_cast<int>(i) == previewControl ? previewValue : smartValue(control, frame), 0.0f,
-            1.0f);
         for (const auto& effect : control.effects) {
+            const float value = std::clamp(values[i],
+                effect.visibility == 0 && !control.driverBone.empty() ? -1.0f : 0.0f, 1.0f);
             if (value == 0 && effect.visibility == 0) {
                 continue;
             }
@@ -775,8 +835,10 @@ void applySmart(const Animation& a, Frame& f, const std::vector<SmartControl>& c
             pose->x += d.x * value;
             pose->y += d.y * value;
             pose->rotation += d.rotation * value;
-            pose->scaleX *= std::lerp(1.0f, d.scaleX, value);
-            pose->scaleY *= std::lerp(1.0f, d.scaleY, value);
+            pose->scaleX *= value < 0 ? std::lerp(1.0f, 1.0f / d.scaleX, -value)
+                                     : std::lerp(1.0f, d.scaleX, value);
+            pose->scaleY *= value < 0 ? std::lerp(1.0f, 1.0f / d.scaleY, -value)
+                                     : std::lerp(1.0f, d.scaleY, value);
             if (effect.visibility == 1) {
                 pose->opacity = effect.reference.opacity * value;
             } else if (effect.visibility == 3) {
@@ -795,6 +857,11 @@ void applySmart(const Animation& a, Frame& f, const std::vector<SmartControl>& c
 }
 void pruneSmart(Clip& clip) {
     for (auto& c : clip.smart) {
+        if (!c.driverBone.empty() &&
+            std::none_of(clip.animation.bones.begin(), clip.animation.bones.end(),
+                         [&](const auto& b) { return b.name == c.driverBone; })) {
+            c.driverBone.clear();
+        }
         std::erase_if(c.effects, [&](const auto& effect) {
             return effect.bone
                        ? std::none_of(clip.animation.bones.begin(), clip.animation.bones.end(),

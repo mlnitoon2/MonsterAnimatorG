@@ -146,6 +146,39 @@ int main(int argc, char** argv) {
             return 197;
         }
     }
+    // A physical bone can drive several independent sprite transforms in both directions.
+    {
+        mag::Clip clip{"driver", a};
+        auto& anim = clip.animation;
+        mag::SmartControl control;
+        control.name = "Controller";
+        control.driverBone = anim.bones[0].name;
+        control.driverSpan = 100;
+        control.driverNeutral = anim.frames[0].bones[0].x;
+        mag::SmartEffect effect;
+        effect.target = anim.sprites[0].name;
+        effect.delta.rotation = 0.5f;
+        control.effects.push_back(effect);
+        clip.smart.push_back(control);
+        auto f = anim.frames[0];
+        const auto original = f.sprites[0].pose.rotation;
+        f.bones[0].x = control.driverNeutral + 100;
+        mag::applySmart(anim, f, clip.smart, 0);
+        if (std::abs(f.sprites[0].pose.rotation - original - 0.5f) > 0.0001f) {
+            return 240;
+        }
+        f = anim.frames[0];
+        f.bones[0].x = control.driverNeutral - 100;
+        mag::applySmart(anim, f, clip.smart, 0);
+        if (std::abs(f.sprites[0].pose.rotation - original + 0.5f) > 0.0001f) {
+            return 241;
+        }
+        auto restored = mag::decodeProject(mag::encodeProject({{clip}, 0}));
+        if (restored.clips[0].smart[0].driverBone != control.driverBone ||
+            restored.clips[0].smart[0].driverSpan != 100) {
+            return 242;
+        }
+    }
     // Smooth tracks share tangents through unevenly spaced intermediate keys.
     mag::KeyTrack smooth{{0, mag::Pose{}},
                          {20, mag::Pose{20, 10, 0.5f, 1, 1, 1}},

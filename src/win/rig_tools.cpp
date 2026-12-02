@@ -472,6 +472,9 @@ void renameSelected() {
         }
         auto old = model.bones[boneIndex].name;
         for (auto& control : smartControls()) {
+            if (control.driverBone == old) {
+                control.driverBone = value;
+            }
             for (auto& effect : control.effects) {
                 if (effect.bone && effect.target == old) {
                     effect.target = value;

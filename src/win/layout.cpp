@@ -229,6 +229,10 @@ void layout(int w, int h) {
         }
         pair(SmartNew, SmartLink);
         one(SmartRemove);
+        lab(SmartDriverLabel, 38);
+        combo(SmartDriverAxis);
+        one(SmartDriverSpan);
+        pair(SmartDriverBind, SmartDriverClear);
         lab(BindingLabel, 42);
         one(Attach);
         lab(FollowLabel, 35);
@@ -687,6 +691,16 @@ void createUI() {
     SendDlgItemMessageW(mainWindow, SmartValue, TBM_SETRANGE, TRUE, MAKELPARAM(0, 100));
     button(SmartDeleteKey, L"Delete key");
     button(SmartRemove, L"Remove dial");
+    label(SmartDriverLabel, L"Bone driver (optional)");
+    add(SmartDriverAxis, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP);
+    for (auto name : {L"Local X movement", L"Local Y movement", L"Local rotation (degrees)"}) {
+        SendDlgItemMessageW(mainWindow, SmartDriverAxis, CB_ADDSTRING, 0,
+                            reinterpret_cast<LPARAM>(name));
+    }
+    SendDlgItemMessageW(mainWindow, SmartDriverAxis, CB_SETCURSEL, 0, 0);
+    edit(SmartDriverSpan, L"100");
+    button(SmartDriverBind, L"Use selected bone");
+    button(SmartDriverClear, L"Unlink driver");
     for (int id : {PanelTitle, SceneTitle, ClipSettingsTitle, AudioSection, AssetSection,
                    ViewSection, ExpressionSection}) {
         SendDlgItemMessageW(mainWindow, id, WM_SETFONT, reinterpret_cast<WPARAM>(headingFont),

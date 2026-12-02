@@ -266,6 +266,7 @@ enum Id {
     SmartKey,
     SmartDeleteKey,
     SmartRemove,
+    SmartDriverAxis, SmartDriverSpan, SmartDriverLabel, SmartDriverBind, SmartDriverClear,
     SquashSlider,
     CheckUpdates,
     CleanBakedKeys
@@ -477,6 +478,8 @@ void smartNew(bool link);
 void smartKey();
 void smartDeleteKey();
 void smartRemove();
+void smartBindDriver(bool clear);
+bool smartTranslationDriver(std::uint32_t bone);
 void smartSlider(UINT code, UINT position);
 void smartAutoEdit();
 void smartFieldsChanged();

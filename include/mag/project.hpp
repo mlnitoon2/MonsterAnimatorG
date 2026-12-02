@@ -38,6 +38,9 @@ struct SmartControl {
     std::string name;
     std::vector<SmartEffect> effects;
     std::map<std::size_t, float> keys{{0, 0}};
+    std::string driverBone;
+    std::uint32_t driverAxis = 0; // 0 = X, 1 = Y, 2 = rotation
+    float driverNeutral = 0, driverSpan = 100;
 };
 struct Clip {
     std::string name;
@@ -73,6 +76,8 @@ struct IKResult {
 IKResult solveIK(const Animation& animation, std::size_t frame, std::uint32_t tip, float targetX,
                  float targetY, bool reverse);
 float smartValue(const SmartControl& control, std::size_t frame);
+float smartDriverValue(const Animation& a, const Frame& f, const SmartControl& control,
+                       std::size_t frame);
 void applySmart(const Animation& a, Frame& f, const std::vector<SmartControl>& controls,
                 std::size_t frame, int previewControl = -1, float previewValue = 0);
 void pruneSmart(Clip& clip);

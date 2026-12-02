@@ -141,6 +141,24 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         }
         case WM_COMMAND: {
             const auto id = LOWORD(wp), code = HIWORD(wp);
+            // Commit an edited pose field on focus loss, not on every keystroke.
+            // Capture the original text so merely visiting a field never creates a key.
+            if (id == PosX || id == PosY || id == Angle || id == ScaleX ||
+                id == ScaleY || id == Opacity) {
+                static int focusedPoseField = -1;
+                static std::wstring originalText;
+                if (code == EN_SETFOCUS) {
+                    focusedPoseField = id;
+                    originalText = textOf(id);
+                } else if (code == EN_KILLFOCUS && focusedPoseField == id) {
+                    focusedPoseField = -1;
+                    if (inspectorPage == 0 && !playing && selectedTarget() &&
+                        IsWindowEnabled(GetDlgItem(w, id)) && textOf(id) != originalText) {
+                        setKey();
+                    }
+                }
+                return 0;
+            }
             if (code == BN_CLICKED && id >= SceneTextures && id <= PanelSetup) {
                 if (id <= SceneBones) {
                     scenePage = id - SceneTextures;
@@ -149,6 +167,9 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                     inspectorOffset = 0;
                     if (inspectorPage == 0 || inspectorPage == 1) {
                         enterPoseMode();
+                    }
+                    if (inspectorPage == 2) {
+                        refreshSmartUI();
                     }
                     if (inspectorPage != 3) {
                         SendDlgItemMessageW(w, MeshEdit, CB_SETCURSEL, 0, 0);
@@ -201,6 +222,15 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             }
             if (id == SmartPreset && code == CBN_SELCHANGE) {
                 smartPresetChanged();
+                relayout();
+                return 0;
+            }
+            if (id >= SmartX && id <= SmartOpacity) {
+                if (code == EN_CHANGE) {
+                    smartFieldsChanged();
+                } else if (code == EN_KILLFOCUS) {
+                    smartAutoEdit();
+                }
                 return 0;
             }
             if (id == QuickBind && code == CBN_SELCHANGE) {
@@ -764,7 +794,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 syncTimelineScroll();
                 repaint();
             } else if (reinterpret_cast<HWND>(lp) == GetDlgItem(w, SmartValue)) {
-                smartSlider(LOWORD(wp));
+                smartSlider(LOWORD(wp), HIWORD(wp));
                 return 0;
             } else if (reinterpret_cast<HWND>(lp) == GetDlgItem(w, SquashSlider)) {
                 if (LOWORD(wp) == TB_ENDTRACK || LOWORD(wp) == TB_LINEUP ||

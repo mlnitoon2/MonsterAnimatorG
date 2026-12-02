@@ -5,6 +5,11 @@ namespace magwin {
 namespace {
 int previewIndex = -1, previewAt = -1;
 float previewAmount = 0;
+bool loadingFields = false;
+bool fieldsDirty = false;
+const int transformFields[] = {SmartX, SmartY, SmartAngle, SmartScaleX, SmartScaleY, SmartOpacity};
+std::wstring fieldsContext;
+
 int selectedDial() {
     const auto index =
         static_cast<int>(SendDlgItemMessageW(mainWindow, SmartSelect, CB_GETCURSEL, 0, 0));
@@ -79,6 +84,54 @@ std::vector<float> actionParams(std::size_t count) {
     }
     return values;
 }
+mag::Pose readTransformFields() {
+    std::vector<float> values;
+    for (int id : transformFields) {
+        std::wistringstream in(textOf(id));
+        float v;
+        if (!(in >> v) || !std::isfinite(v)) {
+            throw std::runtime_error("Enter a valid number in every transform field.");
+        }
+        in >> std::ws;
+        if (!in.eof()) {
+            throw std::runtime_error("Invalid transform number.");
+        }
+        values.push_back(v);
+    }
+    if (std::abs(values[0]) > 1000000 || std::abs(values[1]) > 1000000 ||
+        std::abs(values[2]) > 3600 || values[3] < 0.001f || values[3] > 10 ||
+        values[4] < 0.001f || values[4] > 10 || std::abs(values[5]) > 1) {
+        throw std::runtime_error("Invalid transform offsets (scale 0.001-10; opacity -1 to 1).");
+    }
+    return {values[0], values[1], values[2] * pi / 180, values[3], values[4], values[5]};
+}
+void loadTransformFields(const mag::Pose& p) {
+    loadingFields = true;
+    const float values[] = {p.x, p.y, p.rotation * 180 / pi, p.scaleX, p.scaleY, p.opacity};
+    for (int j = 0; j < 6; ++j) {
+        set(transformFields[j], decimal(values[j]));
+    }
+    loadingFields = false;
+    fieldsDirty = false;
+}
+std::vector<std::size_t> matchingEffects(int i) {
+    std::vector<std::size_t> result;
+    if (i < 0 || !textOf(SmartName).empty()) {
+        return result;
+    }
+    const auto targets = actionTargets();
+    const auto& effects = smartControls()[i].effects;
+    for (std::size_t j = 0; j < effects.size(); ++j) {
+        const auto& e = effects[j];
+        if (e.visibility == 0 && std::any_of(targets.begin(), targets.end(), [&](auto t) {
+                return e.bone == t.bone && e.target ==
+                    (t.bone ? model.bones[t.index].name : model.sprites[t.index].name);
+            })) {
+            result.push_back(j);
+        }
+    }
+    return result;
+}
 std::vector<mag::SmartEffect> selectedEffects() {
     const auto targets = actionTargets();
     if (targets.empty() || targets.size() > 1024) {
@@ -90,13 +143,7 @@ std::vector<mag::SmartEffect> selectedEffects() {
     }
     std::vector<float> params;
     if (mode == TransformOffsets) {
-        params = actionParams(6);
-        if (std::abs(params[0]) > 1000000 || std::abs(params[1]) > 1000000 ||
-            std::abs(params[2]) > 3600 || params[3] < 0.001f || params[3] > 10 ||
-            params[4] < 0.001f || params[4] > 10 || std::abs(params[5]) > 1) {
-            throw std::runtime_error(
-                "Invalid transform offsets (scale 0.001-10; opacity -1 to 1).");
-        }
+        (void)readTransformFields();
     } else if (mode == CapturePoses || mode == VisibleInterval) {
         params = actionParams(2);
         if (mode == CapturePoses &&
@@ -161,8 +208,7 @@ std::vector<mag::SmartEffect> selectedEffects() {
             effect.reference = *base;
             switch (mode) {
             case TransformOffsets:
-                effect.delta = {params[0], params[1], params[2] * pi / 180,
-                                params[3], params[4], params[5]};
+                effect.delta = readTransformFields();
                 break;
             case ShowSprite:
                 effect.visibility = 1;
@@ -205,10 +251,52 @@ std::vector<mag::SmartControl>& smartControls() {
 void clearSmartPreview() {
     previewIndex = previewAt = -1;
 }
+bool smartTransformMode() {
+    return presetIndex() == TransformOffsets;
+}
+void smartFieldsChanged() {
+    if (!loadingFields) {
+        fieldsDirty = true;
+    }
+}
+void smartAutoEdit() {
+    if (loadingFields || !fieldsDirty || !smartTransformMode() || playing) {
+        return;
+    }
+    fieldsDirty = false;
+    const auto i = selectedDial();
+    const auto matches = matchingEffects(i);
+    if (matches.empty()) {
+        return; // Draft for a new dial or unlinked target; do not silently bind it.
+    }
+    const auto p = readTransformFields();
+    auto& effects = smartControls()[i].effects;
+    auto differs = [&](const mag::Pose& d) {
+        return d.x != p.x || d.y != p.y || d.rotation != p.rotation ||
+               d.scaleX != p.scaleX || d.scaleY != p.scaleY || d.opacity != p.opacity;
+    };
+    if (std::none_of(matches.begin(), matches.end(), [&](auto j) {
+            return differs(effects[j].delta);
+        })) {
+        return;
+    }
+    remember();
+    for (auto j : matches) {
+        effects[j].delta = p;
+    }
+    dirty = true;
+    // At neutral the edited action is intentionally not visible; the dial
+    // remains at its current keyed value rather than silently changing animation.
+    refreshSmartUI();
+    refreshHistory();
+    repaint();
+    status(L"Smart bone transform updated automatically. Drag the dial to see its effect.");
+}
 void smartPresetChanged() {
     switch (presetIndex()) {
     case TransformOffsets:
-        set(SmartParams, L"0, 0, 0, 1, 1, 0");
+        fieldsContext.clear();
+        loadTransformFields({0, 0, 0, 1, 1, 0});
         break;
     case CapturePoses:
         set(SmartParams, L"1, " + std::to_wstring(std::min<std::size_t>(
@@ -248,12 +336,28 @@ void refreshSmartUI() {
                     L" targets)";
     }
     set(SmartValueLabel, labelText);
-    if (previewIndex < 0) {
+    if (previewIndex < 0 &&
+        SendDlgItemMessageW(mainWindow, SmartValue, TBM_GETPOS, 0, 0) != std::lround(value * 100)) {
         SendDlgItemMessageW(mainWindow, SmartValue, TBM_SETPOS, TRUE, std::lround(value * 100));
     }
     const auto targets = actionTargets();
     const int mode = presetIndex();
-    for (int id : {SmartValue, SmartKey, SmartRemove}) {
+    const auto matches = matchingEffects(i);
+    if (mode == TransformOffsets) {
+        // Reload the stored definition when the selected dial or linked target
+        // changes. Do not replace an in-progress edit on a routine redraw.
+        std::wstring context = std::to_wstring(project.active) + L":" + std::to_wstring(i);
+        for (auto j : matches) {
+            context += L":" + wide(smartControls()[i].effects[j].target);
+        }
+        if (!matches.empty() && !fieldsDirty) {
+            loadTransformFields(smartControls()[i].effects[matches.front()].delta);
+        } else if (context != fieldsContext && matches.empty()) {
+            fieldsDirty = false;
+        }
+        fieldsContext = std::move(context);
+    }
+    for (int id : {SmartValue, SmartRemove}) {
         EnableWindow(GetDlgItem(mainWindow, id), i >= 0 && !playing);
     }
     EnableWindow(GetDlgItem(mainWindow, SmartDeleteKey), i >= 0 && keyed && !playing);
@@ -266,7 +370,11 @@ void refreshSmartUI() {
     std::wstring hint = std::to_wstring(targets.size()) + L" selected | ";
     switch (mode) {
     case TransformOffsets:
-        hint += L"X, Y, degrees, scale X/Y, opacity offset";
+        if (matches.empty()) {
+            hint += L"Draft: New dial or Link selected";
+        } else {
+            hint += L"Linked transform: edits save automatically";
+        }
         break;
     case CapturePoses:
         hint += L"Neutral frame, action frame (existing poses)";
@@ -404,7 +512,7 @@ void smartRemove() {
     refreshHistory();
     repaint();
 }
-void smartSlider(UINT code) {
+void smartSlider(UINT code, UINT position) {
     const auto i = selectedDial();
     if (i < 0 || playing) {
         return;
@@ -412,12 +520,18 @@ void smartSlider(UINT code) {
     if (code == TB_THUMBTRACK) {
         previewIndex = i;
         previewAt = frameIndex;
-        previewAmount =
-            static_cast<float>(SendDlgItemMessageW(mainWindow, SmartValue, TBM_GETPOS, 0, 0)) / 100;
+        previewAmount = std::clamp(position / 100.0f, 0.0f, 1.0f);
         refreshSmartUI();
         repaint();
+    } else if (code == TB_THUMBPOSITION) {
+        SendDlgItemMessageW(mainWindow, SmartValue, TBM_SETPOS, TRUE, position);
+        smartKey();
     } else if (code == TB_ENDTRACK || code == TB_LINEUP || code == TB_LINEDOWN ||
                code == TB_PAGEUP || code == TB_PAGEDOWN || code == TB_TOP || code == TB_BOTTOM) {
+        if (code == TB_ENDTRACK && previewIndex == i && previewAt == frameIndex) {
+            SendDlgItemMessageW(mainWindow, SmartValue, TBM_SETPOS, TRUE,
+                                std::lround(previewAmount * 100));
+        }
         smartKey();
     }
 }

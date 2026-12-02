@@ -113,6 +113,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             }
             if (msg.wParam == VK_RETURN && editing) {
                 int id = GetDlgCtrlID(GetFocus());
+                if ((id >= SmartX && id <= SmartOpacity) || id == PosX || id == PosY ||
+                    id == Angle || id == ScaleX || id == ScaleY || id == Opacity) {
+                    SetFocus(w); // EN_KILLFOCUS commits an edited value automatically.
+                    continue;
+                }
                 int command = id == FrameCount || id == FPS ? Apply
                               : id == BezierX1 || id == BezierY1 || id == BezierX2 || id == BezierY2
                                   ? ApplyCurve

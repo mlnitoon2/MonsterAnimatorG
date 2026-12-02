@@ -872,6 +872,61 @@ int smokeTest(HWND w, const fs::path& fixture) {
     if (ikTracks.at(3).contains(30)) {
         return 170;
     }
+    // Test the actual smart dial messages and editing an existing linked bone.
+    reset();
+    model.bones = {{"head", mag::noBone}};
+    for (auto& f : model.frames) {
+        f.bones = {mag::Pose{100, 100}};
+    }
+    captureKeys();
+    renameBone = true;
+    boneIndex = 0;
+    inspectorPage = 2;
+    refreshLists();
+    refreshTimeline();
+    SendDlgItemMessageW(w, SmartPreset, CB_SETCURSEL, 0, 0);
+    smartPresetChanged();
+    set(SmartName, L"Action");
+    smartNew(false);
+    if (smartControls().size() != 1 || smartControls()[0].effects[0].target != "head") {
+        return 229;
+    }
+    set(SmartScaleX, L"1.25");
+    set(SmartScaleY, L"0.8");
+    SendMessageW(w, WM_COMMAND, MAKEWPARAM(SmartScaleY, EN_KILLFOCUS),
+                 reinterpret_cast<LPARAM>(GetDlgItem(w, SmartScaleY)));
+    const auto& d = smartControls()[0].effects[0].delta;
+    if (d.scaleX != 1.25f || d.scaleY != 0.8f) {
+        return 230;
+    }
+    frameIndex = 10;
+    refreshTimeline();
+    SendMessageW(w, WM_HSCROLL, MAKEWPARAM(TB_THUMBTRACK, 100),
+                 reinterpret_cast<LPARAM>(GetDlgItem(w, SmartValue)));
+    if (std::abs(previewFrame(10).bones[0].scaleX - 1.25f) > 0.0001f ||
+        smartControls()[0].keys.contains(10)) {
+        return 231;
+    }
+    SendMessageW(w, WM_HSCROLL, MAKEWPARAM(TB_THUMBPOSITION, 100),
+                 reinterpret_cast<LPARAM>(GetDlgItem(w, SmartValue)));
+    SendMessageW(w, WM_HSCROLL, MAKEWPARAM(TB_ENDTRACK, 0),
+                 reinterpret_cast<LPARAM>(GetDlgItem(w, SmartValue)));
+    if (smartControls()[0].keys.at(10) != 1 ||
+        std::abs(previewFrame(10).bones[0].scaleY - 0.8f) > 0.0001f) {
+        return 232;
+    }
+    // Pose inputs commit on focus loss, leaving the smart action intact.
+    inspectorPage = 0;
+    refreshTimeline();
+    SendMessageW(w, WM_COMMAND, MAKEWPARAM(ScaleX, EN_SETFOCUS),
+                 reinterpret_cast<LPARAM>(GetDlgItem(w, ScaleX)));
+    set(ScaleX, L"2");
+    SendMessageW(w, WM_COMMAND, MAKEWPARAM(ScaleX, EN_KILLFOCUS),
+                 reinterpret_cast<LPARAM>(GetDlgItem(w, ScaleX)));
+    if (model.frames[10].bones[0].scaleX != 2 ||
+        std::abs(previewFrame(10).bones[0].scaleX - 2.5f) > 0.0001f) {
+        return 233;
+    }
     return 0;
 }
 

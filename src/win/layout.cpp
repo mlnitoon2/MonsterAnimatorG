@@ -174,7 +174,7 @@ void layout(int w, int h) {
         twoFields(PosX, PosY, PosXLabel, PosYLabel);
         twoFields(Angle, Opacity, AngleLabel, OpacityLabel);
         twoFields(ScaleX, ScaleY, ScaleXLabel, ScaleYLabel);
-        pair(SetKey, DeleteKey);
+        one(DeleteKey);
         lab(SquashLabel);
         one(SquashSlider);
         if (!renameBone) {
@@ -214,11 +214,17 @@ void layout(int w, int h) {
         combo(SmartSelect);
         lab(SmartValueLabel);
         one(SmartValue);
-        pair(SmartKey, SmartDeleteKey);
+        one(SmartDeleteKey);
         one(SmartName);
         combo(SmartPreset);
         lab(SmartHint, 38);
-        one(SmartParams);
+        if (smartTransformMode()) {
+            twoFields(SmartX, SmartY, SmartXLabel, SmartYLabel);
+            twoFields(SmartAngle, SmartOpacity, SmartAngleLabel, SmartOpacityLabel);
+            twoFields(SmartScaleX, SmartScaleY, SmartScaleXLabel, SmartScaleYLabel);
+        } else {
+            one(SmartParams);
+        }
         pair(SmartNew, SmartLink);
         one(SmartRemove);
         lab(BindingLabel, 42);
@@ -475,7 +481,7 @@ void setupTooltips() {
                        L"current pose. Undoable."},
         {SmartNew, L"Create a generic action dial for the selected bone or multiple sprites."},
         {SmartLink, L"Add or replace actions for all selected objects on the current dial."},
-        {SmartValue, L"0 = neutral, 100 = full action. Drag to preview; release to key."},
+        {SmartValue, L"0 = neutral, 100 = full action. Changes automatically record a key."},
         {SmartParams, L"Transform: X,Y,degrees,scale X/Y,opacity. Capture: two frame numbers. "
                       L"Visible interval: start/end percentages. Sequence: no values needed."},
         {QuickBind,
@@ -658,13 +664,24 @@ void createUI() {
     }
     SendDlgItemMessageW(mainWindow, SmartPreset, CB_SETCURSEL, 0, 0);
     label(SmartHint, L"Select a sprite or bone. New creates a dial; Link adds a target.");
-    edit(SmartParams, L"0, 0, 0, 1, 1, 0");
+    edit(SmartParams, L"");
+    label(SmartXLabel, L"X offset");
+    label(SmartYLabel, L"Y offset");
+    label(SmartAngleLabel, L"Rotation (deg)");
+    label(SmartOpacityLabel, L"Opacity offset");
+    label(SmartScaleXLabel, L"Width multiplier");
+    label(SmartScaleYLabel, L"Height multiplier");
+    edit(SmartX, L"0");
+    edit(SmartY, L"0");
+    edit(SmartAngle, L"0");
+    edit(SmartOpacity, L"0");
+    edit(SmartScaleX, L"1");
+    edit(SmartScaleY, L"1");
     button(SmartNew, L"New dial");
     button(SmartLink, L"Link selected");
     label(SmartValueLabel, L"Action: 0%");
     add(SmartValue, TRACKBAR_CLASSW, L"", TBS_HORZ | TBS_NOTICKS | WS_TABSTOP);
     SendDlgItemMessageW(mainWindow, SmartValue, TBM_SETRANGE, TRUE, MAKELPARAM(0, 100));
-    button(SmartKey, L"Set dial key");
     button(SmartDeleteKey, L"Delete key");
     button(SmartRemove, L"Remove dial");
     for (int id : {PanelTitle, SceneTitle, ClipSettingsTitle, AudioSection, AssetSection,

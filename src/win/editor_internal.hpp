@@ -245,6 +245,9 @@ enum Id {
     SmartName,
     SmartPreset,
     SmartParams,
+    SmartX, SmartY, SmartAngle, SmartScaleX, SmartScaleY, SmartOpacity,
+    SmartXLabel, SmartYLabel, SmartAngleLabel, SmartScaleXLabel, SmartScaleYLabel,
+    SmartOpacityLabel,
     SmartHint,
     SmartNew,
     SmartLink,
@@ -464,7 +467,10 @@ void smartNew(bool link);
 void smartKey();
 void smartDeleteKey();
 void smartRemove();
-void smartSlider(UINT code);
+void smartSlider(UINT code, UINT position);
+void smartAutoEdit();
+void smartFieldsChanged();
+bool smartTransformMode();
 void clearSmartPreview();
 mag::Frame smartPreviewFrame(std::size_t frame);
 void refreshTicks();

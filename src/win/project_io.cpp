@@ -186,7 +186,23 @@ void addClip(bool duplicate) {
         c.animation.spriteKeys.clear();
         c.animation.creationdate = 0;
         mag::initialize(c.animation);
-        c.ik.clear();
+        // A new clip starts from the current pose, including active IK targets.
+        // Do not inherit their timeline: sample each anchor at the source playhead.
+        for (auto it = c.ik.begin(); it != c.ik.end();) {
+            auto target = sampledFoot(it->second, frameIndex);
+            if (!target) {
+                it = c.ik.erase(it);
+            } else {
+                it->second = mag::KeyTrack{{0, *target}};
+                it->second.curves[0] = {mag::Ease::SmoothBezier};
+                ++it;
+            }
+        }
+        // Keep the sampled mesh deformation, not out-of-range source keys.
+        for (auto& mesh : c.meshes) {
+            mesh = mag::sampleMesh(mesh, frameIndex);
+            mesh.deformationKeys.clear();
+        }
         for (auto& control : c.smart) {
             const float value = mag::smartValue(control, frameIndex);
             control.keys = {{0, value}};

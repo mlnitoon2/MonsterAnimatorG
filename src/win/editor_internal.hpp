@@ -266,7 +266,11 @@ enum Id {
     SmartKey,
     SmartDeleteKey,
     SmartRemove,
-    SmartDriverAxis, SmartDriverSpan, SmartDriverLabel, SmartDriverBind, SmartDriverClear,
+    SmartDriverAxis,
+    SmartDriverSpan,
+    SmartDriverLabel,
+    SmartDriverBind,
+    SmartDriverClear,
     SquashSlider,
     CheckUpdates,
     CleanBakedKeys

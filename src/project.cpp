@@ -408,12 +408,12 @@ std::vector<std::uint8_t> encodeProject(const Project& p, bool fast) {
                     if (control.driverBone.empty()) {
                         continue;
                     }
-                    check(control.driverAxis <= 2 &&
-                              std::isfinite(control.driverNeutral) &&
+                    check(control.driverAxis <= 2 && std::isfinite(control.driverNeutral) &&
                               std::isfinite(control.driverSpan) &&
                               std::abs(control.driverSpan) >= 0.0001f &&
-                              std::any_of(c.animation.bones.begin(), c.animation.bones.end(),
-                                          [&](const auto& b) { return b.name == control.driverBone; }),
+                              std::any_of(
+                                  c.animation.bones.begin(), c.animation.bones.end(),
+                                  [&](const auto& b) { return b.name == control.driverBone; }),
                           "Invalid smart bone driver");
                     smart.str(control.driverBone);
                     smart.u32(control.driverAxis);
@@ -773,8 +773,9 @@ float smartDriverValue(const Animation& a, const Frame& f, const SmartControl& c
         return 0;
     }
     const auto& p = f.bones.at(it - a.bones.begin());
-    const float channel = control.driverAxis == 0 ? p.x :
-                          control.driverAxis == 1 ? p.y : p.rotation;
+    const float channel = control.driverAxis == 0   ? p.x
+                          : control.driverAxis == 1 ? p.y
+                                                    : p.rotation;
     return std::clamp((channel - control.driverNeutral) / control.driverSpan, -1.0f, 1.0f);
 }
 void applySmart(const Animation& a, Frame& f, const std::vector<SmartControl>& controls,
@@ -783,14 +784,16 @@ void applySmart(const Animation& a, Frame& f, const std::vector<SmartControl>& c
     std::vector<float> values;
     values.reserve(controls.size());
     for (std::size_t i = 0; i < controls.size(); ++i) {
-        values.push_back(static_cast<int>(i) == previewControl ? previewValue :
-                         smartDriverValue(a, f, controls[i], frame));
+        values.push_back(static_cast<int>(i) == previewControl
+                             ? previewValue
+                             : smartDriverValue(a, f, controls[i], frame));
     }
     for (std::size_t i = 0; i < controls.size(); ++i) {
         const auto& control = controls[i];
         for (const auto& effect : control.effects) {
-            const float value = std::clamp(values[i],
-                effect.visibility == 0 && !control.driverBone.empty() ? -1.0f : 0.0f, 1.0f);
+            const float value = std::clamp(
+                values[i], effect.visibility == 0 && !control.driverBone.empty() ? -1.0f : 0.0f,
+                1.0f);
             if (value == 0 && effect.visibility == 0) {
                 continue;
             }
@@ -836,9 +839,9 @@ void applySmart(const Animation& a, Frame& f, const std::vector<SmartControl>& c
             pose->y += d.y * value;
             pose->rotation += d.rotation * value;
             pose->scaleX *= value < 0 ? std::lerp(1.0f, 1.0f / d.scaleX, -value)
-                                     : std::lerp(1.0f, d.scaleX, value);
+                                      : std::lerp(1.0f, d.scaleX, value);
             pose->scaleY *= value < 0 ? std::lerp(1.0f, 1.0f / d.scaleY, -value)
-                                     : std::lerp(1.0f, d.scaleY, value);
+                                      : std::lerp(1.0f, d.scaleY, value);
             if (effect.visibility == 1) {
                 pose->opacity = effect.reference.opacity * value;
             } else if (effect.visibility == 3) {

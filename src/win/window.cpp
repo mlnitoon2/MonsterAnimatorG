@@ -215,8 +215,9 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 return 0;
             }
             if (id == SmartDriverAxis && code == CBN_SELCHANGE) {
-                set(SmartDriverSpan, SendDlgItemMessageW(w, SmartDriverAxis, CB_GETCURSEL, 0, 0) == 2
-                                         ? L"45" : L"100");
+                set(SmartDriverSpan,
+                    SendDlgItemMessageW(w, SmartDriverAxis, CB_GETCURSEL, 0, 0) == 2 ? L"45"
+                                                                                     : L"100");
                 return 0;
             }
             if (id == SmartSelect && code == CBN_SELCHANGE) {

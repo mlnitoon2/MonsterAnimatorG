@@ -196,15 +196,7 @@ void releaseIK() {
     status(L"IK released from current frame until next target key.");
 }
 mag::Frame previewFrame(std::size_t frame) {
-    try {
-        auto f = mag::constrainedFrame(model, frame, ikTracks);
-        mag::applyFollows(model, f, follows);
-        return f;
-    } catch (const std::exception&) {
-        auto f = model.frames.at(frame);
-        mag::applyFollows(model, f, follows);
-        return f;
-    }
+    return smartPreviewFrame(frame);
 }
 
 } // namespace magwin

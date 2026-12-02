@@ -240,6 +240,19 @@ enum Id {
     TimelineScroll,
     ExportMA,
     SquashLabel,
+    SmartTitle,
+    SmartSelect,
+    SmartName,
+    SmartPreset,
+    SmartParams,
+    SmartHint,
+    SmartNew,
+    SmartLink,
+    SmartValue,
+    SmartValueLabel,
+    SmartKey,
+    SmartDeleteKey,
+    SmartRemove,
     SquashSlider,
     CheckUpdates,
     CleanBakedKeys
@@ -444,6 +457,16 @@ void pollAudioImport();
 bool audioImportPending();
 void playAudio();
 void refreshInspector();
+std::vector<mag::SmartControl>& smartControls();
+void refreshSmartUI();
+void smartPresetChanged();
+void smartNew(bool link);
+void smartKey();
+void smartDeleteKey();
+void smartRemove();
+void smartSlider(UINT code);
+void clearSmartPreview();
+mag::Frame smartPreviewFrame(std::size_t frame);
 void refreshTicks();
 void enterPoseMode();
 void showFrame();

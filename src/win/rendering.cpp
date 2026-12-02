@@ -131,7 +131,7 @@ void exportImagesTo(const fs::path& output, bool gif) {
         {
             Graphics g(&bitmap);
             g.Clear(Color(0, 0, 0, 0));
-            renderClean(g, mag::constrainedFrame(model, i, ikTracks), i);
+            renderClean(g, previewFrame(i), i);
         }
         if (gif) {
             Rect r(0, 0, model.width, model.height);

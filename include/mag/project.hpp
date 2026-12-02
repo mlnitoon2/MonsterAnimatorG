@@ -25,6 +25,19 @@ struct FollowBinding {
     float referenceX = 0, referenceY = 0;
     bool horizontalOnly = true;
 };
+// Named virtual smart-bone dial: 0 is neutral, 1 is the authored action.
+struct SmartEffect {
+    bool bone = false;
+    std::string target;
+    Pose delta{0, 0, 0, 1, 1, 0}; // local offsets, scale multipliers, opacity offset
+    std::uint32_t visibility = 0; // 0 normal, 1 reveal, 2 hide
+    Pose reference; // fallback pose for a hidden eyelid
+};
+struct SmartControl {
+    std::string name;
+    std::vector<SmartEffect> effects;
+    std::map<std::size_t, float> keys{{0, 0}};
+};
 struct Clip {
     std::string name;
     Animation animation;
@@ -35,6 +48,7 @@ struct Clip {
     bool sharedRig = false;
     std::vector<MeshBinding> meshes;
     std::vector<FollowBinding> follows;
+    std::vector<SmartControl> smart;
 };
 struct Project {
     std::vector<Clip> clips;
@@ -57,8 +71,15 @@ struct IKResult {
 };
 IKResult solveIK(const Animation& animation, std::size_t frame, std::uint32_t tip, float targetX,
                  float targetY, bool reverse);
+float smartValue(const SmartControl& control, std::size_t frame);
+void applySmart(const Animation& a, Frame& f, const std::vector<SmartControl>& controls,
+                std::size_t frame, int previewControl = -1, float previewValue = 0);
+void pruneSmart(Clip& clip);
+void bakeSmart(Clip& clip);
 Frame constrainedFrame(const Animation& a, std::size_t frame,
-                       const std::map<std::uint32_t, KeyTrack>& ik);
+                       const std::map<std::uint32_t, KeyTrack>& ik,
+                       const std::vector<SmartControl>& smart = {},
+                       int previewControl = -1, float previewValue = 0);
 void bakeIK(Animation& a, const std::map<std::uint32_t, KeyTrack>& ik);
 void trimIKTrack(KeyTrack& keys, std::size_t count);
 void syncSharedRig(Project& p, std::uint32_t source);

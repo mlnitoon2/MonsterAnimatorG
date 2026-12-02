@@ -296,9 +296,8 @@ func load_bytes(data: PackedByteArray, asset_root: String = "res://", clip_name:
 		entry["meshes"] = mesh_data
 		# Translation-follow constraints are baked into sampled sprite poses on export.
 		# The runtime ignores their editor metadata.
-		if m.remaining() > 0:
-			if m.u32() != 0x314c4f46:
-				return _fail("unknown clip metadata")
+		if m.remaining() >= 4 and m.bytes.decode_u32(m.offset) == 0x314c4f46:
+			m.u32()
 			var follow_count := m.u32()
 			if follow_count < 1 or follow_count > 10000:
 				return _fail("invalid follow metadata")
@@ -309,6 +308,13 @@ func load_bytes(data: PackedByteArray, asset_root: String = "res://", clip_name:
 				m.f32()
 				if sprite_name.is_empty() or bone_name.is_empty() or m.u32() > 1 or not m.valid:
 					return _fail("invalid follow binding")
+		# Smart-bone dials are editor-only; their effects are baked into frames.
+		if m.remaining() > 0:
+			if m.u32() != 0x31544d53:
+				return _fail("unknown clip metadata")
+			var smart := m.blob(MAX_PAYLOAD)
+			if smart.size() < 4 or smart.decode_u32(0) < 1 or smart.decode_u32(0) > 128:
+				return _fail("invalid smart bone metadata")
 		if not m.valid or m.remaining() != 0:
 			return _fail("invalid metadata length")
 	# SRC1 is editor-only. Never use absolute source paths to load game textures.

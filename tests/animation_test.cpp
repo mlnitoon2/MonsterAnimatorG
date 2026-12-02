@@ -30,6 +30,80 @@ int main(int argc, char** argv) {
         a.spriteKeys.push_back(mag::captureTrack(a, {false, i}));
     }
     a.boneKeys[0].curves[0] = {mag::Ease::Bezier, mag::Direction::OutIn, 0.2f, -0.5f, 0.8f, 1.5f};
+    // Smart-bone actions are additive to authored poses, reusable across targets,
+    // and are baked exactly once into the runtime frames.
+    {
+        mag::Clip clip{"smart", a};
+        auto& anim = clip.animation;
+        anim.frames.assign(3, a.frames[0]);
+        for (auto& f : anim.frames) {
+            f.bones[1] = {12, 34, 0, 1, 1, 1};
+            f.sprites = {{0, mag::Pose{20, 10, 0, 2, 3, 1}}};
+        }
+        anim.boneKeys.clear();
+        anim.spriteKeys.clear();
+        for (std::uint32_t i = 0; i < anim.bones.size(); ++i) {
+            anim.boneKeys.push_back(mag::captureTrack(anim, {true, i}));
+        }
+        for (std::uint32_t i = 0; i < anim.sprites.size(); ++i) {
+            anim.spriteKeys.push_back(mag::captureTrack(anim, {false, i}));
+        }
+        mag::SmartControl control;
+        control.name = "Blink and squash";
+        control.keys = {{0, 0}, {2, 1}};
+        mag::SmartEffect squash;
+        squash.bone = true;
+        squash.target = anim.bones[1].name;
+        squash.delta = {0, 0, 0, 1.25f, 0.8f, 0};
+        mag::SmartEffect blink;
+        blink.target = anim.sprites[0].name;
+        blink.delta = {0, 0, 0, 1, 0.05f, 0};
+        mag::SmartEffect eyelid;
+        eyelid.target = anim.sprites[1].name;
+        eyelid.visibility = 1;
+        eyelid.reference = {7, 8, 0, 1, 1, 1};
+        control.effects = {squash, blink, eyelid};
+        clip.smart.push_back(control);
+        auto middle = mag::constrainedFrame(anim, 1, {}, clip.smart);
+        auto neutral = mag::constrainedFrame(anim, 0, {}, clip.smart);
+        auto full = mag::constrainedFrame(anim, 2, {}, clip.smart);
+        if (neutral.sprites.size() != 1 || full.sprites.size() != 2 ||
+            middle.sprites.size() != 2 || std::abs(middle.sprites[1].pose.opacity - 0.5f) > 1e-5f ||
+            std::abs(full.sprites[0].pose.scaleY - 0.15f) > 1e-5f ||
+            std::abs(full.bones[1].scaleX - 1.25f) > 1e-5f ||
+            std::abs(full.bones[1].scaleY - 0.8f) > 1e-5f ||
+            anim.frames[2].sprites[0].pose.scaleY != 3) {
+            return 190;
+        }
+        auto preview = mag::constrainedFrame(anim, 0, {}, clip.smart, 0, 1);
+        if (preview.sprites.size() != 2 || preview.sprites[1].pose.opacity != 1 ||
+            clip.smart[0].keys.at(0) != 0) {
+            return 191;
+        }
+        mag::bakeSmart(clip);
+        auto once = clip.animation.frames[2].sprites[0].pose.scaleY;
+        mag::bakeSmart(clip);
+        if (std::abs(once - 0.15f) > 1e-5f ||
+            clip.animation.frames[2].sprites[0].pose.scaleY != once) {
+            return 192;
+        }
+        auto project = mag::decodeProject(mag::encodeProject(mag::Project{{clip}, 0}));
+        auto& decoded = project.clips.front();
+        if (decoded.smart.size() != 1 || decoded.smart.front().effects.size() != 3 ||
+            decoded.smart.front().keys.at(2) != 1 ||
+            decoded.animation.spriteKeys[0].at(0)->scaleY != 3 ||
+            std::abs(decoded.animation.frames[2].sprites[0].pose.scaleY - once) > 1e-5f) {
+            return 193;
+        }
+        mag::bakeSmart(decoded);
+        if (decoded.animation.frames[2].sprites[0].pose.scaleY != once) {
+            return 194;
+        }
+        mag::deleteSprite(decoded, 1);
+        if (decoded.smart.size() != 1 || decoded.smart.front().effects.size() != 2) {
+            return 195;
+        }
+    }
     // Smooth tracks share tangents through unevenly spaced intermediate keys.
     mag::KeyTrack smooth{{0, mag::Pose{}},
                          {20, mag::Pose{20, 10, 0.5f, 1, 1, 1}},

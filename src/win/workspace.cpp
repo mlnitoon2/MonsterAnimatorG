@@ -133,6 +133,7 @@ void refreshClips() {
                    project.clips[project.active].sharedRig ? BST_CHECKED : BST_UNCHECKED);
 }
 void reset() {
+    clearSmartPreview();
     projectDirectory.clear();
     localTextures.clear();
     lastRecovery.clear();

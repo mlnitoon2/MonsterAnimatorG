@@ -212,7 +212,7 @@ MAExportResult writeMA(std::ostream& out, const Clip& clip, const std::vector<st
     std::size_t keyCount = 0;
     for (std::size_t i = 0; i <= total; ++i) {
         const auto sample = i == total ? (loop ? 0 : total - 1) : i;
-        auto f = constrainedFrame(a, sample, clip.ik);
+        auto f = constrainedFrame(a, sample, clip.ik, clip.smart);
         applyFollows(a, f, clip.follows);
         std::vector<Matrix> world;
         std::vector<double> alpha;

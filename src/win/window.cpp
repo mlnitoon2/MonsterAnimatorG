@@ -193,6 +193,16 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 }
                 return 0;
             }
+            if (id == SmartSelect && code == CBN_SELCHANGE) {
+                clearSmartPreview();
+                refreshSmartUI();
+                repaint();
+                return 0;
+            }
+            if (id == SmartPreset && code == CBN_SELCHANGE) {
+                smartPresetChanged();
+                return 0;
+            }
             if (id == QuickBind && code == CBN_SELCHANGE) {
                 auto target = selectedTarget();
                 if (target && !target->bone) {
@@ -306,6 +316,21 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 }
                 darkTheme = IsDlgButtonChecked(w, DarkTheme) == BST_CHECKED;
                 applyTheme();
+                break;
+            case SmartNew:
+                smartNew(false);
+                break;
+            case SmartLink:
+                smartNew(true);
+                break;
+            case SmartKey:
+                smartKey();
+                break;
+            case SmartDeleteKey:
+                smartDeleteKey();
+                break;
+            case SmartRemove:
+                smartRemove();
                 break;
             case Recrop:
                 if (spriteIndex >= 0) {
@@ -738,6 +763,9 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 }
                 syncTimelineScroll();
                 repaint();
+            } else if (reinterpret_cast<HWND>(lp) == GetDlgItem(w, SmartValue)) {
+                smartSlider(LOWORD(wp));
+                return 0;
             } else if (reinterpret_cast<HWND>(lp) == GetDlgItem(w, SquashSlider)) {
                 if (LOWORD(wp) == TB_ENDTRACK || LOWORD(wp) == TB_LINEUP ||
                     LOWORD(wp) == TB_LINEDOWN || LOWORD(wp) == TB_PAGEUP ||

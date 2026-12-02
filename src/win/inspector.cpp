@@ -15,6 +15,9 @@ std::wstring decimal(float v) {
 }
 
 void refreshInspector() {
+    if (inspectorPage == 2) {
+        refreshSmartUI();
+    }
     if (inspectorPage == 0 && poseLayoutBone != renameBone && !layoutBusy) {
         inspectorOffset = 0;
         relayout();

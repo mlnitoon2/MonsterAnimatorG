@@ -4,6 +4,7 @@
 namespace magwin {
 void activateClip(std::uint32_t index, bool keepWorkspace) {
     pausePlayback();
+    clearSmartPreview();
     // Reference audio is session-wide; switching clips must not decode it again.
     auto savedAtlasZoom = atlasZoom, savedRigZoom = rigZoom;
     auto savedFrame = frameIndex, savedScroll = dopeScroll, savedStart = dopeStart,
@@ -157,6 +158,10 @@ void addClip(bool duplicate) {
         c.animation.creationdate = 0;
         mag::initialize(c.animation);
         c.ik.clear();
+        for (auto& control : c.smart) {
+            const float value = mag::smartValue(control, frameIndex);
+            control.keys = {{0, value}};
+        }
     }
     project.clips.push_back(std::move(c));
     activateClip(static_cast<std::uint32_t>(project.clips.size() - 1));
@@ -361,6 +366,13 @@ void applySettings() {
         mesh.deformationKeys.erase(mesh.deformationKeys.lower_bound(count),
                                    mesh.deformationKeys.end());
     }
+    for (auto& control : smartControls()) {
+        control.keys.erase(control.keys.lower_bound(count), control.keys.end());
+        if (control.keys.empty()) {
+            control.keys[0] = 0;
+        }
+    }
+    clearSmartPreview();
     auto last = model.frames.back();
     model.frames.resize(count, last);
     if (dopeSpan > 0) {
@@ -544,6 +556,7 @@ void exportMA() {
     clip.ik = ikTracks;
     clip.follows = follows;
     clip.meshes = meshes;
+    clip.smart = smartControls();
     // The live frame buffer already contains the editor's baked easing and draw order.
     // The MA writer resolves IK and follows on copies of these frames.
     fs::path destination(path);

@@ -462,6 +462,13 @@ void renameSelected() {
             }
         }
         auto old = model.bones[boneIndex].name;
+        for (auto& control : smartControls()) {
+            for (auto& effect : control.effects) {
+                if (effect.bone && effect.target == old) {
+                    effect.target = value;
+                }
+            }
+        }
         if (placementParent == old) {
             placementParent = value;
         }
@@ -489,6 +496,13 @@ void renameSelected() {
             }
         }
         auto old = model.sprites[spriteIndex].name;
+        for (auto& control : smartControls()) {
+            for (auto& effect : control.effects) {
+                if (!effect.bone && effect.target == old) {
+                    effect.target = value;
+                }
+            }
+        }
         for (auto& f : follows) {
             if (f.sprite == old) {
                 f.sprite = value;

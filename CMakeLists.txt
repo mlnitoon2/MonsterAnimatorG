@@ -41,6 +41,7 @@ if(WIN32)
         src/win/rendering.cpp
         src/win/rig_tools.cpp
         src/win/state.cpp
+        src/win/smart_tools.cpp
         src/win/timeline.cpp
         src/win/update_client.cpp
         src/win/window.cpp

@@ -336,6 +336,58 @@ std::vector<std::uint8_t> encodeProject(const Project& p, bool fast) {
                 meta.u32(f.horizontalOnly ? 1 : 0);
             }
         }
+        if (!c.smart.empty()) {
+            check(c.smart.size() <= 128 && c.animation.boneKeys.size() == c.animation.bones.size() &&
+                  c.animation.spriteKeys.size() == c.animation.sprites.size(),
+                  "Smart bones require authored tracks");
+            Writer smart;
+            smart.u32(static_cast<std::uint32_t>(c.smart.size()));
+            std::vector<std::string> seen;
+            for (const auto& control : c.smart) {
+                check(validName(control.name) &&
+                      std::find(seen.begin(), seen.end(), control.name) == seen.end() &&
+                      !control.effects.empty() && control.effects.size() <= 1024 &&
+                      !control.keys.empty() && control.keys.size() <= c.animation.frames.size(),
+                      "Invalid smart bone");
+                seen.push_back(control.name);
+                smart.str(control.name);
+                smart.u32(static_cast<std::uint32_t>(control.keys.size()));
+                for (const auto& [frame, value] : control.keys) {
+                    check(frame < c.animation.frames.size() && std::isfinite(value) &&
+                          value >= 0 && value <= 1, "Invalid smart bone key");
+                    smart.u32(static_cast<std::uint32_t>(frame));
+                    smart.u32(std::bit_cast<std::uint32_t>(value));
+                }
+                smart.u32(static_cast<std::uint32_t>(control.effects.size()));
+                for (const auto& effect : control.effects) {
+                    check(validName(effect.target) && effect.visibility <= 2 &&
+                          (!effect.bone || effect.visibility == 0) &&
+                          (effect.bone ? std::any_of(c.animation.bones.begin(), c.animation.bones.end(),
+                               [&](const auto& b) { return b.name == effect.target; })
+                                       : std::any_of(c.animation.sprites.begin(), c.animation.sprites.end(),
+                               [&](const auto& a) { return a.name == effect.target; })),
+                          "Invalid smart bone target");
+                    smart.u32(effect.bone ? 1 : 0);
+                    smart.str(effect.target);
+                    smart.u32(effect.visibility);
+                    for (const auto& pose : {effect.delta, effect.reference}) {
+                        for (float v : {pose.x, pose.y, pose.rotation, pose.scaleX, pose.scaleY,
+                                        pose.opacity}) {
+                            check(std::isfinite(v) && std::abs(v) <= 1000000,
+                                  "Invalid smart bone pose");
+                            smart.u32(std::bit_cast<std::uint32_t>(v));
+                        }
+                    }
+                    check(effect.delta.scaleX >= 0.001f && effect.delta.scaleX <= 10 &&
+                          effect.delta.scaleY >= 0.001f && effect.delta.scaleY <= 10 &&
+                          effect.delta.opacity >= -1 && effect.delta.opacity <= 1 &&
+                          effect.reference.opacity >= 0 && effect.reference.opacity <= 1,
+                          "Invalid smart bone effect");
+                }
+            }
+            meta.u32(0x31544d53); // SMT1: editor-only smart bone data
+            meta.blob(smart.data);
+        }
         rawTotal += meta.data.size();
         check(rawTotal <= maxProject);
         w.blob(compressBlock(meta.data, fast));
@@ -489,8 +541,8 @@ Project decodeProject(std::span<const std::uint8_t> b) {
                 clip.meshes.push_back(std::move(m));
             }
         }
-        if (reader.pos != metadata.size()) {
-            check(reader.u32() == 0x314c4f46, "Unknown clip metadata");
+        if (metadata.size() - reader.pos >= 4 && le(metadata, reader.pos, 4) == 0x314c4f46) {
+            reader.u32();
             auto n = reader.u32();
             check(n > 0 && n <= clip.animation.sprites.size());
             for (unsigned j = 0; j < n; ++j) {
@@ -508,6 +560,45 @@ Project decodeProject(std::span<const std::uint8_t> b) {
                       "Invalid follow binding");
                 clip.follows.push_back(std::move(f));
             }
+        }
+        if (reader.pos != metadata.size()) {
+            check(reader.u32() == 0x31544d53, "Unknown clip metadata");
+            Reader smart{reader.blob(maxPayload)};
+            auto n = smart.u32();
+            check(n > 0 && n <= 128);
+            for (unsigned j = 0; j < n; ++j) {
+                SmartControl control;
+                control.name = smart.str();
+                control.keys.clear();
+                auto keys = smart.u32();
+                check(keys > 0 && keys <= clip.animation.frames.size());
+                for (unsigned k = 0; k < keys; ++k) {
+                    auto frame = smart.u32();
+                    auto value = std::bit_cast<float>(smart.u32());
+                    check(frame < clip.animation.frames.size() &&
+                          (control.keys.empty() || frame > control.keys.rbegin()->first));
+                    control.keys.emplace(frame, value);
+                }
+                auto effects = smart.u32();
+                check(effects > 0 && effects <= 1024);
+                for (unsigned k = 0; k < effects; ++k) {
+                    SmartEffect effect;
+                    auto type = smart.u32();
+                    check(type <= 1);
+                    effect.bone = type != 0;
+                    effect.target = smart.str();
+                    effect.visibility = smart.u32();
+                    for (auto* pose : {&effect.delta, &effect.reference}) {
+                        for (auto* channel : {&pose->x, &pose->y, &pose->rotation, &pose->scaleX,
+                                              &pose->scaleY, &pose->opacity}) {
+                            *channel = std::bit_cast<float>(smart.u32());
+                        }
+                    }
+                    control.effects.push_back(std::move(effect));
+                }
+                clip.smart.push_back(std::move(control));
+            }
+            check(smart.pos == smart.data.size());
         }
         check(reader.pos == metadata.size());
         p.clips.push_back(std::move(clip));
@@ -550,8 +641,15 @@ void exportProject(const std::filesystem::path& path, const Project& p) {
         }
     }
     for (auto& clip : copy.clips) {
+        bakeSmart(clip);
         bakeIK(clip.animation, clip.ik);
-        bakeFollows(clip.animation, clip.follows);
+        if (clip.smart.empty()) {
+            bakeFollows(clip.animation, clip.follows);
+        } else {
+            for (auto& frame : clip.animation.frames) {
+                applyFollows(clip.animation, frame, clip.follows);
+            }
+        }
     }
     auto b = encodeProject(copy);
     std::ofstream f(path, std::ios::binary | std::ios::trunc);
@@ -595,9 +693,112 @@ IKResult solveIK(const Animation& a, std::size_t frame, std::uint32_t tip, float
                  bool reverse) {
     return solveFrame(a, a.frames.at(frame), tip, x, y, reverse);
 }
+float smartValue(const SmartControl& control, std::size_t frame) {
+    auto next = control.keys.upper_bound(frame);
+    if (next == control.keys.begin()) {
+        return 0;
+    }
+    auto prev = std::prev(next);
+    if (next == control.keys.end() || prev->first == frame) {
+        return prev->second;
+    }
+    const float u = float(frame - prev->first) / float(next->first - prev->first);
+    return std::lerp(prev->second, next->second, u * u * (3 - 2 * u));
+}
+
+void applySmart(const Animation& a, Frame& f, const std::vector<SmartControl>& controls,
+                std::size_t frame, int previewControl, float previewValue) {
+    for (std::size_t i = 0; i < controls.size(); ++i) {
+        const auto& control = controls[i];
+        const float value = std::clamp(static_cast<int>(i) == previewControl
+                                           ? previewValue : smartValue(control, frame), 0.0f, 1.0f);
+        for (const auto& effect : control.effects) {
+            if (value == 0 && effect.visibility == 0) {
+                continue;
+            }
+            Pose* pose = nullptr;
+            if (effect.bone) {
+                auto it = std::find_if(a.bones.begin(), a.bones.end(),
+                                       [&](const auto& b) { return b.name == effect.target; });
+                if (it != a.bones.end()) {
+                    pose = &f.bones[it - a.bones.begin()];
+                }
+            } else {
+                auto def = std::find_if(a.sprites.begin(), a.sprites.end(),
+                                        [&](const auto& s) { return s.name == effect.target; });
+                if (def == a.sprites.end()) {
+                    continue;
+                }
+                auto id = static_cast<std::uint32_t>(def - a.sprites.begin());
+                auto it = std::find_if(f.sprites.begin(), f.sprites.end(),
+                                       [&](const auto& p) { return p.sprite == id; });
+                if (it == f.sprites.end() && effect.visibility == 1 && value > 0) {
+                    auto where = std::find_if(f.sprites.begin(), f.sprites.end(),
+                                              [&](const auto& p) { return p.sprite > id; });
+                    it = f.sprites.insert(where, {id, effect.reference});
+                }
+                if (it != f.sprites.end()) {
+                    pose = &it->pose;
+                }
+            }
+            if (!pose) {
+                continue;
+            }
+            const auto& d = effect.delta;
+            pose->x += d.x * value;
+            pose->y += d.y * value;
+            pose->rotation += d.rotation * value;
+            pose->scaleX *= std::lerp(1.0f, d.scaleX, value);
+            pose->scaleY *= std::lerp(1.0f, d.scaleY, value);
+            if (effect.visibility == 1) {
+                pose->opacity = value;
+            } else if (effect.visibility == 2) {
+                pose->opacity *= 1 - value;
+            } else {
+                pose->opacity = std::clamp(pose->opacity + d.opacity * value, 0.0f, 1.0f);
+            }
+        }
+    }
+}
+void pruneSmart(Clip& clip) {
+    for (auto& c : clip.smart) {
+        std::erase_if(c.effects, [&](const auto& effect) {
+            return effect.bone
+                ? std::none_of(clip.animation.bones.begin(), clip.animation.bones.end(),
+                               [&](const auto& b) { return b.name == effect.target; })
+                : std::none_of(clip.animation.sprites.begin(), clip.animation.sprites.end(),
+                               [&](const auto& s) { return s.name == effect.target; });
+        });
+        c.keys.erase(c.keys.lower_bound(clip.animation.frames.size()), c.keys.end());
+        if (c.keys.empty()) {
+            c.keys[0] = 0;
+        }
+    }
+    std::erase_if(clip.smart, [](const auto& c) { return c.effects.empty(); });
+}
+void bakeSmart(Clip& clip) {
+    if (clip.smart.empty()) {
+        return;
+    }
+    auto& a = clip.animation;
+    // An inactive clip may already contain exported samples. Rebuild the original
+    // authored animation before applying the dial, so save/reopen cannot double it.
+    for (std::uint32_t i = 0; i < a.boneKeys.size(); ++i) {
+        bakeTrack(a, {true, i}, a.boneKeys[i]);
+    }
+    for (std::uint32_t i = 0; i < a.spriteKeys.size(); ++i) {
+        bakeTrack(a, {false, i}, a.spriteKeys[i]);
+    }
+    for (std::size_t i = 0; i < a.frames.size(); ++i) {
+        applySmart(a, a.frames[i], clip.smart, i);
+    }
+}
 Frame constrainedFrame(const Animation& a, std::size_t frame,
-                       const std::map<std::uint32_t, KeyTrack>& ik) {
+                       const std::map<std::uint32_t, KeyTrack>& ik,
+                       const std::vector<SmartControl>& smart, int previewControl,
+                       float previewValue) {
     auto f = a.frames.at(frame);
+    applySmart(a, f, smart, frame, previewControl, previewValue);
     for (const auto& [tip, keys] : ik) {
         auto next = keys.upper_bound(frame);
         if (next == keys.begin()) {
@@ -1440,6 +1641,7 @@ void bakeFollows(Animation& a, const std::vector<FollowBinding>& follows) {
     }
 }
 void pruneMeshes(Clip& clip) {
+    pruneSmart(clip);
     std::erase_if(clip.meshes, [&](const auto& m) { return !validMesh(clip.animation, m); });
     std::erase_if(clip.follows, [&](const auto& f) {
         return !validFollow(clip.animation, f) ||
@@ -1450,6 +1652,16 @@ void pruneMeshes(Clip& clip) {
 void mirrorClip(Clip& clip) {
     auto& a = clip.animation;
     ensureTracks(a);
+    if (!clip.smart.empty()) {
+        bakeSmart(clip);
+        clip.smart.clear();
+        for (std::uint32_t i = 0; i < a.bones.size(); ++i) {
+            a.boneKeys[i] = captureTrack(a, {true, i});
+        }
+        for (std::uint32_t i = 0; i < a.sprites.size(); ++i) {
+            a.spriteKeys[i] = captureTrack(a, {false, i});
+        }
+    }
     if (!clip.ik.empty()) {
         bakeIK(a, clip.ik);
         clip.ik.clear();
@@ -1488,8 +1700,19 @@ void mirrorClip(Clip& clip) {
 Clip retargetClip(const Clip& source, const Clip& target) {
     Clip result = target;
     auto& dst = result.animation;
-    auto src = source.animation;
+    auto sourceCopy = source;
+    bakeSmart(sourceCopy);
+    auto src = std::move(sourceCopy.animation);
     ensureTracks(src);
+    if (!source.smart.empty()) {
+        for (std::uint32_t i = 0; i < src.bones.size(); ++i) {
+            src.boneKeys[i] = captureTrack(src, {true, i});
+        }
+        for (std::uint32_t i = 0; i < src.sprites.size(); ++i) {
+            src.spriteKeys[i] = captureTrack(src, {false, i});
+        }
+    }
+    result.smart.clear();
     ensureTracks(dst);
     check(!src.bones.empty() && !dst.bones.empty(), "Retargeting requires skeletons.");
     check(std::uint64_t(src.frames.size()) *

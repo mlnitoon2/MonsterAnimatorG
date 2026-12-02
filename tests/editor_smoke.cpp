@@ -902,6 +902,24 @@ int smokeTest(HWND w, const fs::path& fixture) {
     if (ikTracks.at(3).contains(30)) {
         return 170;
     }
+    // A fresh clip carries the sampled anchor at its first frame, not the old timeline.
+    frameIndex = 30;
+    auto newTarget = foot;
+    newTarget.x += 15;
+    ikTracks[3][30] = newTarget;
+    addClip(false);
+    if (!ikTracks.contains(3) || ikTracks.at(3).size() != 1 ||
+        !ikTracks.at(3).at(0) ||
+        std::hypot(ikTracks.at(3).at(0)->x - newTarget.x,
+                   ikTracks.at(3).at(0)->y - newTarget.y) > 0.001f) {
+        return 213;
+    }
+    // Releasing an anchor before adding another clip must not reactivate it.
+    ikTracks[3][0] = std::nullopt;
+    addClip(false);
+    if (ikTracks.contains(3)) {
+        return 214;
+    }
     // Test the actual smart dial messages and editing an existing linked bone.
     reset();
     model.bones = {{"head", mag::noBone}};

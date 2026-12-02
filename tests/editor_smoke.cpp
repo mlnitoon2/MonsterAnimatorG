@@ -476,8 +476,7 @@ int smokeTest(HWND w, const fs::path& fixture) {
     // Explicit root selection starts an independent chain. Keep the later
     // pose tests' original topology (one separate root and two siblings).
     createBone(at(0.4f, 0.4f), true);
-    if (model.bones.back().parent != mag::noBone ||
-        placementParent != model.bones.back().name) {
+    if (model.bones.back().parent != mag::noBone || placementParent != model.bones.back().name) {
         return 234;
     }
     restoreHistory(false);

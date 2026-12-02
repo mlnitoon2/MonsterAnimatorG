@@ -103,9 +103,9 @@ void layout(int w, int h) {
     p(RigTitle, rx, top - 1, rw, 24);
     p(AtlasTitle, bx, top - 1, browser, 24);
     set(AtlasTitle, showSheet ? L"SPRITE SHEET" : L"SCENE");
-    set(RigTitle, boneMode       ? (autoConnectBones() ? L"CANVAS / Add chain; Ctrl-click for new root"
-                                                        : L"CANVAS / Add independent bones")
-                  : ikMode       ? L"CANVAS / Place IK target"
+    set(RigTitle, boneMode ? (autoConnectBones() ? L"CANVAS / Add chain; Ctrl-click for new root"
+                                                 : L"CANVAS / Add independent bones")
+                  : ikMode ? L"CANVAS / Place IK target"
                   : rigOffsets() ? L"RIG OFFSETS / Adjust joints and artwork"
                                  : L"POSE / Drag limb to rotate; root to move");
     set(ShowSheet, showSheet ? L"Hide sheet" : L"Show sheet");

@@ -351,8 +351,9 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 placementParent.clear();
                 refreshLists();
                 repaint();
-                status(autoConnectBones() ? L"Auto-connect on. Click a joint to branch or place a new root."
-                                          : L"Auto-connect off. New bones are independent.");
+                status(autoConnectBones()
+                           ? L"Auto-connect on. Click a joint to branch or place a new root."
+                           : L"Auto-connect off. New bones are independent.");
                 break;
             case SmartNew:
                 smartNew(false);
@@ -982,7 +983,8 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 if (nearest >= 0 && !independent) {
                     boneIndex = nearest;
                     renameBone = true;
-                    placementParent = autoConnectBones() ? model.bones[nearest].name : std::string{};
+                    placementParent =
+                        autoConnectBones() ? model.bones[nearest].name : std::string{};
                     refreshLists();
                     refreshTimeline();
                     set(NameField, wide(model.bones[nearest].name));

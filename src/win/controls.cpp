@@ -246,9 +246,9 @@ void refreshTabPaint() {
     }
 }
 void repaint() {
-    set(RigTitle, boneMode       ? (autoConnectBones() ? L"CANVAS / Add chain; Ctrl-click for new root"
-                                                        : L"CANVAS / Add independent bones")
-                  : ikMode       ? L"CANVAS / Place IK target"
+    set(RigTitle, boneMode ? (autoConnectBones() ? L"CANVAS / Add chain; Ctrl-click for new root"
+                                                 : L"CANVAS / Add independent bones")
+                  : ikMode ? L"CANVAS / Place IK target"
                   : rigOffsets() ? L"RIG OFFSETS / Adjust joints and artwork"
                                  : L"POSE / Drag limb to rotate; root to move");
     if (playing || dragTarget || scrubbingTimeline || meshDrag >= 0 || footDrag >= 0) {

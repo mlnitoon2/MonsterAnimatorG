@@ -98,16 +98,18 @@ void beginDope(POINT p) {
                          dopeLastRow == dopeRows() - 1 &&
                          f >= std::min(dopeFirstFrame, dopeLastFrame) &&
                          f <= std::max(dopeFirstFrame, dopeLastFrame);
-            bool onKey = std::any_of(boneKeys.begin(), boneKeys.end(),
-                                     [&](const auto& k) { return k.contains(f); }) ||
-                         std::any_of(spriteKeys.begin(), spriteKeys.end(),
-                                     [&](const auto& k) { return k.contains(f); }) ||
-                         std::any_of(ikTracks.begin(), ikTracks.end(),
-                                     [&](const auto& k) { return k.second.contains(f); }) ||
-                         std::any_of(meshes.begin(), meshes.end(),
-                                     [&](const auto& m) { return m.deformationKeys.contains(f); }) ||
-                         std::any_of(smartControls().begin(), smartControls().end(),
-                                     [&](const auto& c) { return c.driverBone.empty() && c.keys.contains(f); });
+            bool onKey =
+                std::any_of(boneKeys.begin(), boneKeys.end(),
+                            [&](const auto& k) { return k.contains(f); }) ||
+                std::any_of(spriteKeys.begin(), spriteKeys.end(),
+                            [&](const auto& k) { return k.contains(f); }) ||
+                std::any_of(ikTracks.begin(), ikTracks.end(),
+                            [&](const auto& k) { return k.second.contains(f); }) ||
+                std::any_of(meshes.begin(), meshes.end(),
+                            [&](const auto& m) { return m.deformationKeys.contains(f); }) ||
+                std::any_of(smartControls().begin(), smartControls().end(), [&](const auto& c) {
+                    return c.driverBone.empty() && c.keys.contains(f);
+                });
             if (onKey || range) {
                 if (!range) {
                     dopeFirstRow = 0;
@@ -557,7 +559,8 @@ void pasteDope() {
                 throw std::runtime_error("Clipboard dial is missing or bone-driven.");
             }
             if (e.dialKeys.rbegin()->first >= remaining) {
-                throw std::runtime_error("Copied dial keys extend past timeline. Add frames first.");
+                throw std::runtime_error(
+                    "Copied dial keys extend past timeline. Add frames first.");
             }
             for (const auto& [offset, value] : e.dialKeys) {
                 dest->keys[frameIndex + offset] = value;

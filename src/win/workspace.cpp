@@ -41,8 +41,8 @@ void showRecentMenu() {
     }
     RECT r{};
     GetWindowRect(GetDlgItem(mainWindow, LastOpened), &r);
-    auto choice = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_LEFTALIGN,
-                                 r.left, r.bottom, 0, mainWindow, nullptr);
+    auto choice = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_LEFTALIGN, r.left,
+                                 r.bottom, 0, mainWindow, nullptr);
     DestroyMenu(menu);
     if (choice > 0 && static_cast<std::size_t>(choice) <= recentProjects.size()) {
         auto path = fs::path(recentProjects[choice - 1]);

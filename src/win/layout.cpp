@@ -524,8 +524,7 @@ void setupTooltips() {
         {ShortcutSettings, L"Change keyboard shortcuts; settings saved locally."},
         {LimitApply, L"Bake rotation limits into authored keys (not live constraints)."},
         {Recover, L"Open the latest autosaved recovery BIN."},
-        {ExportMA,
-         L"Copy the current clip as Roblox Monster Animator JSON. Bakes IK and follows."},
+        {ExportMA, L"Copy the current clip as Roblox Monster Animator JSON. Bakes IK and follows."},
         {ExportPNG, L"Export current clip as transparent numbered PNG frames."},
         {ExportGIF, L"Export current clip as an animated GIF with limited palette."}};
     for (auto [id, text] : tips) {

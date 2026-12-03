@@ -415,10 +415,10 @@ int smokeTest(HWND w, const fs::path& fixture) {
         showSheet = true;
         dopeMode = true;
         timelineHeight = 232;
-        for (int page = 0; page < 6; ++page) {
+        for (int page = 0; page < 8; ++page) {
             inspectorPage = page;
             int active = 0;
-            for (int id = PanelPose; id <= PanelSetup; ++id) {
+            for (int id = PanelPose; id <= PanelBone; ++id) {
                 active += isActiveTab(id) ? 1 : 0;
             }
             if (active != 1 || !isActiveTab(PanelPose + page)) {
@@ -446,7 +446,8 @@ int smokeTest(HWND w, const fs::path& fixture) {
             }
             inspectorOffset = inspectorMax;
             layout(size.first, size.second);
-            for (int id : {PanelPose, PanelCurve, PanelRig, PanelMesh, PanelClip, PanelSetup}) {
+            for (int id : {PanelPose, PanelCurve, PanelRig, PanelMesh, PanelClip, PanelSetup,
+                           PanelSprite, PanelBone}) {
                 if (!(GetWindowLongPtrW(GetDlgItem(w, id), GWL_STYLE) & WS_VISIBLE)) {
                     return 85;
                 }

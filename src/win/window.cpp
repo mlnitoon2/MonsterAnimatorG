@@ -159,7 +159,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 }
                 return 0;
             }
-            if (code == BN_CLICKED && id >= SceneTextures && id <= PanelSetup) {
+            if (code == BN_CLICKED && id >= SceneTextures && id <= PanelBone) {
                 if (id <= SceneBones) {
                     scenePage = id - SceneTextures;
                 } else {
@@ -170,6 +170,12 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                     }
                     if (inspectorPage == 2) {
                         refreshSmartUI();
+                    }
+                    if (id == PanelSprite || id == PanelBone) {
+                        renameBone = id == PanelBone;
+                        scenePage = renameBone ? 2 : 1;
+                        clearTimelineSelection();
+                        refreshInspector();
                     }
                     if (inspectorPage != 3) {
                         SendDlgItemMessageW(w, MeshEdit, CB_SETCURSEL, 0, 0);
@@ -239,6 +245,13 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 }
                 return 0;
             }
+            if (id == FollowSource && code == CBN_SELCHANGE) {
+                auto target = selectedTarget();
+                EnableWindow(GetDlgItem(w, FollowBind), !playing && target && !target->bone &&
+                             model.sprites[target->index].bone == mag::noBone &&
+                             SendDlgItemMessageW(w, FollowSource, CB_GETCURSEL, 0, 0) > 0);
+                return 0;
+            }
             if (id == QuickBind && code == CBN_SELCHANGE) {
                 auto target = selectedTarget();
                 if (target && !target->bone) {
@@ -300,6 +313,11 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                     auto row = selection(SpriteList);
                     spriteIndex = row < 0 ? -1 : static_cast<int>(model.sprites.size()) - 1 - row;
                     renameBone = false;
+                    if (inspectorPage == 7) {
+                        inspectorPage = 6;
+                        inspectorOffset = 0;
+                        relayout();
+                    }
                     if (spriteIndex >= 0) {
                         auto& s = model.sprites[spriteIndex];
                         atlasIndex = static_cast<int>(s.atlas);
@@ -323,6 +341,11 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                         SendDlgItemMessageW(w, BoneParentSelect, CB_SETCURSEL, boneIndex + 1, 0);
                     }
                     renameBone = true;
+                    if (inspectorPage == 6) {
+                        inspectorPage = 7;
+                        inspectorOffset = 0;
+                        relayout();
+                    }
                     set(NameField, boneIndex >= 0 ? wide(model.bones[boneIndex].name) : L"");
                 }
                 refreshTimeline();
@@ -479,10 +502,12 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 applyStructure(false);
                 break;
             case UnbindSprite:
-                if (auto t = selectedTarget(); t && !t->bone) {
+                if (spriteIndex >= 0 && !renameBone) {
                     boneIndex = -1;
                     attachSprite();
                     enterPoseMode();
+                    clearTimelineSelection();
+                    refreshInspector();
                 }
                 break;
             case ConnectRoots:

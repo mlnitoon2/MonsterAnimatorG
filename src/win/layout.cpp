@@ -133,12 +133,14 @@ void layout(int w, int h) {
         p(BoneParentSelect, bx, bottom - 27, browser, 220);
     }
     // Inspector pages. The scene lists remain available on the other side.
-    int ix = right + 8, iw = side - 34, half = (iw - 6) / 2, third = (iw - 8) / 3;
+    int ix = right + 8, iw = side - 34, half = (iw - 6) / 2;
     p(PanelTitle, ix, top - 2, iw, 24);
-    const int tabs[] = {PanelPose, PanelCurve, PanelRig, PanelMesh, PanelClip, PanelSetup};
-    for (int i = 0; i < 6; ++i) {
-        p(tabs[i], ix + (i % 3) * (third + 4), top + 25 + (i / 3) * 29,
-          i % 3 == 2 ? iw - 2 * (third + 4) : third, 25);
+    const int tabs[] = {PanelPose, PanelSprite, PanelBone, PanelRig,
+                        PanelCurve, PanelMesh, PanelClip, PanelSetup};
+    const int tabWidth = (iw - 12) / 4;
+    for (int i = 0; i < 8; ++i) {
+        p(tabs[i], ix + (i % 4) * (tabWidth + 4), top + 25 + (i / 4) * 29,
+          i % 4 == 3 ? iw - 3 * (tabWidth + 4) : tabWidth, 25);
     }
     contentTop = top + 91;
     int y = contentTop - inspectorOffset;
@@ -187,16 +189,9 @@ void layout(int w, int h) {
             p(UnbindSprite, ix + iw - 75, y, 75, 27);
             y += 34;
             pair(HideKey, DuplicateSprite);
-            lab(PivotLabel);
-            pair(PivotX, PivotY);
-            one(ApplyPivot);
-            pair(Recrop, TrimExisting);
         } else {
-            lab(QuickBindLabel, 40);
-            one(ConnectRoots);
             one(PinFoot);
         }
-        one(DeleteObjectTool);
         break;
     case 1: // Easing
         lab(CurveLabel);
@@ -210,9 +205,9 @@ void layout(int w, int h) {
         y += 179;
         lab(RangeLabel);
         pair(RangeFirst, RangeLast);
-        pair(CopyRange, SwapSprite);
+        one(CopyRange);
         break;
-    case 2: // Rig
+    case 2: // Dials
         lab(SmartTitle);
         combo(SmartSelect);
         lab(SmartValueLabel);
@@ -234,25 +229,6 @@ void layout(int w, int h) {
         combo(SmartDriverAxis);
         one(SmartDriverSpan);
         pair(SmartDriverBind, SmartDriverClear);
-        lab(BindingLabel, 42);
-        one(Attach);
-        lab(FollowLabel, 35);
-        combo(FollowAxis);
-        pair(FollowBind, FollowClear);
-        lab(ParentLabel);
-        pair(ParentField, ReparentTool);
-        one(ConnectRoots);
-        pair(LinkRig, SyncRig);
-        lab(FootHint, 38);
-        one(PinFoot);
-        pair(IKFlip, IKRelease);
-        lab(LimitLabel);
-        pair(RotationMin, RotationMax);
-        one(LimitApply);
-        lab(ExpressionSection);
-        combo(GroupSelect);
-        one(GroupApply);
-        one(DeleteObjectTool);
         break;
     case 3: // Mesh
         lab(MeshBonesLabel);
@@ -274,6 +250,7 @@ void layout(int w, int h) {
         one(ImportClips);
         pair(MirrorClip, Retarget);
         one(Loop);
+        pair(LinkRig, SyncRig);
         one(ExportMA);
         pair(ExportPNG, ExportGIF);
         break;
@@ -293,6 +270,42 @@ void layout(int w, int h) {
         combo(DockSelect);
         pair(DarkTheme, ShortcutSettings);
         one(Recover);
+        break;
+    case 6: // Sprites
+        lab(BindingLabel, 35);
+        lab(QuickBindLabel);
+        p(QuickBind, ix, y, iw - 81, 320);
+        p(UnbindSprite, ix + iw - 75, y, 75, 27);
+        y += 34;
+        lab(FollowLabel, 35);
+        combo(FollowSource);
+        combo(FollowAxis);
+        pair(FollowBind, FollowClear);
+        pair(FlipHorizontal, FlipVertical);
+        pair(HideKey, DuplicateSprite);
+        lab(PivotLabel);
+        pair(PivotX, PivotY);
+        one(ApplyPivot);
+        pair(Recrop, TrimExisting);
+        lab(ExpressionSection);
+        combo(GroupSelect);
+        one(GroupApply);
+        lab(RangeLabel);
+        pair(RangeFirst, RangeLast);
+        one(SwapSprite);
+        one(DeleteObjectTool);
+        break;
+    case 7: // Bones
+        lab(ParentLabel);
+        pair(ParentField, ReparentTool);
+        one(ConnectRoots);
+        lab(FootHint, 38);
+        one(PinFoot);
+        pair(IKFlip, IKRelease);
+        lab(LimitLabel);
+        pair(RotationMin, RotationMax);
+        one(LimitApply);
+        one(DeleteObjectTool);
         break;
     }
     inspectorContent = false;
@@ -442,7 +455,9 @@ void setupMenus() {
                        {ShowSheet, L"Toggle sprite sheet"},
                        {PanelPose, L"Pose inspector"},
                        {PanelCurve, L"Easing inspector"},
-                       {PanelRig, L"Rig inspector"},
+                       {PanelRig, L"Dials inspector"},
+                       {PanelSprite, L"Sprite inspector"},
+                       {PanelBone, L"Bone inspector"},
                        {PanelMesh, L"Mesh inspector"},
                        {PanelClip, L"Clip settings"},
                        {PanelSetup, L"Setup & audio"},
@@ -501,8 +516,7 @@ void setupTooltips() {
                     L"from the center, Shift-resize proportionally."},
         {BoneParentSelect,
          L"Choose a chain's starting parent. With Auto-connect on, new joints advance it."},
-        {FollowBind, L"Select shadow sprite, then body bone. Follows translation only; X-only "
-                     L"keeps shadow on ground."},
+        {FollowBind, L"Choose a source bone and axis; X-only keeps the shadow on the ground."},
         {FollowClear, L"Remove translation follow while retaining the current position."},
         {MeshFirst, L"First influencing bone index (1-based). For a manual smooth warp both "
                     L"indices may match."},
@@ -644,8 +658,9 @@ void createUI() {
     for (auto [id, title] : {std::pair{SceneTextures, L"Textures"},
                              std::pair{SceneSprites, L"Sprites"}, std::pair{SceneBones, L"Bones"},
                              std::pair{PanelPose, L"Pose"}, std::pair{PanelCurve, L"Easing"},
-                             std::pair{PanelRig, L"Rig"}, std::pair{PanelMesh, L"Mesh"},
-                             std::pair{PanelClip, L"Clip"}, std::pair{PanelSetup, L"Setup"}}) {
+                             std::pair{PanelRig, L"Dials"}, std::pair{PanelMesh, L"Mesh"},
+                             std::pair{PanelClip, L"Clip"}, std::pair{PanelSetup, L"Setup"},
+                             std::pair{PanelSprite, L"Sprites"}, std::pair{PanelBone, L"Bones"}}) {
         button(id, title);
     }
     add(InspectorScroll, L"SCROLLBAR", L"", SBS_VERT);
@@ -838,6 +853,7 @@ void createUI() {
     add(BoneParentSelect, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP);
     add(BoneAutoConnect, L"BUTTON", L"Auto-connect bones", WS_TABSTOP | BS_AUTOCHECKBOX);
     CheckDlgButton(mainWindow, BoneAutoConnect, BST_CHECKED);
+    add(FollowSource, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP);
     add(FollowAxis, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP);
     for (auto title : {L"Follow X only (ground shadow)", L"Follow X and Y"}) {
         SendDlgItemMessageW(mainWindow, FollowAxis, CB_ADDSTRING, 0,
@@ -848,7 +864,7 @@ void createUI() {
     add(QuickBind, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP);
     button(UnbindSprite, L"Unbind");
     label(FollowLabel, L"Translation-only follow");
-    button(FollowBind, L"Follow bone");
+    button(FollowBind, L"Apply follow");
     button(FollowClear, L"Clear follow");
     label(NameLabel, L"Selected name");
     edit(NameField, L"");

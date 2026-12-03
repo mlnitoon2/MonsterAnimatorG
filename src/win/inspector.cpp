@@ -176,19 +176,42 @@ void refreshInspector() {
     }
     set(BindingLabel, binding);
     bool hasFollow = false;
-    std::wstring followText = L"Shadow follow: select sprite + body bone";
-    if (spriteIndex >= 0) {
+    std::wstring followText = L"Shadow follow";
+    std::vector<std::wstring> followChoices{L"Choose a source bone"};
+    for (const auto& b : model.bones) {
+        followChoices.push_back(wide(b.name));
+    }
+    const bool followSprite = target && !target->bone;
+    int followChoice = 0;
+    if (followSprite) {
+        const auto& def = model.sprites[target->index];
+        if (boneIndex >= 0 && boneIndex < static_cast<int>(model.bones.size())) {
+            followChoice = boneIndex + 1;
+        }
         for (const auto& f : follows) {
-            if (f.sprite == model.sprites[spriteIndex].name) {
+            if (f.sprite == def.name) {
                 hasFollow = true;
-                followText =
-                    L"Following " + wide(f.bone) + (f.horizontalOnly ? L" (X only)" : L" (X/Y)");
+                followText = L"Following " + wide(f.bone) +
+                             (f.horizontalOnly ? L" (X only)" : L" (X/Y)");
+                for (std::size_t j = 0; j < model.bones.size(); ++j) {
+                    if (model.bones[j].name == f.bone) {
+                        followChoice = static_cast<int>(j) + 1;
+                        break;
+                    }
+                }
+                SendDlgItemMessageW(mainWindow, FollowAxis, CB_SETCURSEL,
+                                    f.horizontalOnly ? 0 : 1, 0);
+                break;
             }
         }
     }
+    updateList(FollowSource, followChoices, followChoice, true);
+    const bool canFollow = followSprite && !playing &&
+                           model.sprites[target->index].bone == mag::noBone;
     set(FollowLabel, followText);
-    EnableWindow(GetDlgItem(mainWindow, FollowBind),
-                 spriteIndex >= 0 && boneIndex >= 0 && !playing);
+    EnableWindow(GetDlgItem(mainWindow, FollowSource), canFollow);
+    EnableWindow(GetDlgItem(mainWindow, FollowAxis), canFollow);
+    EnableWindow(GetDlgItem(mainWindow, FollowBind), canFollow && followChoice > 0);
     EnableWindow(GetDlgItem(mainWindow, FollowClear), hasFollow && !playing);
     groupVariants.clear();
     SendDlgItemMessageW(mainWindow, GroupSelect, CB_RESETCONTENT, 0, 0);

@@ -216,27 +216,36 @@ void setFollow(bool clear) {
     if (clear && old == follows.end()) {
         return;
     }
-    if (!clear && (boneIndex < 0 || model.sprites[id].bone != mag::noBone)) {
-        throw std::runtime_error(
-            "Select an unbound shadow sprite and then its body bone. Unbind first if needed.");
+    const auto source = SendDlgItemMessageW(mainWindow, FollowSource, CB_GETCURSEL, 0, 0) - 1;
+    if (!clear && (source < 0 || source >= static_cast<LRESULT>(model.bones.size()) ||
+                   model.sprites[id].bone != mag::noBone)) {
+        throw std::runtime_error("Choose a source bone for an unbound shadow sprite.");
     }
     if (!clear && std::any_of(meshes.begin(), meshes.end(),
                               [&](const auto& m) { return m.sprite == name; })) {
         throw std::runtime_error("Clear the shadow mesh before adding a follow constraint.");
     }
     auto f = previewFrame(frameIndex);
-    auto base = mag::poseAt(model, {false, id}, frameIndex);
-    auto current = std::find_if(f.sprites.begin(), f.sprites.end(),
-                                [&](const auto& s) { return s.sprite == id; });
+    // Only transfer the old follow offset, not other preview effects.
+    float dx = 0, dy = 0;
+    if (old != follows.end()) {
+        const auto joints = worldBones(f);
+        for (std::size_t j = 0; j < model.bones.size(); ++j) {
+            if (model.bones[j].name == old->bone) {
+                dx = joints[j].x - old->referenceX;
+                dy = old->horizontalOnly ? 0.0f : joints[j].y - old->referenceY;
+                break;
+            }
+        }
+    }
     std::optional<mag::FollowBinding> next;
     if (!clear) {
         next =
-            mag::bindFollow(model, f, id, boneIndex,
+            mag::bindFollow(model, f, id, static_cast<std::uint32_t>(source),
                             SendDlgItemMessageW(mainWindow, FollowAxis, CB_GETCURSEL, 0, 0) != 1);
     }
     remember();
-    if (base && current != f.sprites.end() && old != follows.end()) {
-        auto dx = current->pose.x - base->x, dy = current->pose.y - base->y;
+    if (old != follows.end()) {
         for (auto& [frame, p] : spriteKeys[id]) {
             if (p) {
                 p->x += dx;
@@ -271,8 +280,23 @@ void attachSprite() {
         throw std::runtime_error("Clear translation follow before changing the bone attachment.");
     }
     remember();
-    mag::bindSprite(model, static_cast<std::uint32_t>(spriteIndex), next, frameIndex,
-                    spriteKeys.at(spriteIndex));
+    const auto id = static_cast<std::uint32_t>(spriteIndex);
+    // Detach from the solved IK pose rather than the unsolved joint.
+    if (next == mag::noBone && !ikTracks.empty()) {
+        auto evaluated = mag::constrainedFrame(model, frameIndex, ikTracks, {});
+        auto baseBones = model.frames[frameIndex].bones;
+        model.frames[frameIndex].bones = std::move(evaluated.bones);
+        try {
+            mag::bindSprite(model, id, next, frameIndex, spriteKeys.at(id));
+        } catch (...) {
+            model.frames[frameIndex].bones = std::move(baseBones);
+            throw;
+        }
+        model.frames[frameIndex].bones = std::move(baseBones);
+    } else {
+        mag::bindSprite(model, id, next, frameIndex, spriteKeys.at(id));
+    }
+    renameBone = false;
     std::erase_if(meshes, [&](const auto& m) { return !mag::validMesh(model, m); });
     dirty = true;
     refreshLists();

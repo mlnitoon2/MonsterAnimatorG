@@ -226,19 +226,19 @@ void applyTheme() {
     RedrawWindow(mainWindow, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
 }
 bool isWorkspaceTab(int id) {
-    return id >= SceneTextures && id <= PanelSetup;
+    return id >= SceneTextures && id <= PanelBone;
 }
 bool isActiveTab(int id) {
     if (id >= SceneTextures && id <= SceneBones) {
         return id == SceneTextures + scenePage;
     }
-    if (id >= PanelPose && id <= PanelSetup) {
+    if (id >= PanelPose && id <= PanelBone) {
         return id == PanelPose + inspectorPage;
     }
     return false;
 }
 void refreshTabPaint() {
-    for (int id = SceneTextures; id <= PanelSetup; ++id) {
+    for (int id = SceneTextures; id <= PanelBone; ++id) {
         auto c = GetDlgItem(mainWindow, id);
         if (c) {
             RedrawWindow(c, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);

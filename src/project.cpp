@@ -350,8 +350,8 @@ std::vector<std::uint8_t> encodeProject(const Project& p, bool fast) {
                           (isGlobalSquash(control)
                                ? control.effects.empty() && control.driverBone.empty()
                                : !control.effects.empty()) &&
-                          control.effects.size() <= 1024 &&
-                          !control.keys.empty() && control.keys.size() <= c.animation.frames.size(),
+                          control.effects.size() <= 1024 && !control.keys.empty() &&
+                          control.keys.size() <= c.animation.frames.size(),
                       "Invalid smart bone");
                 seen.push_back(control.name);
                 smart.str(control.name);
@@ -703,7 +703,8 @@ void exportProject(const std::filesystem::path& path, const Project& p) {
         bakeSmart(clip);
         bakeIK(clip.animation, clip.ik);
         for (std::size_t i = 0; i < clip.animation.frames.size(); ++i) {
-            applyGlobalSquash(clip.animation, clip.animation.frames[i], clip.smart, i, clip.follows);
+            applyGlobalSquash(clip.animation, clip.animation.frames[i], clip.smart, i,
+                              clip.follows);
         }
         if (clip.smart.empty()) {
             bakeFollows(clip.animation, clip.follows);
@@ -943,7 +944,8 @@ void pruneSmart(Clip& clip) {
             c.keys[0] = smartNeutral(c);
         }
     }
-    std::erase_if(clip.smart, [](const auto& c) { return c.effects.empty() && !isGlobalSquash(c); });
+    std::erase_if(clip.smart,
+                  [](const auto& c) { return c.effects.empty() && !isGlobalSquash(c); });
 }
 void bakeSmart(Clip& clip) {
     if (clip.smart.empty()) {

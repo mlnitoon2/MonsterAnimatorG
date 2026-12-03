@@ -558,7 +558,8 @@ void pasteDope() {
                     dest = selected;
                 }
             }
-            if (dest == newSmart.end() && e.name == mag::globalSquashName && newSmart.size() < 128) {
+            if (dest == newSmart.end() && e.name == mag::globalSquashName &&
+                newSmart.size() < 128) {
                 mag::SmartControl global;
                 global.name = mag::globalSquashName;
                 global.keys = {{0, mag::globalSquashNeutral}};

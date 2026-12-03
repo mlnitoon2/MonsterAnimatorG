@@ -62,9 +62,8 @@ int main(int argc, char** argv) {
                                              mag::globalSquashNeutral, restored.follows);
         if (restored.smart.size() != 1 || !mag::isGlobalSquash(restored.smart[0]) ||
             std::abs(full.bones[0].scaleY - 1.25f) > 1e-5f ||
-            std::abs(full.bones[0].scaleX - 0.8f) > 1e-5f ||
-            full.sprites[0].pose.scaleY != 1 || neutral.bones[0].scaleY != 1 ||
-            restored.animation.frames[2].bones[0].scaleY != 1 ||
+            std::abs(full.bones[0].scaleX - 0.8f) > 1e-5f || full.sprites[0].pose.scaleY != 1 ||
+            neutral.bones[0].scaleY != 1 || restored.animation.frames[2].bones[0].scaleY != 1 ||
             std::abs(mag::globalSquashPercent(mag::smartValue(restored.smart[0], 1)) - 102.5f) >
                 1e-5f) {
             return 205;

@@ -100,8 +100,7 @@ void bakeSmart(Clip& clip);
 Frame constrainedFrame(const Animation& a, std::size_t frame,
                        const std::map<std::uint32_t, KeyTrack>& ik,
                        const std::vector<SmartControl>& smart = {}, int previewControl = -1,
-                       float previewValue = 0,
-                       const std::vector<FollowBinding>& follows = {});
+                       float previewValue = 0, const std::vector<FollowBinding>& follows = {});
 void applyGlobalSquash(const Animation& a, Frame& f, const std::vector<SmartControl>& controls,
                        std::size_t frame, const std::vector<FollowBinding>& follows = {},
                        int previewControl = -1, float previewValue = 0);

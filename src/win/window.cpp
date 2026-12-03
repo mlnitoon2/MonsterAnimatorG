@@ -823,7 +823,8 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                         const float value = mag::globalSquashValue(static_cast<float>(
                             SendDlgItemMessageW(w, SquashSlider, TBM_GETPOS, 0, 0)));
                         auto& controls = smartControls();
-                        auto it = std::find_if(controls.begin(), controls.end(), mag::isGlobalSquash);
+                        auto it =
+                            std::find_if(controls.begin(), controls.end(), mag::isGlobalSquash);
                         if (it != controls.end() && it->keys.contains(frameIndex) &&
                             std::abs(it->keys.at(frameIndex) - value) < 1e-6f) {
                             return 0;

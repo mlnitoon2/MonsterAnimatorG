@@ -348,7 +348,8 @@ void refreshSmartUI() {
     const int maximum = global ? 125 : 100;
     if (SendDlgItemMessageW(mainWindow, SmartValue, TBM_GETRANGEMIN, 0, 0) != minimum ||
         SendDlgItemMessageW(mainWindow, SmartValue, TBM_GETRANGEMAX, 0, 0) != maximum) {
-        SendDlgItemMessageW(mainWindow, SmartValue, TBM_SETRANGE, TRUE, MAKELPARAM(minimum, maximum));
+        SendDlgItemMessageW(mainWindow, SmartValue, TBM_SETRANGE, TRUE,
+                            MAKELPARAM(minimum, maximum));
     }
     if (previewIndex < 0 &&
         SendDlgItemMessageW(mainWindow, SmartValue, TBM_GETPOS, 0, 0) != position) {
@@ -553,8 +554,8 @@ void smartKey() {
         return;
     }
     auto& c = smartControls()[i];
-    const float position = static_cast<float>(
-        SendDlgItemMessageW(mainWindow, SmartValue, TBM_GETPOS, 0, 0));
+    const float position =
+        static_cast<float>(SendDlgItemMessageW(mainWindow, SmartValue, TBM_GETPOS, 0, 0));
     const float value = mag::isGlobalSquash(c) ? mag::globalSquashValue(position) : position / 100;
     clearSmartPreview();
     if (c.keys.contains(frameIndex) && c.keys.at(frameIndex) == value) {
@@ -613,7 +614,8 @@ void smartSlider(UINT code, UINT position) {
     if (code == TB_THUMBTRACK) {
         previewIndex = i;
         previewAt = frameIndex;
-        previewAmount = std::clamp(global ? mag::globalSquashValue(float(position)) : position / 100.0f, 0.0f, 1.0f);
+        previewAmount = std::clamp(
+            global ? mag::globalSquashValue(float(position)) : position / 100.0f, 0.0f, 1.0f);
         refreshSmartUI();
         repaint();
     } else if (code == TB_THUMBPOSITION) {
@@ -623,7 +625,8 @@ void smartSlider(UINT code, UINT position) {
                code == TB_PAGEUP || code == TB_PAGEDOWN || code == TB_TOP || code == TB_BOTTOM) {
         if (code == TB_ENDTRACK && previewIndex == i && previewAt == frameIndex) {
             SendDlgItemMessageW(mainWindow, SmartValue, TBM_SETPOS, TRUE,
-                                std::lround(global ? mag::globalSquashPercent(previewAmount) : previewAmount * 100));
+                                std::lround(global ? mag::globalSquashPercent(previewAmount)
+                                                   : previewAmount * 100));
         }
         smartKey();
     }
@@ -632,7 +635,8 @@ mag::Frame smartPreviewFrame(std::size_t frame) {
     const auto& controls = smartControls();
     const int preview = !playing && static_cast<int>(frame) == previewAt ? previewIndex : -1;
     try {
-        auto f = mag::constrainedFrame(model, frame, ikTracks, controls, preview, previewAmount, follows);
+        auto f = mag::constrainedFrame(model, frame, ikTracks, controls, preview, previewAmount,
+                                       follows);
         mag::applyFollows(model, f, follows);
         return f;
     } catch (const std::exception&) {

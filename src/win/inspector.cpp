@@ -191,23 +191,23 @@ void refreshInspector() {
         for (const auto& f : follows) {
             if (f.sprite == def.name) {
                 hasFollow = true;
-                followText = L"Following " + wide(f.bone) +
-                             (f.horizontalOnly ? L" (X only)" : L" (X/Y)");
+                followText =
+                    L"Following " + wide(f.bone) + (f.horizontalOnly ? L" (X only)" : L" (X/Y)");
                 for (std::size_t j = 0; j < model.bones.size(); ++j) {
                     if (model.bones[j].name == f.bone) {
                         followChoice = static_cast<int>(j) + 1;
                         break;
                     }
                 }
-                SendDlgItemMessageW(mainWindow, FollowAxis, CB_SETCURSEL,
-                                    f.horizontalOnly ? 0 : 1, 0);
+                SendDlgItemMessageW(mainWindow, FollowAxis, CB_SETCURSEL, f.horizontalOnly ? 0 : 1,
+                                    0);
                 break;
             }
         }
     }
     updateList(FollowSource, followChoices, followChoice, true);
-    const bool canFollow = followSprite && !playing &&
-                           model.sprites[target->index].bone == mag::noBone;
+    const bool canFollow =
+        followSprite && !playing && model.sprites[target->index].bone == mag::noBone;
     set(FollowLabel, followText);
     EnableWindow(GetDlgItem(mainWindow, FollowSource), canFollow);
     EnableWindow(GetDlgItem(mainWindow, FollowAxis), canFollow);

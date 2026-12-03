@@ -837,8 +837,7 @@ int smokeTest(HWND w, const fs::path& fixture) {
         }
         frameIndex = 32;
         pasteSelection();
-        if (!boneKeys[0].contains(32) ||
-            std::abs(boneKeys[0].at(32)->x - second.x) > 0.001f) {
+        if (!boneKeys[0].contains(32) || std::abs(boneKeys[0].at(32)->x - second.x) > 0.001f) {
             return 229;
         }
         restoreHistory(false);

@@ -135,8 +135,8 @@ void layout(int w, int h) {
     // Inspector pages. The scene lists remain available on the other side.
     int ix = right + 8, iw = side - 34, half = (iw - 6) / 2;
     p(PanelTitle, ix, top - 2, iw, 24);
-    const int tabs[] = {PanelPose, PanelSprite, PanelBone, PanelRig,
-                        PanelCurve, PanelMesh, PanelClip, PanelSetup};
+    const int tabs[] = {PanelPose,  PanelSprite, PanelBone, PanelRig,
+                        PanelCurve, PanelMesh,   PanelClip, PanelSetup};
     const int tabWidth = (iw - 12) / 4;
     for (int i = 0; i < 8; ++i) {
         p(tabs[i], ix + (i % 4) * (tabWidth + 4), top + 25 + (i / 4) * 29,

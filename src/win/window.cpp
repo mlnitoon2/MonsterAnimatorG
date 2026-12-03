@@ -247,9 +247,10 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             }
             if (id == FollowSource && code == CBN_SELCHANGE) {
                 auto target = selectedTarget();
-                EnableWindow(GetDlgItem(w, FollowBind), !playing && target && !target->bone &&
-                             model.sprites[target->index].bone == mag::noBone &&
-                             SendDlgItemMessageW(w, FollowSource, CB_GETCURSEL, 0, 0) > 0);
+                EnableWindow(GetDlgItem(w, FollowBind),
+                             !playing && target && !target->bone &&
+                                 model.sprites[target->index].bone == mag::noBone &&
+                                 SendDlgItemMessageW(w, FollowSource, CB_GETCURSEL, 0, 0) > 0);
                 return 0;
             }
             if (id == QuickBind && code == CBN_SELCHANGE) {

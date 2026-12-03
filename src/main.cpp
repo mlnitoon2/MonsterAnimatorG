@@ -2,7 +2,6 @@
 
 using namespace magwin;
 
-
 namespace {
 // Register the portable editor for this Windows user, without elevation or
 // replacing an existing handler for unrelated .bin files.
@@ -22,9 +21,9 @@ void registerBinFileType() {
                             KEY_SET_VALUE, nullptr, &handle, nullptr) != ERROR_SUCCESS) {
             return false;
         }
-        auto result = RegSetValueExW(handle, name, 0, REG_SZ,
-                                     reinterpret_cast<const BYTE*>(value.c_str()),
-                                     static_cast<DWORD>((value.size() + 1) * sizeof(wchar_t)));
+        auto result =
+            RegSetValueExW(handle, name, 0, REG_SZ, reinterpret_cast<const BYTE*>(value.c_str()),
+                           static_cast<DWORD>((value.size() + 1) * sizeof(wchar_t)));
         RegCloseKey(handle);
         return result == ERROR_SUCCESS;
     };
@@ -39,8 +38,8 @@ void registerBinFileType() {
     put(L".bin\\OpenWithProgids", prog.c_str(), L"");
     wchar_t existing[1024]{};
     DWORD bytes = sizeof(existing);
-    const auto result = RegGetValueW(HKEY_CLASSES_ROOT, L".bin", nullptr, RRF_RT_REG_SZ,
-                                     nullptr, existing, &bytes);
+    const auto result =
+        RegGetValueW(HKEY_CLASSES_ROOT, L".bin", nullptr, RRF_RT_REG_SZ, nullptr, existing, &bytes);
     if (result == ERROR_FILE_NOT_FOUND ||
         (result == ERROR_SUCCESS && (!existing[0] || prog == existing))) {
         put(L".bin", nullptr, prog);

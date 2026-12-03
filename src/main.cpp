@@ -2,6 +2,53 @@
 
 using namespace magwin;
 
+
+namespace {
+// Register the portable editor for this Windows user, without elevation or
+// replacing an existing handler for unrelated .bin files.
+void registerBinFileType() {
+    wchar_t exe[32768]{};
+    const DWORD count = GetModuleFileNameW(nullptr, exe, 32768);
+    if (!count || count >= 32768) {
+        return;
+    }
+    const std::wstring classes = L"Software\\Classes\\";
+    const std::wstring prog = L"MonsterAnimatorG.Animation";
+    const std::wstring app = L"Applications\\MonsterAnimatorG.exe";
+    const std::wstring command = L"\"" + std::wstring(exe, count) + L"\" \"%1\"";
+    auto put = [&](const std::wstring& key, const wchar_t* name, const std::wstring& value) {
+        HKEY handle = nullptr;
+        if (RegCreateKeyExW(HKEY_CURRENT_USER, (classes + key).c_str(), 0, nullptr, 0,
+                            KEY_SET_VALUE, nullptr, &handle, nullptr) != ERROR_SUCCESS) {
+            return false;
+        }
+        auto result = RegSetValueExW(handle, name, 0, REG_SZ,
+                                     reinterpret_cast<const BYTE*>(value.c_str()),
+                                     static_cast<DWORD>((value.size() + 1) * sizeof(wchar_t)));
+        RegCloseKey(handle);
+        return result == ERROR_SUCCESS;
+    };
+    if (!put(prog, nullptr, L"MonsterAnimatorG animation") ||
+        !put(prog + L"\\shell\\open\\command", nullptr, command)) {
+        return;
+    }
+    put(prog + L"\\DefaultIcon", nullptr, L"\"" + std::wstring(exe, count) + L"\",0");
+    put(app, L"FriendlyAppName", L"MonsterAnimatorG");
+    put(app + L"\\shell\\open\\command", nullptr, command);
+    put(app + L"\\SupportedTypes", L".bin", L"");
+    put(L".bin\\OpenWithProgids", prog.c_str(), L"");
+    wchar_t existing[1024]{};
+    DWORD bytes = sizeof(existing);
+    const auto result = RegGetValueW(HKEY_CLASSES_ROOT, L".bin", nullptr, RRF_RT_REG_SZ,
+                                     nullptr, existing, &bytes);
+    if (result == ERROR_FILE_NOT_FOUND ||
+        (result == ERROR_SUCCESS && (!existing[0] || prog == existing))) {
+        put(L".bin", nullptr, prog);
+    }
+    SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
+}
+} // namespace
+
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     SetProcessDPIAware();
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
@@ -85,12 +132,26 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         } catch (...) {
         }
     }
+    fs::path startupProject;
+    if (args && argc == 2 && args[1][0] != L'-') {
+        startupProject = fs::path(args[1]);
+    }
     if (args) {
         LocalFree(args);
     }
+    registerBinFileType();
     SetTimer(w, autosaveTimer, 60000, nullptr);
     ShowWindow(w, show == SW_SHOWNORMAL ? SW_SHOWMAXIMIZED : show);
     UpdateWindow(w);
+    if (!startupProject.empty()) {
+        try {
+            openProjectPath(startupProject);
+        } catch (const std::exception& error) {
+            const std::string message = error.what();
+            const std::wstring detail(message.begin(), message.end());
+            MessageBoxW(w, detail.c_str(), L"Could not open animation", MB_OK | MB_ICONERROR);
+        }
+    }
     // Separate native process keeps network checks off the editor UI thread.
     launchUpdater(false);
     MSG msg{};

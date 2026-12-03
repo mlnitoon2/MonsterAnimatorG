@@ -272,11 +272,11 @@ void copySelection(bool all) {
                 keys[0] = mag::poseAt(model, t, frameIndex);
                 auto prev = track(t).upper_bound(frameIndex);
                 keys.curves[0] = prev == track(t).begin() ? mag::Curve{mag::Ease::SmoothBezier}
-                                                         : track(t).curve(std::prev(prev)->first);
+                                                          : track(t).curve(std::prev(prev)->first);
             }
             if (!keys.empty()) {
-                dopeClipboard.push_back({t, std::move(keys), model.sprites[t.index].name,
-                                         {}, {}, {}});
+                dopeClipboard.push_back(
+                    {t, std::move(keys), model.sprites[t.index].name, {}, {}, {}});
             }
         }
         refreshInspector();

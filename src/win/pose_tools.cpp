@@ -8,7 +8,7 @@ struct BatchDrag {
     Affine parent;
 };
 std::vector<BatchDrag> batchDrag;
-}
+} // namespace
 PointF canvasPoint(POINT p) {
     auto r = rigRect();
     return {(p.x - r.X) * model.width / r.Width, (p.y - r.Y) * model.height / r.Height};
@@ -315,8 +315,8 @@ bool beginDrag(POINT point) {
     std::optional<mag::Target> target;
     int handleMode = 0;
     const bool editOffsets = rigOffsets();
-    const bool spriteModifier = (GetKeyState(VK_CONTROL) & 0x8000) &&
-                                !renameBone && spriteIndex >= 0 && filter != 2;
+    const bool spriteModifier =
+        (GetKeyState(VK_CONTROL) & 0x8000) && !renameBone && spriteIndex >= 0 && filter != 2;
     bool jointHit = false;
     auto box = transformBox(frame, r);
     int hit = -1;
@@ -427,10 +427,10 @@ bool beginDrag(POINT point) {
     const auto picked = *target;
     // Ctrl-click toggles artwork, without changing bone/resize modifier behavior.
     auto list = GetDlgItem(mainWindow, SpriteList);
-    const bool toggleSprite = !picked.bone && handleMode == 0 &&
-                              (GetKeyState(VK_CONTROL) & 0x8000);
+    const bool toggleSprite = !picked.bone && handleMode == 0 && (GetKeyState(VK_CONTROL) & 0x8000);
     if (toggleSprite) {
-        const auto row = static_cast<int>(model.sprites.size()) - 1 - static_cast<int>(picked.index);
+        const auto row =
+            static_cast<int>(model.sprites.size()) - 1 - static_cast<int>(picked.index);
         if (renameBone) {
             SendMessageW(list, LB_SETSEL, FALSE, -1);
         }
@@ -455,15 +455,15 @@ bool beginDrag(POINT point) {
         return true;
     }
     const auto previousBatch = selectedSpriteTargets();
-    const bool keepBatch = !picked.bone &&
-        std::any_of(previousBatch.begin(), previousBatch.end(), [&](auto t) {
-            return t.index == picked.index;
-        });
+    const bool keepBatch =
+        !picked.bone && std::any_of(previousBatch.begin(), previousBatch.end(),
+                                    [&](auto t) { return t.index == picked.index; });
     if (!keepBatch) {
         SendMessageW(list, LB_SETSEL, FALSE, -1);
     } else {
         SendMessageW(list, LB_SETCARETINDEX,
-                     static_cast<int>(model.sprites.size()) - 1 - static_cast<int>(picked.index), FALSE);
+                     static_cast<int>(model.sprites.size()) - 1 - static_cast<int>(picked.index),
+                     FALSE);
     }
     const bool localRotation = (GetKeyState(VK_CONTROL) & 0x8000) ||
                                SendDlgItemMessageW(mainWindow, GizmoMode, CB_GETCURSEL, 0, 0) == 1;
@@ -642,7 +642,8 @@ void finishDrag(bool commit) {
         std::vector<std::pair<mag::Target, mag::Pose>> poses;
         for (const auto& entry : batchDrag) {
             setPreviewPose(entry.target, entry.original);
-            if (commit && (entry.preview.x != entry.original.x || entry.preview.y != entry.original.y)) {
+            if (commit &&
+                (entry.preview.x != entry.original.x || entry.preview.y != entry.original.y)) {
                 poses.emplace_back(entry.target, entry.preview);
             }
         }

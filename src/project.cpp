@@ -2013,8 +2013,7 @@ Clip retargetClip(const Clip& source, const Clip& target) {
     // Preserve target's artwork/skin and mesh bindings; only skeletal animation is transferred.
     return result;
 }
-Waveform readWaveform(const std::filesystem::path& path,
-                      const std::filesystem::path& pcm16Output) {
+Waveform readWaveform(const std::filesystem::path& path, const std::filesystem::path& pcm16Output) {
     auto b = readFile(path, 128 * 1024 * 1024);
     check(b.size() >= 12 && le(b, 0, 4) == 0x46464952 && le(b, 8, 4) == 0x45564157,
           "Expected RIFF WAV");
@@ -2032,8 +2031,8 @@ Waveform readWaveform(const std::filesystem::path& path,
             bits = le(b, pos + 14, 2);
             // WAVE_FORMAT_EXTENSIBLE: accept the standard PCM and IEEE_FLOAT GUIDs.
             if (format == 0xfffe && n >= 40 && le(b, pos + 16, 2) >= 22 &&
-                le(b, pos + 28, 4) == 0x00100000 &&
-                le(b, pos + 32, 4) == 0xaa000080 && le(b, pos + 36, 4) == 0x719b3800) {
+                le(b, pos + 28, 4) == 0x00100000 && le(b, pos + 32, 4) == 0xaa000080 &&
+                le(b, pos + 36, 4) == 0x719b3800) {
                 format = le(b, pos + 24, 4);
             }
         } else if (id == 0x61746164) {
@@ -2042,8 +2041,8 @@ Waveform readWaveform(const std::filesystem::path& path,
         pos += n + (n & 1);
     }
     const bool floating = format == 3;
-    check((format == 1 || floating) && channels >= 1 && channels <= 8 &&
-              rate >= 1000 && rate <= 384000 &&
+    check((format == 1 || floating) && channels >= 1 && channels <= 8 && rate >= 1000 &&
+              rate <= 384000 &&
               (floating ? bits == 32 : (bits == 8 || bits == 16 || bits == 24 || bits == 32)) &&
               align == channels * (bits / 8) && pcm.size() >= align && pcm.size() % align == 0,
           "Use an uncompressed integer PCM or 32-bit float WAV");
@@ -2064,9 +2063,13 @@ Waveform readWaveform(const std::filesystem::path& path,
         output.write("RIFF", 4);
         writeLE(static_cast<std::uint32_t>(36 + size), 4);
         output.write("WAVEfmt ", 8);
-        writeLE(16, 4); writeLE(1, 2); writeLE(channels, 2);
-        writeLE(rate, 4); writeLE(rate * channels * 2, 4);
-        writeLE(channels * 2, 2); writeLE(16, 2);
+        writeLE(16, 4);
+        writeLE(1, 2);
+        writeLE(channels, 2);
+        writeLE(rate, 4);
+        writeLE(rate * channels * 2, 4);
+        writeLE(channels * 2, 2);
+        writeLE(16, 2);
         output.write("data", 4);
         writeLE(static_cast<std::uint32_t>(size), 4);
     }

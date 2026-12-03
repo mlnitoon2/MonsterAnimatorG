@@ -1031,12 +1031,10 @@ int main(int argc, char** argv) {
         }
         // IEEE float WAV, matching DAW exports, with a trailing metadata chunk.
         const unsigned char floatWav[] = {
-            'R','I','F','F', 56,0,0,0, 'W','A','V','E',
-            'f','m','t',' ', 16,0,0,0, 3,0,1,0, 0x40,0x1f,0,0,
-            0,0x7d,0,0, 4,0,32,0,
-            'd','a','t','a', 12,0,0,0, 0,0,0,0x3f, 0,0,0x80,0xbf, 0,0,0,0,
-            'L','I','S','T', 0,0,0,0
-        };
+            'R', 'I', 'F',  'F',  56,  0,   0,   0,   'W',  'A',  'V', 'E', 'f', 'm',  't', ' ',
+            16,  0,   0,    0,    3,   0,   1,   0,   0x40, 0x1f, 0,   0,   0,   0x7d, 0,   0,
+            4,   0,   32,   0,    'd', 'a', 't', 'a', 12,   0,    0,   0,   0,   0,    0,   0x3f,
+            0,   0,   0x80, 0xbf, 0,   0,   0,   0,   'L',  'I',  'S', 'T', 0,   0,    0,   0};
         auto floatPath = fixture.string() + ".float.wav";
         auto convertedPath = fixture.string() + ".pcm.wav";
         {

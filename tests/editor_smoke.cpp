@@ -182,6 +182,26 @@ int smokeTest(HWND w, const fs::path& fixture) {
             return 212;
         }
     }
+    // A corrupt OGG must enter the audio pipeline and fail without changing the project.
+    {
+        const auto ogg = folder / L"invalid.OGG";
+        std::ofstream corrupt(ogg, std::ios::binary);
+        corrupt << "OggS invalid";
+        corrupt.close();
+        const auto before = snapshot();
+        importDropped(ogg);
+        if (!audioImportPending()) {
+            return 215;
+        }
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
+        while (audioImportPending() && std::chrono::steady_clock::now() < deadline) {
+            Sleep(10);
+            pollAudioImport();
+        }
+        if (audioImportPending() || audioOpen || !wave.peaks.empty() || snapshot() != before) {
+            return 216;
+        }
+    }
     // Ctrl+A must select all in numeric and ordinary input controls.
     for (int id : {FrameCount, FPS, CanvasW, NameField, ClipName, PosX}) {
         auto input = GetDlgItem(w, id);

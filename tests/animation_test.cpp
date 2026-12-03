@@ -30,6 +30,46 @@ int main(int argc, char** argv) {
         a.spriteKeys.push_back(mag::captureTrack(a, {false, i}));
     }
     a.boneKeys[0].curves[0] = {mag::Ease::Bezier, mag::Direction::OutIn, 0.2f, -0.5f, 0.8f, 1.5f};
+    // Global squash/stretch is an independent, serialized dial and leaves
+    // authored transforms and following ground artwork untouched.
+    {
+        mag::Clip clip{"squash", a};
+        auto& anim = clip.animation;
+        anim.frames.assign(3, a.frames.front());
+        anim.boneKeys.clear();
+        anim.spriteKeys.clear();
+        for (auto& f : anim.frames) {
+            f.bones[0] = {100, 100, 0, 1, 1, 1};
+            f.sprites = {{0, {20, 30, 0, 1, 1, 1}}};
+        }
+        anim.sprites[0].bone = mag::noBone;
+        for (std::uint32_t i = 0; i < anim.bones.size(); ++i) {
+            anim.boneKeys.push_back(mag::captureTrack(anim, {true, i}));
+        }
+        for (std::uint32_t i = 0; i < anim.sprites.size(); ++i) {
+            anim.spriteKeys.push_back(mag::captureTrack(anim, {false, i}));
+        }
+        mag::SmartControl global;
+        global.name = mag::globalSquashName;
+        global.keys = {{0, mag::globalSquashValue(80)}, {2, mag::globalSquashValue(125)}};
+        clip.smart = {global};
+        clip.follows = {{anim.sprites[0].name, anim.bones[0].name, 100, 100, true}};
+        auto roundtrip = mag::decodeProject(mag::encodeProject(mag::Project{{clip}, 0}));
+        auto& restored = roundtrip.clips.front();
+        auto full = mag::constrainedFrame(restored.animation, 2, {}, restored.smart, -1, 0,
+                                          restored.follows);
+        auto neutral = mag::constrainedFrame(restored.animation, 0, {}, restored.smart, 0,
+                                             mag::globalSquashNeutral, restored.follows);
+        if (restored.smart.size() != 1 || !mag::isGlobalSquash(restored.smart[0]) ||
+            std::abs(full.bones[0].scaleY - 1.25f) > 1e-5f ||
+            std::abs(full.bones[0].scaleX - 0.8f) > 1e-5f ||
+            full.sprites[0].pose.scaleY != 1 || neutral.bones[0].scaleY != 1 ||
+            restored.animation.frames[2].bones[0].scaleY != 1 ||
+            std::abs(mag::globalSquashPercent(mag::smartValue(restored.smart[0], 1)) - 102.5f) >
+                1e-5f) {
+            return 205;
+        }
+    }
     // Smart-bone actions are additive to authored poses, reusable across targets,
     // and are baked exactly once into the runtime frames.
     {

@@ -411,7 +411,7 @@ void applySettings() {
     for (auto& control : smartControls()) {
         control.keys.erase(control.keys.lower_bound(count), control.keys.end());
         if (control.keys.empty()) {
-            control.keys[0] = 0;
+            control.keys[0] = mag::smartNeutral(control);
         }
     }
     clearSmartPreview();

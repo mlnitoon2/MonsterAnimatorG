@@ -177,7 +177,7 @@ void visitSamples(const Clip& clip, bool& approximatedShear, Visit&& visit) {
     const auto total = a.frames.size();
     for (std::size_t i = 0; i <= total; ++i) {
         const auto sample = i == total ? (loop ? 0 : total - 1) : i;
-        auto f = constrainedFrame(a, sample, clip.ik, clip.smart);
+        auto f = constrainedFrame(a, sample, clip.ik, clip.smart, -1, 0, clip.follows);
         applyFollows(a, f, clip.follows);
         std::vector<Matrix> world;
         std::vector<double> alpha;

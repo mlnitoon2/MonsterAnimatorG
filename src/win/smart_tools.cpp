@@ -239,7 +239,7 @@ std::vector<mag::SmartEffect> selectedEffects() {
 void chooseDial(int index) {
     std::vector<std::wstring> names;
     for (const auto& c : smartControls()) {
-        names.push_back(wide(c.name));
+        names.push_back(mag::isGlobalSquash(c) ? L"Global squash/stretch" : wide(c.name));
     }
     updateList(SmartSelect, names, index, true);
 }
@@ -322,6 +322,7 @@ void refreshSmartUI() {
         i = 0;
     }
     chooseDial(i);
+    const bool global = i >= 0 && mag::isGlobalSquash(smartControls()[i]);
     float value = 0;
     bool keyed = false;
     std::wstring labelText = L"Action: 0%";
@@ -336,15 +337,22 @@ void refreshSmartUI() {
                     (keyed ? L" | KEY" : L"") + L" (" + std::to_wstring(control.effects.size()) +
                     L" targets)";
     }
+    const int position = int(std::lround(global ? mag::globalSquashPercent(value) : value * 100));
+    if (global) {
+        labelText = L"Global squash/stretch: " + std::to_wstring(position) + L"%" +
+                    (keyed ? L" | KEY" : L"");
+    }
     set(SmartValueLabel, labelText);
     const bool physical = i >= 0 && !smartControls()[i].driverBone.empty();
-    const int minimum = physical ? -100 : 0;
-    if (SendDlgItemMessageW(mainWindow, SmartValue, TBM_GETRANGEMIN, 0, 0) != minimum) {
-        SendDlgItemMessageW(mainWindow, SmartValue, TBM_SETRANGE, TRUE, MAKELPARAM(minimum, 100));
+    const int minimum = global ? 80 : physical ? -100 : 0;
+    const int maximum = global ? 125 : 100;
+    if (SendDlgItemMessageW(mainWindow, SmartValue, TBM_GETRANGEMIN, 0, 0) != minimum ||
+        SendDlgItemMessageW(mainWindow, SmartValue, TBM_GETRANGEMAX, 0, 0) != maximum) {
+        SendDlgItemMessageW(mainWindow, SmartValue, TBM_SETRANGE, TRUE, MAKELPARAM(minimum, maximum));
     }
     if (previewIndex < 0 &&
-        SendDlgItemMessageW(mainWindow, SmartValue, TBM_GETPOS, 0, 0) != std::lround(value * 100)) {
-        SendDlgItemMessageW(mainWindow, SmartValue, TBM_SETPOS, TRUE, std::lround(value * 100));
+        SendDlgItemMessageW(mainWindow, SmartValue, TBM_GETPOS, 0, 0) != position) {
+        SendDlgItemMessageW(mainWindow, SmartValue, TBM_SETPOS, TRUE, position);
     }
     const auto targets = actionTargets();
     const int mode = presetIndex();
@@ -369,14 +377,14 @@ void refreshSmartUI() {
     EnableWindow(GetDlgItem(mainWindow, SmartDeleteKey), i >= 0 && !driven && keyed && !playing);
     const auto selected = selectedTarget();
     EnableWindow(GetDlgItem(mainWindow, SmartDriverBind),
-                 i >= 0 && selected && selected->bone && !playing);
+                 i >= 0 && !global && selected && selected->bone && !playing);
     EnableWindow(GetDlgItem(mainWindow, SmartDriverClear), driven && !playing);
     set(SmartDriverLabel, driven ? L"Driver: " + wide(smartControls()[i].driverBone) +
                                        L" | Move/rotate bone to animate"
                                  : L"Bone driver: select axis and distance, then choose a bone");
     const bool hasTargets = !targets.empty() && !playing;
     EnableWindow(GetDlgItem(mainWindow, SmartNew), hasTargets);
-    EnableWindow(GetDlgItem(mainWindow, SmartLink), i >= 0 && hasTargets);
+    EnableWindow(GetDlgItem(mainWindow, SmartLink), i >= 0 && !global && hasTargets);
     EnableWindow(GetDlgItem(mainWindow, SmartParams),
                  !playing &&
                      (mode == TransformOffsets || mode == CapturePoses || mode == VisibleInterval));
@@ -402,13 +410,16 @@ void refreshSmartUI() {
         hint += L"Visibility changes across the dial";
         break;
     }
-    set(SmartHint, hint);
+    set(SmartHint, global ? L"Built-in track: animate the entire rig" : hint);
 }
 void smartNew(bool link) {
     clearSmartPreview();
     auto effectsToAdd = selectedEffects();
     auto i = selectedDial();
     auto& controls = smartControls();
+    if (link && i >= 0 && mag::isGlobalSquash(controls[i])) {
+        throw std::runtime_error("Global squash/stretch does not need linked targets.");
+    }
     if (link && i < 0) {
         throw std::runtime_error("Select an existing smart bone dial first.");
     }
@@ -425,6 +436,9 @@ void smartNew(bool link) {
                     break;
                 }
             }
+        }
+        if (name == mag::globalSquashName) {
+            throw std::runtime_error("Reserved built-in dial name.");
         }
         if (name.size() > 1024 || std::any_of(name.begin(), name.end(),
                                               [](unsigned char c) { return c < 32 || c == 127; })) {
@@ -492,6 +506,9 @@ void smartBindDriver(bool clear) {
         return;
     }
     auto& control = smartControls()[i];
+    if (mag::isGlobalSquash(control)) {
+        return;
+    }
     if (clear) {
         if (control.driverBone.empty()) {
             return;
@@ -535,10 +552,11 @@ void smartKey() {
     if (i < 0 || !smartControls()[i].driverBone.empty()) {
         return;
     }
-    const float value =
-        static_cast<float>(SendDlgItemMessageW(mainWindow, SmartValue, TBM_GETPOS, 0, 0)) / 100;
-    clearSmartPreview();
     auto& c = smartControls()[i];
+    const float position = static_cast<float>(
+        SendDlgItemMessageW(mainWindow, SmartValue, TBM_GETPOS, 0, 0));
+    const float value = mag::isGlobalSquash(c) ? mag::globalSquashValue(position) : position / 100;
+    clearSmartPreview();
     if (c.keys.contains(frameIndex) && c.keys.at(frameIndex) == value) {
         refreshSmartUI();
         repaint();
@@ -562,7 +580,7 @@ void smartDeleteKey() {
     auto& keys = smartControls()[i].keys;
     keys.erase(frameIndex);
     if (keys.empty()) {
-        keys[0] = 0;
+        keys[0] = mag::smartNeutral(smartControls()[i]);
     }
     dirty = true;
     refreshSmartUI();
@@ -591,10 +609,11 @@ void smartSlider(UINT code, UINT position) {
     if (i < 0 || playing || !smartControls()[i].driverBone.empty()) {
         return;
     }
+    const bool global = mag::isGlobalSquash(smartControls()[i]);
     if (code == TB_THUMBTRACK) {
         previewIndex = i;
         previewAt = frameIndex;
-        previewAmount = std::clamp(position / 100.0f, 0.0f, 1.0f);
+        previewAmount = std::clamp(global ? mag::globalSquashValue(float(position)) : position / 100.0f, 0.0f, 1.0f);
         refreshSmartUI();
         repaint();
     } else if (code == TB_THUMBPOSITION) {
@@ -604,7 +623,7 @@ void smartSlider(UINT code, UINT position) {
                code == TB_PAGEUP || code == TB_PAGEDOWN || code == TB_TOP || code == TB_BOTTOM) {
         if (code == TB_ENDTRACK && previewIndex == i && previewAt == frameIndex) {
             SendDlgItemMessageW(mainWindow, SmartValue, TBM_SETPOS, TRUE,
-                                std::lround(previewAmount * 100));
+                                std::lround(global ? mag::globalSquashPercent(previewAmount) : previewAmount * 100));
         }
         smartKey();
     }
@@ -613,12 +632,13 @@ mag::Frame smartPreviewFrame(std::size_t frame) {
     const auto& controls = smartControls();
     const int preview = !playing && static_cast<int>(frame) == previewAt ? previewIndex : -1;
     try {
-        auto f = mag::constrainedFrame(model, frame, ikTracks, controls, preview, previewAmount);
+        auto f = mag::constrainedFrame(model, frame, ikTracks, controls, preview, previewAmount, follows);
         mag::applyFollows(model, f, follows);
         return f;
     } catch (const std::exception&) {
         auto f = model.frames.at(frame);
         mag::applySmart(model, f, controls, frame, preview, previewAmount);
+        mag::applyGlobalSquash(model, f, controls, frame, follows, preview, previewAmount);
         mag::applyFollows(model, f, follows);
         return f;
     }

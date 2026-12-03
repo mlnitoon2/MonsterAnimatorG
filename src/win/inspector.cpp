@@ -26,20 +26,20 @@ void refreshInspector() {
     const auto batch = selectedSpriteTargets();
     const bool multi = batch.size() > 1;
     auto pose = target ? mag::poseAt(model, *target, frameIndex) : std::nullopt;
-    if (GetFocus() != GetDlgItem(mainWindow, SquashSlider)) {
-        float aspect = 1.0f;
-        for (std::uint32_t i = 0; i < model.bones.size(); ++i) {
-            if (model.bones[i].parent == mag::noBone) {
-                auto root = model.frames[frameIndex].bones[i];
-                if (std::abs(root.scaleX) > 1e-6f) {
-                    aspect = std::sqrt(std::abs(root.scaleY / root.scaleX));
-                }
-                break;
-            }
+    float squash = mag::globalSquashNeutral;
+    bool squashKey = false;
+    if (!project.clips.empty()) {
+        const auto& controls = smartControls();
+        auto it = std::find_if(controls.begin(), controls.end(), mag::isGlobalSquash);
+        if (it != controls.end()) {
+            squash = mag::smartValue(*it, frameIndex);
+            squashKey = it->keys.contains(frameIndex);
         }
-        SendDlgItemMessageW(mainWindow, SquashSlider, TBM_SETPOS, TRUE,
-                            std::clamp(int(std::lround(aspect * 100)), 80, 125));
     }
+    const int percent = std::clamp(int(std::lround(mag::globalSquashPercent(squash))), 80, 125);
+    SendDlgItemMessageW(mainWindow, SquashSlider, TBM_SETPOS, TRUE, percent);
+    set(SquashLabel, L"Global squash/stretch: " + std::to_wstring(percent) + L"%" +
+                         (squashKey ? L" | KEY" : L""));
     const auto p = pose.value_or(mag::Pose{});
     for (int id :
          {PosX, PosY, Angle, ScaleX, ScaleY, Opacity, SetKey, DeleteKey, PrevKey, NextKey}) {

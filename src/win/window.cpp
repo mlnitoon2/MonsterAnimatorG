@@ -818,76 +818,33 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 if (LOWORD(wp) == TB_ENDTRACK || LOWORD(wp) == TB_LINEUP ||
                     LOWORD(wp) == TB_LINEDOWN || LOWORD(wp) == TB_PAGEUP ||
                     LOWORD(wp) == TB_PAGEDOWN || LOWORD(wp) == TB_TOP || LOWORD(wp) == TB_BOTTOM) {
-                    float factor =
-                        static_cast<float>(SendDlgItemMessageW(w, SquashSlider, TBM_GETPOS, 0, 0)) /
-                        100.0f;
                     if (!model.bones.empty() || !model.sprites.empty()) {
                         pausePlayback();
-                        PointF pivot(model.width * 0.5f, model.height * 0.5f);
-                        std::optional<mag::Pose> reference;
-                        for (std::uint32_t i = 0; i < model.bones.size(); ++i) {
-                            if (model.bones[i].parent == mag::noBone) {
-                                reference = model.frames[frameIndex].bones[i];
-                                break;
-                            }
-                        }
-                        if (!reference) {
-                            for (std::uint32_t i = 0; i < model.sprites.size(); ++i) {
-                                if (model.sprites[i].bone == mag::noBone) {
-                                    reference = mag::poseAt(model, {false, i}, frameIndex);
-                                    if (reference) {
-                                        break;
-                                    }
-                                }
-                            }
-                        }
-                        if (!reference || std::abs(reference->scaleX) < 1e-6f ||
-                            std::abs(reference->scaleY) < 1e-6f) {
+                        const float value = mag::globalSquashValue(static_cast<float>(
+                            SendDlgItemMessageW(w, SquashSlider, TBM_GETPOS, 0, 0)));
+                        auto& controls = smartControls();
+                        auto it = std::find_if(controls.begin(), controls.end(), mag::isGlobalSquash);
+                        if (it != controls.end() && it->keys.contains(frameIndex) &&
+                            std::abs(it->keys.at(frameIndex) - value) < 1e-6f) {
                             return 0;
                         }
-                        pivot = {reference->x, reference->y};
-                        const float current =
-                            std::sqrt(std::abs(reference->scaleY / reference->scaleX));
-                        factor = std::clamp(factor / current, 0.5f, 2.0f);
-                        if (std::abs(factor - 1.0f) < 0.001f) {
-                            return 0;
+                        if (it == controls.end() && controls.size() >= 128) {
+                            throw std::runtime_error("Dial limit reached.");
                         }
                         remember();
-                        auto apply = [&](mag::Target t) {
-                            auto p = mag::poseAt(model, t, frameIndex);
-                            if (!p) {
-                                return;
-                            }
-                            p->x = pivot.X + (p->x - pivot.X) / factor;
-                            p->y = pivot.Y + (p->y - pivot.Y) * factor;
-                            p->scaleX /= factor;
-                            p->scaleY *= factor;
-                            auto& keys = track(t);
-                            if (!keys.contains(frameIndex)) {
-                                auto prev = keys.upper_bound(frameIndex);
-                                keys.curves[frameIndex] = prev == keys.begin()
-                                                              ? mag::Curve{mag::Ease::SmoothBezier}
-                                                              : keys.curve(std::prev(prev)->first);
-                            }
-                            keys[frameIndex] = p;
-                            mag::bakeTrack(model, t, keys);
-                        };
-                        for (std::uint32_t i = 0; i < model.bones.size(); ++i) {
-                            if (model.bones[i].parent == mag::noBone) {
-                                apply({true, i});
-                            }
+                        clearSmartPreview();
+                        if (it == controls.end()) {
+                            mag::SmartControl control;
+                            control.name = mag::globalSquashName;
+                            control.keys = {{0, mag::globalSquashNeutral}};
+                            controls.push_back(std::move(control));
+                            it = std::prev(controls.end());
                         }
-                        for (std::uint32_t i = 0; i < model.sprites.size(); ++i) {
-                            if (model.sprites[i].bone == mag::noBone &&
-                                std::none_of(follows.begin(), follows.end(), [&](const auto& f) {
-                                    return f.sprite == model.sprites[i].name;
-                                })) {
-                                apply({false, i});
-                            }
-                        }
+                        it->keys[frameIndex] = value;
                         dirty = true;
                         refreshTimeline();
-                        status(L"Global squash/stretch keyed (absolute aspect).");
+                        refreshHistory();
+                        status(L"Squash/stretch keyed.");
                     }
                 }
             } else if (reinterpret_cast<HWND>(lp) == GetDlgItem(w, Timeline)) {

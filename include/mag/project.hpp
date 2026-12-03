@@ -42,6 +42,21 @@ struct SmartControl {
     std::uint32_t driverAxis = 0; // 0 = X, 1 = Y, 2 = rotation
     float driverNeutral = 0, driverSpan = 100;
 };
+// Reserved built-in dial; no authored target list is needed because it affects the whole rig.
+inline constexpr char globalSquashName[] = "@mag/global-squash";
+inline constexpr float globalSquashNeutral = 20.0f / 45.0f;
+inline bool isGlobalSquash(const SmartControl& control) {
+    return control.name == globalSquashName;
+}
+inline float smartNeutral(const SmartControl& control) {
+    return isGlobalSquash(control) ? globalSquashNeutral : 0.0f;
+}
+inline float globalSquashValue(float percent) {
+    return (percent - 80.0f) / 45.0f;
+}
+inline float globalSquashPercent(float value) {
+    return 80.0f + 45.0f * value;
+}
 struct Clip {
     std::string name;
     Animation animation;
@@ -85,7 +100,11 @@ void bakeSmart(Clip& clip);
 Frame constrainedFrame(const Animation& a, std::size_t frame,
                        const std::map<std::uint32_t, KeyTrack>& ik,
                        const std::vector<SmartControl>& smart = {}, int previewControl = -1,
-                       float previewValue = 0);
+                       float previewValue = 0,
+                       const std::vector<FollowBinding>& follows = {});
+void applyGlobalSquash(const Animation& a, Frame& f, const std::vector<SmartControl>& controls,
+                       std::size_t frame, const std::vector<FollowBinding>& follows = {},
+                       int previewControl = -1, float previewValue = 0);
 void bakeIK(Animation& a, const std::map<std::uint32_t, KeyTrack>& ik);
 void trimIKTrack(KeyTrack& keys, std::size_t count);
 void syncSharedRig(Project& p, std::uint32_t source);

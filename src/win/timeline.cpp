@@ -289,7 +289,7 @@ void finishDope() {
                 c.keys[static_cast<std::size_t>(static_cast<int>(it->first) + delta)] = it->second;
             }
             if (c.keys.empty()) {
-                c.keys[0] = 0;
+                c.keys[0] = mag::smartNeutral(c);
             }
             continue;
         }
@@ -388,7 +388,7 @@ void deleteTimelineKeys() {
             removed += std::distance(from, end);
             c.keys.erase(from, end);
             if (c.keys.empty()) {
-                c.keys[0] = 0;
+                c.keys[0] = mag::smartNeutral(c);
             }
             continue;
         }
@@ -553,7 +553,17 @@ void pasteDope() {
             auto dest = std::find_if(newSmart.begin(), newSmart.end(),
                                      [&](const auto& c) { return c.name == e.name; });
             if (clipboardSingleRow && dopeFirstRow == dopeLastRow && dialRow(dopeFirstRow)) {
-                dest = newSmart.begin() + (dopeFirstRow - transformRows());
+                auto selected = newSmart.begin() + (dopeFirstRow - transformRows());
+                if (mag::isGlobalSquash(*selected) == (e.name == mag::globalSquashName)) {
+                    dest = selected;
+                }
+            }
+            if (dest == newSmart.end() && e.name == mag::globalSquashName && newSmart.size() < 128) {
+                mag::SmartControl global;
+                global.name = mag::globalSquashName;
+                global.keys = {{0, mag::globalSquashNeutral}};
+                newSmart.push_back(std::move(global));
+                dest = std::prev(newSmart.end());
             }
             if (dest == newSmart.end() || !dest->driverBone.empty()) {
                 throw std::runtime_error("Clipboard dial is missing or bone-driven.");
@@ -745,7 +755,7 @@ void drawDope(Graphics& g) {
         if (dialRow(row)) {
             const auto& c = rowDial(row);
             SolidBrush dial(Color(255, 192, 143, 255));
-            auto name = L"Dial: " + wide(c.name);
+            auto name = mag::isGlobalSquash(c) ? L"Squash/Stretch" : L"Dial: " + wide(c.name);
             if (!c.driverBone.empty()) {
                 name += L" [driver]";
             }

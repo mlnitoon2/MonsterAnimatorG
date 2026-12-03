@@ -347,7 +347,10 @@ std::vector<std::uint8_t> encodeProject(const Project& p, bool fast) {
             for (const auto& control : c.smart) {
                 check(validName(control.name) &&
                           std::find(seen.begin(), seen.end(), control.name) == seen.end() &&
-                          !control.effects.empty() && control.effects.size() <= 1024 &&
+                          (isGlobalSquash(control)
+                               ? control.effects.empty() && control.driverBone.empty()
+                               : !control.effects.empty()) &&
+                          control.effects.size() <= 1024 &&
                           !control.keys.empty() && control.keys.size() <= c.animation.frames.size(),
                       "Invalid smart bone");
                 seen.push_back(control.name);
@@ -616,7 +619,7 @@ Project decodeProject(std::span<const std::uint8_t> b) {
                     control.keys.emplace(frame, value);
                 }
                 auto effects = smart.u32();
-                check(effects > 0 && effects <= 1024);
+                check((isGlobalSquash(control) ? effects == 0 : effects > 0) && effects <= 1024);
                 for (unsigned k = 0; k < effects; ++k) {
                     SmartEffect effect;
                     auto type = smart.u32();
@@ -699,6 +702,9 @@ void exportProject(const std::filesystem::path& path, const Project& p) {
     for (auto& clip : copy.clips) {
         bakeSmart(clip);
         bakeIK(clip.animation, clip.ik);
+        for (std::size_t i = 0; i < clip.animation.frames.size(); ++i) {
+            applyGlobalSquash(clip.animation, clip.animation.frames[i], clip.smart, i, clip.follows);
+        }
         if (clip.smart.empty()) {
             bakeFollows(clip.animation, clip.follows);
         } else {
@@ -752,7 +758,7 @@ IKResult solveIK(const Animation& a, std::size_t frame, std::uint32_t tip, float
 float smartValue(const SmartControl& control, std::size_t frame) {
     auto next = control.keys.upper_bound(frame);
     if (next == control.keys.begin()) {
-        return 0;
+        return smartNeutral(control);
     }
     auto prev = std::prev(next);
     if (next == control.keys.end() || prev->first == frame) {
@@ -790,6 +796,9 @@ void applySmart(const Animation& a, Frame& f, const std::vector<SmartControl>& c
     }
     for (std::size_t i = 0; i < controls.size(); ++i) {
         const auto& control = controls[i];
+        if (isGlobalSquash(control)) {
+            continue;
+        }
         for (const auto& effect : control.effects) {
             const float value = std::clamp(
                 values[i], effect.visibility == 0 && !control.driverBone.empty() ? -1.0f : 0.0f,
@@ -858,6 +867,63 @@ void applySmart(const Animation& a, Frame& f, const std::vector<SmartControl>& c
         }
     }
 }
+// Apply after the ordinary smart actions and IK, so the solver always sees the
+// original, uniformly scaled joints. Follow-bound ground shadows stay unscaled.
+void applyGlobalSquash(const Animation& a, Frame& f, const std::vector<SmartControl>& controls,
+                       std::size_t frame, const std::vector<FollowBinding>& follows,
+                       int previewControl, float previewValue) {
+    auto control = std::find_if(controls.begin(), controls.end(), isGlobalSquash);
+    if (control == controls.end()) {
+        return;
+    }
+    const auto index = static_cast<int>(control - controls.begin());
+    const float value = index == previewControl ? previewValue : smartValue(*control, frame);
+    const float factor = globalSquashPercent(std::clamp(value, 0.0f, 1.0f)) / 100.0f;
+    if (std::abs(factor - 1.0f) < 1e-6f) {
+        return;
+    }
+    auto freeSprite = [&](std::uint32_t id) {
+        return a.sprites[id].bone == noBone &&
+               std::none_of(follows.begin(), follows.end(), [&](const auto& follow) {
+                   return follow.sprite == a.sprites[id].name;
+               });
+    };
+    float x = a.width * 0.5f, y = a.height * 0.5f;
+    bool found = false;
+    for (std::size_t i = 0; i < a.bones.size(); ++i) {
+        if (a.bones[i].parent == noBone) {
+            x = f.bones[i].x;
+            y = f.bones[i].y;
+            found = true;
+            break;
+        }
+    }
+    if (!found) {
+        for (const auto& entry : f.sprites) {
+            if (freeSprite(entry.sprite)) {
+                x = entry.pose.x;
+                y = entry.pose.y;
+                break;
+            }
+        }
+    }
+    auto apply = [&](Pose& pose) {
+        pose.x = x + (pose.x - x) / factor;
+        pose.y = y + (pose.y - y) * factor;
+        pose.scaleX /= factor;
+        pose.scaleY *= factor;
+    };
+    for (std::size_t i = 0; i < a.bones.size(); ++i) {
+        if (a.bones[i].parent == noBone) {
+            apply(f.bones[i]);
+        }
+    }
+    for (auto& entry : f.sprites) {
+        if (freeSprite(entry.sprite)) {
+            apply(entry.pose);
+        }
+    }
+}
 void pruneSmart(Clip& clip) {
     for (auto& c : clip.smart) {
         if (!c.driverBone.empty() &&
@@ -874,10 +940,10 @@ void pruneSmart(Clip& clip) {
         });
         c.keys.erase(c.keys.lower_bound(clip.animation.frames.size()), c.keys.end());
         if (c.keys.empty()) {
-            c.keys[0] = 0;
+            c.keys[0] = smartNeutral(c);
         }
     }
-    std::erase_if(clip.smart, [](const auto& c) { return c.effects.empty(); });
+    std::erase_if(clip.smart, [](const auto& c) { return c.effects.empty() && !isGlobalSquash(c); });
 }
 void bakeSmart(Clip& clip) {
     if (clip.smart.empty()) {
@@ -1021,7 +1087,7 @@ static void solveLongIK(const Animation& a, Frame& f, const std::vector<std::uin
 Frame constrainedFrame(const Animation& a, std::size_t frame,
                        const std::map<std::uint32_t, KeyTrack>& ik,
                        const std::vector<SmartControl>& smart, int previewControl,
-                       float previewValue) {
+                       float previewValue, const std::vector<FollowBinding>& follows) {
     auto f = a.frames.at(frame);
     applySmart(a, f, smart, frame, previewControl, previewValue);
     for (const auto& [tip, keys] : ik) {
@@ -1049,6 +1115,7 @@ Frame constrainedFrame(const Animation& a, std::size_t frame,
         f.bones[root] = solution.root;
         f.bones[mid] = solution.middle;
     }
+    applyGlobalSquash(a, f, smart, frame, follows, previewControl, previewValue);
     return f;
 }
 void trimIKTrack(KeyTrack& keys, std::size_t count) {
@@ -1882,23 +1949,28 @@ void pruneMeshes(Clip& clip) {
 void mirrorClip(Clip& clip) {
     auto& a = clip.animation;
     ensureTracks(a);
-    if (!clip.smart.empty()) {
+    const bool hadSmart = !clip.smart.empty(), hadIK = !clip.ik.empty();
+    if (hadSmart) {
         bakeSmart(clip);
-        clip.smart.clear();
-        for (std::uint32_t i = 0; i < a.bones.size(); ++i) {
-            a.boneKeys[i] = captureTrack(a, {true, i});
+    }
+    if (hadIK) {
+        bakeIK(a, clip.ik);
+    }
+    if (hadSmart) {
+        for (std::size_t i = 0; i < a.frames.size(); ++i) {
+            applyGlobalSquash(a, a.frames[i], clip.smart, i, clip.follows);
         }
         for (std::uint32_t i = 0; i < a.sprites.size(); ++i) {
             a.spriteKeys[i] = captureTrack(a, {false, i});
         }
     }
-    if (!clip.ik.empty()) {
-        bakeIK(a, clip.ik);
-        clip.ik.clear();
+    if (hadSmart || hadIK) {
         for (std::uint32_t i = 0; i < a.bones.size(); ++i) {
             a.boneKeys[i] = captureTrack(a, {true, i});
         }
     }
+    clip.smart.clear();
+    clip.ik.clear();
     auto reflect = [&](KeyTrack& keys) {
         for (auto& [frame, p] : keys) {
             if (p) {
@@ -1953,6 +2025,17 @@ Clip retargetClip(const Clip& source, const Clip& target) {
         bakeIK(src, source.ik);
         for (std::uint32_t i = 0; i < src.bones.size(); ++i) {
             src.boneKeys[i] = captureTrack(src, {true, i});
+        }
+    }
+    if (std::any_of(source.smart.begin(), source.smart.end(), isGlobalSquash)) {
+        for (std::size_t i = 0; i < src.frames.size(); ++i) {
+            applyGlobalSquash(src, src.frames[i], source.smart, i, source.follows);
+        }
+        for (std::uint32_t i = 0; i < src.bones.size(); ++i) {
+            src.boneKeys[i] = captureTrack(src, {true, i});
+        }
+        for (std::uint32_t i = 0; i < src.sprites.size(); ++i) {
+            src.spriteKeys[i] = captureTrack(src, {false, i});
         }
     }
     auto old = dst;

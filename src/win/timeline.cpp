@@ -271,7 +271,7 @@ void finishDope() {
     auto newSmart = smartControls();
     auto first = std::min(dopeFirstFrame, dopeLastFrame),
          last = std::max(dopeFirstFrame, dopeLastFrame);
-    for (int row = std::min(dopeFirstRow, dopeLastRow);
+    for (int row = std::max(0, std::min(dopeFirstRow, dopeLastRow));
          row <= std::max(dopeFirstRow, dopeLastRow) && row < dopeRows(); ++row) {
         if (dialRow(row)) {
             auto& c = newSmart[row - transformRows()];

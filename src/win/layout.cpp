@@ -388,6 +388,7 @@ void setupMenus() {
     };
     section(L"&File", {{NewFile, L"&New project"},
                        {ImportBin, L"&Open BIN..."},
+                       {LastOpened, L"Last opened..."},
                        {ExportBin, L"&Export BIN..."},
                        {ExportMA, L"Export to MA..."},
                        {0, L""},

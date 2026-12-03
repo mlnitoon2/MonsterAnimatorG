@@ -1001,6 +1001,37 @@ int smokeTest(HWND w, const fs::path& fixture) {
         std::abs(previewFrame(10).bones[0].scaleX - 2.5f) > 0.0001f) {
         return 233;
     }
+    // Dial tracks are real timeline rows, with scalar clipboard and undoable keys.
+    if (dopeRows() != transformRows() + 1) {
+        return 234;
+    }
+    timelineContext = true;
+    dopeFirstRow = dopeLastRow = transformRows();
+    dopeFirstFrame = dopeLastFrame = 10;
+    frameIndex = 10;
+    copyDope();
+    if (dopeClipboard.size() != 1 || dopeClipboard[0].dialKeys.at(0) != 1) {
+        return 235;
+    }
+    frameIndex = 15;
+    clearTimelineSelection();
+    pasteDope();
+    if (smartControls()[0].keys.at(15) != 1) {
+        return 236;
+    }
+    timelineContext = true;
+    dopeFirstRow = dopeLastRow = transformRows();
+    dopeFirstFrame = dopeLastFrame = 15;
+    dopeMoving = true;
+    dopeDelta = 3;
+    finishDope();
+    if (smartControls()[0].keys.contains(15) || smartControls()[0].keys.at(18) != 1) {
+        return 237;
+    }
+    deleteTimelineKeys();
+    if (smartControls()[0].keys.contains(18) || !smartControls()[0].keys.contains(10)) {
+        return 238;
+    }
     return 0;
 }
 

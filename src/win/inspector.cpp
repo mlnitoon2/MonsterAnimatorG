@@ -212,6 +212,7 @@ void refreshInspector() {
     }
     EnableWindow(GetDlgItem(mainWindow, GroupApply), groupVariants.size() > 1 && !playing);
     const bool range = timelineContext && dopeFirstRow >= 0 && dopeLastRow >= 0;
+    EnableWindow(GetDlgItem(mainWindow, DeleteKey), !playing && (range || target.has_value()));
     EnableWindow(GetDlgItem(mainWindow, CopyKey), !playing && (target.has_value() || range));
     EnableWindow(GetDlgItem(mainWindow, CopyTrack), !playing && target.has_value());
     EnableWindow(GetDlgItem(mainWindow, PasteKeys),
@@ -221,7 +222,7 @@ void refreshInspector() {
     EnableWindow(GetDlgItem(mainWindow, DopePaste),
                  !playing && (!dopeClipboard.empty() ||
                               (!keyClipboard.empty() && target && clipboardBone == target->bone)));
-    EnableWindow(GetDlgItem(mainWindow, DeleteObjectTool), target.has_value() && !playing);
+    EnableWindow(GetDlgItem(mainWindow, DeleteObjectTool), !playing && (range || target.has_value()));
     for (int id :
          {DuplicateSprite, SceneDuplicate, LayerBack, LayerForward, LayerFront, LayerBottom}) {
         EnableWindow(GetDlgItem(mainWindow, id),

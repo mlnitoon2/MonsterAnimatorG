@@ -434,6 +434,37 @@ void draw(HDC dc, HRGN invalid) {
             drawMeshOverlay(g, frame, r, scale);
         }
         g.Restore(state);
+        if (!playing && preview == 0) {
+            auto batch = selectedSpriteTargets();
+            if (batch.size() > 1) {
+                Pen outline(Color(255, 90, 218, 231), 1.5f);
+                for (auto t : batch) {
+                    if (static_cast<int>(t.index) == spriteIndex) {
+                        continue;
+                    }
+                    for (const auto& entry : frame.sprites) {
+                        if (entry.sprite != t.index) {
+                            continue;
+                        }
+                        const auto& art = model.sprites[t.index];
+                        auto m = transform(entry.pose);
+                        if (art.bone != mag::noBone) {
+                            m = compose(world[art.bone], m);
+                        }
+                        auto screen = [&](float x, float y) {
+                            auto q = m.apply(x, y);
+                            return PointF(r.X + q.X * scale, r.Y + q.Y * scale);
+                        };
+                        const float x = -art.pivotX, y = -art.pivotY;
+                        PointF corners[] = {screen(x, y), screen(x + art.crop.width, y),
+                                            screen(x + art.crop.width, y + art.crop.height),
+                                            screen(x, y + art.crop.height)};
+                        g.DrawPolygon(&outline, corners, 4);
+                        break;
+                    }
+                }
+            }
+        }
         if (auto box = transformBox(frame, r)) {
             drawTransformBox(g, *box);
         }

@@ -188,9 +188,10 @@ mag::Waveform prepareAudio(const fs::path& file, TemporaryWave& temporary, std::
         return mag::readWaveform(temporary.path);
     }
     if (audioExtension(file) != L".wav") {
-        throw std::runtime_error("Choose a PCM WAV or MP3 file.");
+        throw std::runtime_error("Choose a WAV or MP3 file.");
     }
-    return mag::readWaveform(file);
+    temporary.create();
+    return mag::readWaveform(file, temporary.path);
 }
 
 // Each worker owns its temporary file and never touches HWNDs, MCI or editor state.
@@ -384,7 +385,7 @@ void importAudioPath(const fs::path& path) {
     auto full = fs::weakly_canonical(path);
     const auto ext = audioExtension(full);
     if (ext != L".mp3" && ext != L".wav") {
-        throw std::runtime_error("Choose a PCM WAV or MP3 file.");
+        throw std::runtime_error("Choose a WAV or MP3 file.");
     }
     cancelAudioImports();
     auto job = std::make_unique<AudioJob>();
@@ -433,7 +434,7 @@ void importAudioPath(const fs::path& path) {
 void importAudio() {
     wchar_t path[32768]{};
     if (pick(path,
-             L"Audio (*.wav;*.mp3)\0*.wav;*.mp3\0PCM WAV (*.wav)\0*.wav\0"
+             L"Audio (*.wav;*.mp3)\0*.wav;*.mp3\0WAV (*.wav)\0*.wav\0"
              L"MP3 (*.mp3)\0*.mp3\0\0",
              L"wav", false)) {
         importAudioPath(path);
@@ -448,7 +449,7 @@ void importDropped(const fs::path& path) {
     } else if (ext == L".wav" || ext == L".mp3") {
         importAudioPath(path);
     } else {
-        status(L"Drop a BIN, PNG, PCM WAV or MP3 file.");
+        status(L"Drop a BIN, PNG, WAV or MP3 file.");
     }
 }
 void setTempo() {

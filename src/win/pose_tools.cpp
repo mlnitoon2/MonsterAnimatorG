@@ -1,6 +1,14 @@
 #include "editor_internal.hpp"
 
 namespace magwin {
+namespace {
+struct BatchDrag {
+    mag::Target target;
+    mag::Pose original, preview;
+    Affine parent;
+};
+std::vector<BatchDrag> batchDrag;
+}
 PointF canvasPoint(POINT p) {
     auto r = rigRect();
     return {(p.x - r.X) * model.width / r.Width, (p.y - r.Y) * model.height / r.Height};
@@ -307,6 +315,8 @@ bool beginDrag(POINT point) {
     std::optional<mag::Target> target;
     int handleMode = 0;
     const bool editOffsets = rigOffsets();
+    const bool spriteModifier = (GetKeyState(VK_CONTROL) & 0x8000) &&
+                                !renameBone && spriteIndex >= 0 && filter != 2;
     bool jointHit = false;
     auto box = transformBox(frame, r);
     int hit = -1;
@@ -319,7 +329,7 @@ bool beginDrag(POINT point) {
         }
     }
     // A real joint must win over an unrelated overlapping transform handle.
-    if (filter != 1 && !(GetKeyState(VK_MENU) & 0x8000)) {
+    if (filter != 1 && !spriteModifier && !(GetKeyState(VK_MENU) & 0x8000)) {
         float best = 10;
         for (std::uint32_t i = 0; i < world.size(); ++i) {
             const float distance =
@@ -415,6 +425,46 @@ bool beginDrag(POINT point) {
         return false;
     }
     const auto picked = *target;
+    // Ctrl-click toggles artwork, without changing bone/resize modifier behavior.
+    auto list = GetDlgItem(mainWindow, SpriteList);
+    const bool toggleSprite = !picked.bone && handleMode == 0 &&
+                              (GetKeyState(VK_CONTROL) & 0x8000);
+    if (toggleSprite) {
+        const auto row = static_cast<int>(model.sprites.size()) - 1 - static_cast<int>(picked.index);
+        if (renameBone) {
+            SendMessageW(list, LB_SETSEL, FALSE, -1);
+        }
+        renameBone = false;
+        const bool wasSelected = SendMessageW(list, LB_GETSEL, row, 0) > 0;
+        SendMessageW(list, LB_SETSEL, !wasSelected, row);
+        SendMessageW(list, LB_SETCARETINDEX, row, FALSE);
+        const auto primary = selection(SpriteList);
+        spriteIndex = primary < 0 ? -1 : static_cast<int>(model.sprites.size()) - 1 - primary;
+        if (spriteIndex >= 0) {
+            atlasIndex = model.sprites[spriteIndex].atlas;
+            set(NameField, wide(model.sprites[spriteIndex].name));
+        } else {
+            set(NameField, L"");
+        }
+        if (scenePage != 1) {
+            scenePage = 1;
+            relayout();
+        }
+        refreshLists();
+        refreshTimeline();
+        return true;
+    }
+    const auto previousBatch = selectedSpriteTargets();
+    const bool keepBatch = !picked.bone &&
+        std::any_of(previousBatch.begin(), previousBatch.end(), [&](auto t) {
+            return t.index == picked.index;
+        });
+    if (!keepBatch) {
+        SendMessageW(list, LB_SETSEL, FALSE, -1);
+    } else {
+        SendMessageW(list, LB_SETCARETINDEX,
+                     static_cast<int>(model.sprites.size()) - 1 - static_cast<int>(picked.index), FALSE);
+    }
     const bool localRotation = (GetKeyState(VK_CONTROL) & 0x8000) ||
                                SendDlgItemMessageW(mainWindow, GizmoMode, CB_GETCURSEL, 0, 0) == 1;
     if (!editOffsets) {
@@ -485,6 +535,20 @@ bool beginDrag(POINT point) {
         (dragTransform == 0 || dragTransform == 3)) {
         dragTransform = 1;
     }
+    batchDrag.clear();
+    if (keepBatch && previousBatch.size() > 1 && !target->bone && dragTransform == 0) {
+        for (auto t : previousBatch) {
+            auto original = mag::poseAt(model, t, frameIndex);
+            if (!original) {
+                continue;
+            }
+            const auto b = model.sprites[t.index].bone;
+            Affine m = b == mag::noBone ? Affine{} : world[b];
+            // Each selected sprite may be bound to a different transformed bone.
+            // Translate the same canvas displacement in its own parent space.
+            batchDrag.push_back({t, *original, *original, m});
+        }
+    }
     dragTarget = target;
     // Select the actual hit, even when a joint drag drives its incoming bone.
     const auto selectionTarget = picked;
@@ -515,6 +579,19 @@ void moveDrag(POINT point) {
     }
     auto v = canvasPoint(point);
     auto local = dragParent.inverse(v.X, v.Y);
+    if (!batchDrag.empty()) {
+        const auto start = dragParent.apply(dragLocal.X, dragLocal.Y);
+        for (auto& entry : batchDrag) {
+            const auto from = entry.parent.inverse(start.X, start.Y);
+            const auto to = entry.parent.inverse(v.X, v.Y);
+            entry.preview = entry.original;
+            entry.preview.x += to.X - from.X;
+            entry.preview.y += to.Y - from.Y;
+            setPreviewPose(entry.target, entry.preview);
+        }
+        repaint();
+        return;
+    }
     dragPreview = dragOriginal;
     if (dragTransform == 5) {
         const auto r = rigRect();
@@ -560,6 +637,19 @@ void finishDrag(bool commit) {
     }
     auto target = *dragTarget;
     dragTarget.reset();
+    if (!batchDrag.empty()) {
+        std::vector<std::pair<mag::Target, mag::Pose>> poses;
+        for (const auto& entry : batchDrag) {
+            setPreviewPose(entry.target, entry.original);
+            if (commit && (entry.preview.x != entry.original.x || entry.preview.y != entry.original.y)) {
+                poses.emplace_back(entry.target, entry.preview);
+            }
+        }
+        batchDrag.clear();
+        writeSpriteBatch(poses);
+        repaint();
+        return;
+    }
     setPreviewPose(target, dragOriginal);
     if (commit &&
         (dragOriginal.x != dragPreview.x || dragOriginal.y != dragPreview.y ||

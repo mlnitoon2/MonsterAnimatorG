@@ -415,7 +415,12 @@ void copyDope() {
                               std::move(ik), std::move(deform), size});
         }
     }
+    dopeClipboard.clear();
+    keyClipboard.clear();
+    clipboardSpriteSize.reset();
+    clipboardSingleRow = false;
     if (copied.empty()) {
+        refreshInspector();
         status(L"No keys in selection.");
         return;
     }
@@ -510,6 +515,8 @@ void pasteDope() {
         mag::bakeTrack(model, t, track(t));
     }
     dirty = true;
+    refreshTimeline();
+    clearTimelineSelection();
     refreshTimeline();
     status(L"Pasted selected tracks, timing, easing and IK targets at playhead.");
 }

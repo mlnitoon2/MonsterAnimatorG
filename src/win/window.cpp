@@ -425,10 +425,12 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                             L"About", MB_OK);
                 break;
             case PrevFrame:
+                clearTimelineSelection();
                 --frameIndex;
                 showFrame();
                 break;
             case NextFrame:
+                clearTimelineSelection();
                 ++frameIndex;
                 showFrame();
                 break;

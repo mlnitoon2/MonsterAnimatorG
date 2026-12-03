@@ -1029,6 +1029,29 @@ int main(int argc, char** argv) {
             std::abs(wave.duration - 0.0005) > 0.0000001) {
             return 38;
         }
+        // IEEE float WAV, matching DAW exports, with a trailing metadata chunk.
+        const unsigned char floatWav[] = {
+            'R','I','F','F', 56,0,0,0, 'W','A','V','E',
+            'f','m','t',' ', 16,0,0,0, 3,0,1,0, 0x40,0x1f,0,0,
+            0,0x7d,0,0, 4,0,32,0,
+            'd','a','t','a', 12,0,0,0, 0,0,0,0x3f, 0,0,0x80,0xbf, 0,0,0,0,
+            'L','I','S','T', 0,0,0,0
+        };
+        auto floatPath = fixture.string() + ".float.wav";
+        auto convertedPath = fixture.string() + ".pcm.wav";
+        {
+            std::ofstream f(floatPath, std::ios::binary);
+            f.write(reinterpret_cast<const char*>(floatWav), sizeof(floatWav));
+        }
+        auto floatWave = mag::readWaveform(floatPath, convertedPath);
+        auto convertedWave = mag::readWaveform(convertedPath);
+        if (floatWave.peaks.size() != 3 || floatWave.peaks[0] != 0.5f ||
+            floatWave.peaks[1] != 1.0f || floatWave.peaks != convertedWave.peaks ||
+            floatWave.duration != convertedWave.duration) {
+            return 199;
+        }
+        std::filesystem::remove(floatPath);
+        std::filesystem::remove(convertedPath);
         auto single = mag::encodeProject(mag::Project{{{"idle", a}}, 0});
         std::ofstream file(argv[1], std::ios::binary);
         file.write(reinterpret_cast<const char*>(single.data()),

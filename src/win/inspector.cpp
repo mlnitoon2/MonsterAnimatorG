@@ -79,7 +79,7 @@ void refreshInspector() {
         title += L" | Bone-local";
     }
     if (multi) {
-        title = std::to_wstring(batch.size()) + L" sprites selected | Opacity / Hide Key";
+        title = std::to_wstring(batch.size()) + L" sprites selected | Drag to move / Copy / Opacity";
         for (int id : {PosX, PosY, Angle, ScaleX, ScaleY}) {
             EnableWindow(GetDlgItem(mainWindow, id), FALSE);
         }

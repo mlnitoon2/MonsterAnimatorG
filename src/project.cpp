@@ -2013,7 +2013,8 @@ Clip retargetClip(const Clip& source, const Clip& target) {
     // Preserve target's artwork/skin and mesh bindings; only skeletal animation is transferred.
     return result;
 }
-Waveform readWaveform(const std::filesystem::path& path) {
+Waveform readWaveform(const std::filesystem::path& path,
+                      const std::filesystem::path& pcm16Output) {
     auto b = readFile(path, 128 * 1024 * 1024);
     check(b.size() >= 12 && le(b, 0, 4) == 0x46464952 && le(b, 8, 4) == 0x45564157,
           "Expected RIFF WAV");
@@ -2029,16 +2030,46 @@ Waveform readWaveform(const std::filesystem::path& path) {
             rate = le(b, pos + 4, 4);
             align = le(b, pos + 12, 2);
             bits = le(b, pos + 14, 2);
+            // WAVE_FORMAT_EXTENSIBLE: accept the standard PCM and IEEE_FLOAT GUIDs.
+            if (format == 0xfffe && n >= 40 && le(b, pos + 16, 2) >= 22 &&
+                le(b, pos + 28, 4) == 0x00100000 &&
+                le(b, pos + 32, 4) == 0xaa000080 && le(b, pos + 36, 4) == 0x719b3800) {
+                format = le(b, pos + 24, 4);
+            }
         } else if (id == 0x61746164) {
             pcm = std::span<const std::uint8_t>(b).subspan(pos, n);
         }
         pos += n + (n & 1);
     }
-    check(format == 1 && channels >= 1 && channels <= 8 && rate >= 1000 && rate <= 384000 &&
-              (bits == 8 || bits == 16 || bits == 24 || bits == 32) &&
-              align == channels * (bits / 8) && pcm.size() >= align,
-          "Use an uncompressed PCM WAV (8/16/24/32-bit)");
+    const bool floating = format == 3;
+    check((format == 1 || floating) && channels >= 1 && channels <= 8 &&
+              rate >= 1000 && rate <= 384000 &&
+              (floating ? bits == 32 : (bits == 8 || bits == 16 || bits == 24 || bits == 32)) &&
+              align == channels * (bits / 8) && pcm.size() >= align && pcm.size() % align == 0,
+          "Use an uncompressed integer PCM or 32-bit float WAV");
     auto frames = pcm.size() / align;
+    // Normalize WAVs to a conventional PCM16 stream for the Windows MCI player.
+    // The original asset is never modified; callers own the temporary output.
+    std::ofstream output;
+    auto writeLE = [&](std::uint32_t value, unsigned count) {
+        for (unsigned i = 0; i < count; ++i) {
+            output.put(static_cast<char>((value >> (8 * i)) & 255));
+        }
+    };
+    if (!pcm16Output.empty()) {
+        const auto size = std::uint64_t(frames) * channels * 2;
+        check(size <= 128u * 1024u * 1024u - 44u, "Decoded WAV exceeds 128 MiB");
+        output.open(pcm16Output, std::ios::binary | std::ios::trunc);
+        check(bool(output), "Could not create playback WAV");
+        output.write("RIFF", 4);
+        writeLE(static_cast<std::uint32_t>(36 + size), 4);
+        output.write("WAVEfmt ", 8);
+        writeLE(16, 4); writeLE(1, 2); writeLE(channels, 2);
+        writeLE(rate, 4); writeLE(rate * channels * 2, 4);
+        writeLE(channels * 2, 2); writeLE(16, 2);
+        output.write("data", 4);
+        writeLE(static_cast<std::uint32_t>(size), 4);
+    }
     Waveform wave;
     wave.duration = double(frames) / rate;
     auto bins = std::min<std::size_t>(2048, frames);
@@ -2048,17 +2079,31 @@ Waveform readWaveform(const std::filesystem::path& path) {
         for (unsigned ch = 0; ch < channels; ++ch) {
             auto v = le(pcm, i * align + ch * (bits / 8), bits / 8);
             double value;
-            if (bits == 8) {
+            if (floating) {
+                value = std::bit_cast<float>(v);
+                if (!std::isfinite(value)) {
+                    value = 0;
+                }
+                value = std::clamp(value, -1.0, 1.0);
+            } else if (bits == 8) {
                 value = (double(v) - 128) / 128;
             } else {
                 auto sign = std::uint64_t(1) << (bits - 1);
                 auto signedV = (v & sign) ? double(v) - double(sign * 2) : double(v);
                 value = signedV / double(sign);
             }
+            if (output.is_open()) {
+                const auto sample = std::clamp(std::lround(value * 32768.0), -32768L, 32767L);
+                writeLE(static_cast<std::uint16_t>(sample), 2);
+            }
             peak = std::max(peak, static_cast<float>(std::abs(value)));
         }
         auto index = std::min(bins - 1, i * bins / frames);
         wave.peaks[index] = std::max(wave.peaks[index], peak);
+    }
+    if (output.is_open()) {
+        output.close();
+        check(bool(output), "Could not write playback WAV");
     }
     return wave;
 }

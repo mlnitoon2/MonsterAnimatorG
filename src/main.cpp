@@ -163,7 +163,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
                         continue;
                     }
                     auto child = GetDlgItem(w, command);
-                    if (!child || IsWindowEnabled(child)) {
+                    if (!child || IsWindowEnabled(child) ||
+                        (!playing && (command == CopyKey || command == CopyTrack))) {
                         SendMessageW(w, WM_COMMAND, MAKEWPARAM(command, BN_CLICKED), 0);
                     }
                     continue;

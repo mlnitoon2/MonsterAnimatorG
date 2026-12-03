@@ -21,6 +21,16 @@ void writeKey(mag::Target target, std::optional<mag::Pose> pose) {
     writeKeyWithoutHistory(target, pose);
     refreshTimeline();
 }
+void writeSpriteBatch(const std::vector<std::pair<mag::Target, mag::Pose>>& poses) {
+    if (poses.empty()) {
+        return;
+    }
+    remember();
+    for (const auto& [target, pose] : poses) {
+        writeKeyWithoutHistory(target, pose);
+    }
+    refreshTimeline();
+}
 void hideSelectedSprites() {
     const auto targets = selectedSpriteTargets();
     if (targets.empty()) {
@@ -146,7 +156,12 @@ void copyRange() {
         throw std::runtime_error("Enter a valid inclusive frame range.");
     }
     auto copied = mag::copyKeys(track(*target), first - 1, last - 1);
+    dopeClipboard.clear();
+    keyClipboard.clear();
+    clipboardSpriteSize.reset();
+    clipboardSingleRow = false;
     if (copied.empty()) {
+        refreshInspector();
         status(L"No authored keys in range.");
         return;
     }
@@ -234,12 +249,48 @@ void copySelection(bool all) {
         copyDope();
         return;
     }
+    // A new copy always replaces both clipboard representations, even when empty.
+    dopeClipboard.clear();
+    keyClipboard.clear();
+    clipboardSpriteSize.reset();
+    clipboardSingleRow = false;
+    const auto batch = selectedSpriteTargets();
+    if (batch.size() > 1) {
+        std::size_t first = frameIndex, last = frameIndex;
+        if (all) {
+            first = model.frames.size() - 1;
+            last = 0;
+            for (auto t : batch) {
+                const auto& keys = track(t);
+                first = std::min(first, keys.begin()->first);
+                last = std::max(last, keys.rbegin()->first);
+            }
+        }
+        for (auto t : batch) {
+            auto keys = mag::copyKeys(track(t), first, last);
+            if (keys.empty() && !all) {
+                keys[0] = mag::poseAt(model, t, frameIndex);
+                auto prev = track(t).upper_bound(frameIndex);
+                keys.curves[0] = prev == track(t).begin() ? mag::Curve{mag::Ease::SmoothBezier}
+                                                         : track(t).curve(std::prev(prev)->first);
+            }
+            if (!keys.empty()) {
+                dopeClipboard.push_back({t, std::move(keys), model.sprites[t.index].name,
+                                         {}, {}, {}});
+            }
+        }
+        refreshInspector();
+        status(L"Copied " + std::to_wstring(dopeClipboard.size()) + L" sprite tracks.");
+        return;
+    }
     const auto target = selectedTarget();
     if (!target) {
+        refreshInspector();
         return;
     }
     const auto& keys = track(*target);
     if (keys.empty()) {
+        refreshInspector();
         return;
     }
     auto copied = all ? mag::copyKeys(keys, keys.begin()->first, keys.rbegin()->first)
@@ -276,10 +327,17 @@ void pasteSelection() {
         status(L"Copied keys extend past the timeline. Increase frame count first.");
         return;
     }
-    auto copied = keyClipboard;
-    preserveSpriteSize(*target, frameIndex, copied, clipboardSpriteSize);
+    auto targets = selectedSpriteTargets();
+    if (targets.empty()) {
+        targets.push_back(*target);
+    }
     remember();
-    mag::pasteKeys(model, *target, track(*target), copied, frameIndex);
+    for (auto t : targets) {
+        auto copied = keyClipboard;
+        preserveSpriteSize(t, frameIndex, copied, clipboardSpriteSize);
+        mag::pasteKeys(model, t, track(t), copied, frameIndex);
+    }
+    clearTimelineSelection();
     dirty = true;
     refreshTimeline();
     status(L"Pasted keys and easing at the playhead.");

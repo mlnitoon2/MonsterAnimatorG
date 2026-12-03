@@ -127,5 +127,6 @@ struct Waveform {
     double duration = 0;
     std::vector<float> peaks;
 };
-Waveform readWaveform(const std::filesystem::path& path);
+Waveform readWaveform(const std::filesystem::path& path,
+                      const std::filesystem::path& pcm16Output = {});
 } // namespace mag

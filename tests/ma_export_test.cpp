@@ -57,5 +57,38 @@ int testMAExport() {
         return 4;
     } catch (const std::invalid_argument&) {
     }
+    // Opposite extremes are in different clips; neither clip alone encloses the project.
+    mag::Project project;
+    mag::Clip idle{"idle", {}};
+    auto& simple = idle.animation;
+    simple.width = 200;
+    simple.height = 200;
+    simple.atlases = {{"sheet.png", 128, 128}};
+    simple.sprites = {{"body", 0, mag::noBone, {0, 0, 20, 10}, 10, 5}};
+    simple.frames = {{{}, {{0, mag::Pose{20, 40}}}},
+                     {{}, {{0, mag::Pose{30, 50}}}}};
+    auto singing = idle;
+    singing.name = "sing";
+    singing.animation.frames = {{{}, {{0, mag::Pose{110, 100}}}},
+                                {{}, {{0, mag::Pose{150, 10}}}},
+                                {{}, {{0, mag::Pose{900, 900, 0, 1, 1, 0}}}}};
+    project.clips = {idle, singing};
+    const std::string combined =
+        "\"boundingBox\":{\"enabled\":true,\"rotation\":0,\"center\":[85.00000,55.00000],"
+        "\"size\":[166.00000,116.00000]}";
+    // x=[10,160], y=[5,105]; padding is eight pixels on each side.
+    for (std::uint32_t index : {0u, 1u}) {
+        project.active = index;
+        std::ostringstream combinedOut;
+        auto combinedResult = mag::writeMA(combinedOut, project, ids);
+        auto data = combinedOut.str();
+        if (combinedResult.layers != 1 || data.find(combined) == std::string::npos ||
+            data.find(index == 0 ? "\"totalFrames\":2" : "\"totalFrames\":3") ==
+                std::string::npos ||
+            data.find(index == 0 ? "\"loop\":true" : "\"loop\":false") ==
+                std::string::npos) {
+            return 5;
+        }
+    }
     return 0;
 }

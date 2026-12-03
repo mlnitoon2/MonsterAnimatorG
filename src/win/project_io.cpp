@@ -527,7 +527,7 @@ INT_PTR CALLBACK maDialog(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         control(L"EDIT", atlasNames.c_str(),
                 ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL, 8, 42, 286, 46,
                 MAAtlasList, WS_EX_CLIENTEDGE);
-        control(L"BUTTON", L"Enable MA bounding box (bounds are always calculated)",
+        control(L"BUTTON", L"Enable MA bounding box (all BIN clips)",
                 WS_TABSTOP | BS_AUTOCHECKBOX, 8, 94, 286, 13, MABounds);
         control(L"BUTTON", L"Scale atlas crop coordinates to Roblox's 1024px limit",
                 WS_TABSTOP | BS_AUTOCHECKBOX, 8, 110, 286, 13, MAScale);
@@ -595,15 +595,12 @@ void exportMA() {
     if (choice != IDOK) {
         return;
     }
-    mag::Clip clip{project.clips.at(project.active).name, model};
-    clip.ik = ikTracks;
-    clip.follows = follows;
-    clip.meshes = meshes;
-    clip.smart = smartControls();
-    // The live frame buffer already contains the editor's baked easing and draw order.
-    // The MA writer resolves IK and follows on copies of these frames.
+    // Include current unsaved edits and synchronize linked rigs exactly as BIN save does.
+    auto saved = savedProject();
+    saved.clips.at(saved.active).smart = smartControls();
+    mag::syncSharedRig(saved, saved.active);
     std::ostringstream output;
-    const auto result = mag::writeMA(output, clip, options.ids, options.bounds, options.scale);
+    const auto result = mag::writeMA(output, saved, options.ids, options.bounds, options.scale);
     if (!output) {
         throw std::runtime_error("Could not generate MA JSON.");
     }

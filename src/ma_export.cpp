@@ -1,4 +1,5 @@
 #include "mag/ma_export.hpp"
+#include "mag/editor.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -164,52 +165,16 @@ void append(Track& t, Sample p) {
     }
     keys.push_back(p);
 }
-} // namespace
-
-std::vector<std::string> parseMAImageIds(std::string_view input, std::size_t count) {
-    std::vector<std::string> ids;
-    while (true) {
-        auto comma = input.find(',');
-        ids.push_back(imageId(input.substr(0, comma)));
-        if (comma == input.npos) {
-            break;
-        }
-        input.remove_prefix(comma + 1);
-    }
-    if (ids.size() != count) {
-        throw std::invalid_argument(
-            "Enter exactly one image asset ID per atlas, separated by commas.");
-    }
-    return ids;
-}
-MAExportResult writeMA(std::ostream& out, const Clip& clip, const std::vector<std::string>& ids,
-                       bool enableBounds, bool scaleAtlas) {
+// Share the exact MA sampling path between the selected clip and project bounds.
+template <typename Visit>
+void visitSamples(const Clip& clip, bool& approximatedShear, Visit&& visit) {
     const auto& a = clip.animation;
-    if (a.frames.empty() || !a.fps || !a.width || !a.height || a.atlases.empty() ||
-        ids.size() != a.atlases.size()) {
-        throw std::invalid_argument("MA export needs a nonempty clip and an ID for each atlas.");
-    }
-    std::vector<std::string> images;
-    std::vector<double> scales;
-    for (std::size_t i = 0; i < ids.size(); ++i) {
-        images.push_back(imageId(ids[i]));
-        const auto& atlas = a.atlases[i];
-        if (!atlas.width || !atlas.height) {
-            throw std::invalid_argument("Atlas dimensions are invalid.");
-        }
-        scales.push_back(scaleAtlas ? std::min(1.0, 1024.0 / std::max(atlas.width, atlas.height))
-                                    : 1.0);
+    if (a.frames.empty()) {
+        return;
     }
     const auto name = lower(clip.name);
     const bool loop = name == "idle" || name == "mute";
-    // MA's totalFrames denotes the inclusive final key index. Include a terminal
-    // sample at N so the source's N/FPS duration is preserved.
     const auto total = a.frames.size();
-    std::map<Layer, Track> tracks;
-    Bounds bounds;
-    MAExportResult result;
-    result.ignoredMeshes = !clip.meshes.empty();
-    std::size_t keyCount = 0;
     for (std::size_t i = 0; i <= total; ++i) {
         const auto sample = i == total ? (loop ? 0 : total - 1) : i;
         auto f = constrainedFrame(a, sample, clip.ik, clip.smart);
@@ -236,7 +201,7 @@ MAExportResult writeMA(std::ostream& out, const Clip& clip, const std::vector<st
             if (opacity <= 0 || !s.crop.width || !s.crop.height) {
                 continue;
             }
-            if (s.atlas >= images.size()) {
+            if (s.atlas >= a.atlases.size()) {
                 throw std::runtime_error("Sprite references an unknown atlas.");
             }
             const double sx = std::hypot(m.a, m.b), ylen = std::hypot(m.c, m.d);
@@ -249,7 +214,7 @@ MAExportResult writeMA(std::ostream& out, const Clip& clip, const std::vector<st
                 continue; // zero area: the renderer cannot display this sprite
             }
             if (std::abs(m.a * m.c + m.b * m.d) > 1e-4 * sx * ylen) {
-                result.approximatedShear = true;
+                approximatedShear = true;
             }
             const bool flip = det < 0;
             const double u = s.crop.width / 2.0 - s.pivotX, v = s.crop.height / 2.0 - s.pivotY;
@@ -262,17 +227,99 @@ MAExportResult writeMA(std::ostream& out, const Clip& clip, const std::vector<st
                                   std::numbers::pi,
                               1 - std::clamp(opacity, 0.0, 1.0),
                               flip};
-            bounds.include(pose, m, s);
-            // MA zIndex is static; independent rank variants preserve dynamic draw order.
-            auto& track = tracks[{e.sprite, j + 1}];
-            auto before = track.samples.size();
-            append(track, pose);
-            keyCount += track.samples.size() - before;
-            if (keyCount > 4000000) {
-                throw std::runtime_error(
-                    "MA export exceeds four million baked keys. Split the clip.");
+            visit(e.sprite, j + 1, pose, m, s);
+        }
+    }
+}
+ 
+// Inactive clips loaded from MAGX can contain already-baked smart/IK samples.
+// Restore authored tracks first, using the same easing as the editor.
+Clip authoredClip(const Clip& source) {
+    auto clip = source;
+    auto& a = clip.animation;
+    auto normalize = [](KeyTrack& keys, bool preserveHold) {
+        for (const auto& [frame, pose] : keys) {
+            if (!preserveHold || keys.curve(frame).ease != Ease::Hold) {
+                keys.curves[frame] = {Ease::SmoothBezier};
             }
         }
+    };
+    for (std::uint32_t i = 0; i < a.boneKeys.size(); ++i) {
+        normalize(a.boneKeys[i], true);
+        bakeTrack(a, {true, i}, a.boneKeys[i]);
+    }
+    for (std::uint32_t i = 0; i < a.spriteKeys.size(); ++i) {
+        normalize(a.spriteKeys[i], true);
+        bakeTrack(a, {false, i}, a.spriteKeys[i]);
+    }
+    for (auto& [tip, keys] : clip.ik) {
+        normalize(keys, false);
+    }
+    return clip;
+}
+} // namespace
+
+std::vector<std::string> parseMAImageIds(std::string_view input, std::size_t count) {
+    std::vector<std::string> ids;
+    while (true) {
+        auto comma = input.find(',');
+        ids.push_back(imageId(input.substr(0, comma)));
+        if (comma == input.npos) {
+            break;
+        }
+        input.remove_prefix(comma + 1);
+    }
+    if (ids.size() != count) {
+        throw std::invalid_argument(
+            "Enter exactly one image asset ID per atlas, separated by commas.");
+    }
+    return ids;
+}
+static MAExportResult writeMAImpl(std::ostream& out, const Clip& clip,
+                                  const std::vector<std::string>& ids, bool enableBounds,
+                                  bool scaleAtlas, const Bounds* projectBounds) {
+    const auto& a = clip.animation;
+    if (a.frames.empty() || !a.fps || !a.width || !a.height || a.atlases.empty() ||
+        ids.size() != a.atlases.size()) {
+        throw std::invalid_argument("MA export needs a nonempty clip and an ID for each atlas.");
+    }
+    std::vector<std::string> images;
+    std::vector<double> scales;
+    for (std::size_t i = 0; i < ids.size(); ++i) {
+        images.push_back(imageId(ids[i]));
+        const auto& atlas = a.atlases[i];
+        if (!atlas.width || !atlas.height) {
+            throw std::invalid_argument("Atlas dimensions are invalid.");
+        }
+        scales.push_back(scaleAtlas ? std::min(1.0, 1024.0 / std::max(atlas.width, atlas.height))
+                                    : 1.0);
+    }
+    const auto name = lower(clip.name);
+    const bool loop = name == "idle" || name == "mute";
+    // MA's totalFrames denotes the inclusive final key index. Include a terminal
+    // sample at N so the source's N/FPS duration is preserved.
+    const auto total = a.frames.size();
+    std::map<Layer, Track> tracks;
+    Bounds bounds;
+    MAExportResult result;
+    result.ignoredMeshes = !clip.meshes.empty();
+    std::size_t keyCount = 0;
+    visitSamples(clip, result.approximatedShear,
+                 [&](std::uint32_t sprite, std::size_t rank, const Sample& pose,
+                     const Matrix& m, const Sprite& def) {
+        bounds.include(pose, m, def);
+        // MA zIndex is static; independent rank variants preserve dynamic draw order.
+        auto& track = tracks[{sprite, rank}];
+        auto before = track.samples.size();
+        append(track, pose);
+        keyCount += track.samples.size() - before;
+        if (keyCount > 4000000) {
+            throw std::runtime_error(
+                "MA export exceeds four million baked keys. Split the clip.");
+        }
+    });
+    if (projectBounds) {
+        bounds = *projectBounds;
     }
     if (tracks.empty()) {
         throw std::runtime_error("No visible artwork in the selected clip.");
@@ -340,5 +387,28 @@ MAExportResult writeMA(std::ostream& out, const Clip& clip, const std::vector<st
         throw std::runtime_error("Could not write MA JSON.");
     }
     return result;
+}
+MAExportResult writeMA(std::ostream& out, const Clip& clip, const std::vector<std::string>& ids,
+                       bool enableBounds, bool scaleAtlas) {
+    return writeMAImpl(out, clip, ids, enableBounds, scaleAtlas, nullptr);
+}
+MAExportResult writeMA(std::ostream& out, const Project& project,
+                       const std::vector<std::string>& ids, bool enableBounds, bool scaleAtlas) {
+    const auto& selected = project.clips.at(project.active);
+    Bounds bounds;
+    for (std::size_t i = 0; i < project.clips.size(); ++i) {
+        bool shear = false;
+        auto include = [&](std::uint32_t, std::size_t, const Sample& pose,
+                           const Matrix& m, const Sprite& def) {
+            bounds.include(pose, m, def);
+        };
+        if (i == project.active) {
+            visitSamples(selected, shear, include);
+        } else {
+            auto clip = authoredClip(project.clips[i]);
+            visitSamples(clip, shear, include);
+        }
+    }
+    return writeMAImpl(out, selected, ids, enableBounds, scaleAtlas, &bounds);
 }
 } // namespace mag

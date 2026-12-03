@@ -231,7 +231,7 @@ void visitSamples(const Clip& clip, bool& approximatedShear, Visit&& visit) {
         }
     }
 }
- 
+
 // Inactive clips loaded from MAGX can contain already-baked smart/IK samples.
 // Restore authored tracks first, using the same easing as the editor.
 Clip authoredClip(const Clip& source) {
@@ -305,19 +305,19 @@ static MAExportResult writeMAImpl(std::ostream& out, const Clip& clip,
     result.ignoredMeshes = !clip.meshes.empty();
     std::size_t keyCount = 0;
     visitSamples(clip, result.approximatedShear,
-                 [&](std::uint32_t sprite, std::size_t rank, const Sample& pose,
-                     const Matrix& m, const Sprite& def) {
-        bounds.include(pose, m, def);
-        // MA zIndex is static; independent rank variants preserve dynamic draw order.
-        auto& track = tracks[{sprite, rank}];
-        auto before = track.samples.size();
-        append(track, pose);
-        keyCount += track.samples.size() - before;
-        if (keyCount > 4000000) {
-            throw std::runtime_error(
-                "MA export exceeds four million baked keys. Split the clip.");
-        }
-    });
+                 [&](std::uint32_t sprite, std::size_t rank, const Sample& pose, const Matrix& m,
+                     const Sprite& def) {
+                     bounds.include(pose, m, def);
+                     // MA zIndex is static; independent rank variants preserve dynamic draw order.
+                     auto& track = tracks[{sprite, rank}];
+                     auto before = track.samples.size();
+                     append(track, pose);
+                     keyCount += track.samples.size() - before;
+                     if (keyCount > 4000000) {
+                         throw std::runtime_error(
+                             "MA export exceeds four million baked keys. Split the clip.");
+                     }
+                 });
     if (projectBounds) {
         bounds = *projectBounds;
     }
@@ -398,10 +398,8 @@ MAExportResult writeMA(std::ostream& out, const Project& project,
     Bounds bounds;
     for (std::size_t i = 0; i < project.clips.size(); ++i) {
         bool shear = false;
-        auto include = [&](std::uint32_t, std::size_t, const Sample& pose,
-                           const Matrix& m, const Sprite& def) {
-            bounds.include(pose, m, def);
-        };
+        auto include = [&](std::uint32_t, std::size_t, const Sample& pose, const Matrix& m,
+                           const Sprite& def) { bounds.include(pose, m, def); };
         if (i == project.active) {
             visitSamples(selected, shear, include);
         } else {

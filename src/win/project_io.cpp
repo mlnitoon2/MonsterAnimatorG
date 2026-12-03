@@ -527,8 +527,8 @@ INT_PTR CALLBACK maDialog(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         control(L"EDIT", atlasNames.c_str(),
                 ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL, 8, 42, 286, 46,
                 MAAtlasList, WS_EX_CLIENTEDGE);
-        control(L"BUTTON", L"Enable MA bounding box (all BIN clips)",
-                WS_TABSTOP | BS_AUTOCHECKBOX, 8, 94, 286, 13, MABounds);
+        control(L"BUTTON", L"Enable MA bounding box (all BIN clips)", WS_TABSTOP | BS_AUTOCHECKBOX,
+                8, 94, 286, 13, MABounds);
         control(L"BUTTON", L"Scale atlas crop coordinates to Roblox's 1024px limit",
                 WS_TABSTOP | BS_AUTOCHECKBOX, 8, 110, 286, 13, MAScale);
         CheckDlgButton(w, MABounds, BST_CHECKED);

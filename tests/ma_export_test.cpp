@@ -65,8 +65,7 @@ int testMAExport() {
     simple.height = 200;
     simple.atlases = {{"sheet.png", 128, 128}};
     simple.sprites = {{"body", 0, mag::noBone, {0, 0, 20, 10}, 10, 5}};
-    simple.frames = {{{}, {{0, mag::Pose{20, 40}}}},
-                     {{}, {{0, mag::Pose{30, 50}}}}};
+    simple.frames = {{{}, {{0, mag::Pose{20, 40}}}}, {{}, {{0, mag::Pose{30, 50}}}}};
     auto singing = idle;
     singing.name = "sing";
     singing.animation.frames = {{{}, {{0, mag::Pose{110, 100}}}},
@@ -85,8 +84,7 @@ int testMAExport() {
         if (combinedResult.layers != 1 || data.find(combined) == std::string::npos ||
             data.find(index == 0 ? "\"totalFrames\":2" : "\"totalFrames\":3") ==
                 std::string::npos ||
-            data.find(index == 0 ? "\"loop\":true" : "\"loop\":false") ==
-                std::string::npos) {
+            data.find(index == 0 ? "\"loop\":true" : "\"loop\":false") == std::string::npos) {
             return 5;
         }
     }

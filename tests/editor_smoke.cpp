@@ -825,10 +825,18 @@ int smokeTest(HWND w, const fs::path& fixture) {
         copySelection(false);
         frameIndex = 31;
         writeKey(root, second);
+        // Old timeline highlight must not override the newly positioned playhead.
+        timelineContext = true;
+        dopeFirstRow = dopeLastRow = 0;
+        dopeFirstFrame = dopeLastFrame = 30;
         copySelection(false);
+        if (dopeClipboard.size() != 1 || !dopeClipboard[0].keys.at(0) ||
+            std::abs(dopeClipboard[0].keys.at(0)->x - second.x) > 0.001f) {
+            return 237;
+        }
         frameIndex = 32;
         pasteSelection();
-        if (!dopeClipboard.empty() || !boneKeys[0].contains(32) ||
+        if (!boneKeys[0].contains(32) ||
             std::abs(boneKeys[0].at(32)->x - second.x) > 0.001f) {
             return 229;
         }

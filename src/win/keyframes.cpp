@@ -509,6 +509,7 @@ void seekKey(bool forward) {
         }
         frameIndex = static_cast<int>(std::prev(it)->first);
     }
+    clearTimelineSelection();
     showFrame();
 }
 

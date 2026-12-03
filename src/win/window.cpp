@@ -642,6 +642,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 startPlayback();
                 break;
             case Stop:
+                clearTimelineSelection();
                 frameIndex = 0;
                 showFrame();
                 break;

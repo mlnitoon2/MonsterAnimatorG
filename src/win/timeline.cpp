@@ -165,7 +165,7 @@ void beginDope(POINT p) {
         dopeMoving = p.x >= dopeView.left + 122 && !selecting &&
                      (isDialKey(row, frame) || ((GetKeyState(VK_SHIFT) & 0x8000) && inside));
         dopeDelta = 0;
-        if (!dopeMoving || !inside) {
+        if (!dopeMoving || !inside || !(GetKeyState(VK_SHIFT) & 0x8000)) {
             dopeFirstRow = dopeLastRow = row;
             dopeFirstFrame = dopeLastFrame = frame;
         }
@@ -196,7 +196,7 @@ void beginDope(POINT p) {
                  (onKey || ((GetKeyState(VK_SHIFT) & 0x8000) && inside));
     dopeDelta = 0;
     if (dopeMoving) {
-        if (!inside) {
+        if (!inside || !(GetKeyState(VK_SHIFT) & 0x8000)) {
             dopeFirstRow = dopeLastRow = row;
             dopeFirstFrame = dopeLastFrame = frame;
         }
@@ -446,13 +446,18 @@ void deleteTimelineKeys() {
            (retained ? std::wstring(L" Base keys retained.") : std::wstring{}));
 }
 void copyDope() {
-    if (dopeFirstRow < 0 || dopeLastRow < 0) {
+    if (!timelineContext || dopeFirstRow < 0 || dopeLastRow < 0) {
+        clearTimelineSelection();
         copySelection(false);
         return;
     }
     std::vector<DopeEntry> copied;
     int first = std::min(dopeFirstFrame, dopeLastFrame),
         last = std::max(dopeFirstFrame, dopeLastFrame);
+    // Never copy an old highlighted frame after the playhead has moved.
+    if (frameIndex < first || frameIndex > last) {
+        first = last = frameIndex;
+    }
     for (int row = std::max(0, std::min(dopeFirstRow, dopeLastRow));
          row <= std::max(dopeFirstRow, dopeLastRow) && row < dopeRows(); ++row) {
         if (dialRow(row)) {

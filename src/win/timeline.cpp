@@ -515,7 +515,6 @@ void pasteDope() {
         mag::bakeTrack(model, t, track(t));
     }
     dirty = true;
-    refreshTimeline();
     clearTimelineSelection();
     refreshTimeline();
     status(L"Pasted selected tracks, timing, easing and IK targets at playhead.");

@@ -536,7 +536,8 @@ bool beginDrag(POINT point) {
         dragTransform = 1;
     }
     batchDrag.clear();
-    if (keepBatch && previousBatch.size() > 1 && !target->bone && dragTransform == 0) {
+    if (keepBatch && previousBatch.size() > 1 && !target->bone &&
+        (dragTransform == 0 || dragTransform == 3)) {
         for (auto t : previousBatch) {
             auto original = mag::poseAt(model, t, frameIndex);
             if (!original) {

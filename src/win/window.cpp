@@ -338,7 +338,8 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             }
             if (!lp) {
                 auto child = GetDlgItem(w, id);
-                if (child && !IsWindowEnabled(child)) {
+                if (child && !IsWindowEnabled(child) &&
+                    (playing || (id != CopyKey && id != CopyTrack))) {
                     return 0;
                 }
             }

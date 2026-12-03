@@ -789,6 +789,33 @@ int smokeTest(HWND w, const fs::path& fixture) {
         boneKeys[0].curve(55).ease != boneKeys[0].curve(20).ease) {
         return 182;
     }
+    // A second copy in the same session must replace the first clipboard,
+    // including when the first copy was a multi-row timeline selection.
+    {
+        const mag::Target root{true, 0};
+        renameBone = true;
+        boneIndex = 0;
+        clearTimelineSelection();
+        auto first = mag::poseAt(model, root, 30).value();
+        auto second = first;
+        first.x += 15;
+        second.x += 45;
+        frameIndex = 30;
+        writeKey(root, first);
+        copySelection(false);
+        frameIndex = 31;
+        writeKey(root, second);
+        copySelection(false);
+        frameIndex = 32;
+        pasteSelection();
+        if (!dopeClipboard.empty() || !boneKeys[0].contains(32) ||
+            std::abs(boneKeys[0].at(32)->x - second.x) > 0.001f) {
+            return 229;
+        }
+        restoreHistory(false);
+        restoreHistory(false);
+        restoreHistory(false);
+    }
     // Single-sprite copy preserves displayed size despite a changed parent scale.
     {
         const mag::Target art{false, 0};

@@ -305,8 +305,7 @@ void openPreparedAudio(const fs::path& file, TemporaryWave& temporary, mag::Wave
     }
     set(AudioLabel, file.filename().wstring());
     relayout();
-    status(audioOpen ? L"Audio loaded."
-                     : L"Waveform loaded. Playback unavailable.");
+    status(audioOpen ? L"Audio loaded." : L"Waveform loaded. Playback unavailable.");
 }
 } // namespace
 

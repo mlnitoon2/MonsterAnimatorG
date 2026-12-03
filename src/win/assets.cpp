@@ -187,7 +187,8 @@ void reloadSheets() {
             ++missing;
         }
     }
-    status(missing ? L"Relink " + std::to_wstring(missing) + L" missing sheets." : L"Sheets loaded.");
+    status(missing ? L"Relink " + std::to_wstring(missing) + L" missing sheets."
+                   : L"Sheets loaded.");
     refreshLists();
     repaint();
 }

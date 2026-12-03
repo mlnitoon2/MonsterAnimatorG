@@ -399,7 +399,8 @@ void connectSelectedRoots() {
     SendDlgItemMessageW(mainWindow, GizmoMode, CB_SETCURSEL, 0, 0);
     refreshTimeline();
     dirty = true;
-    status(L"Connected to " + wide(name) + L"; removed " + std::to_wstring(cleaned) + L" connectors.");
+    status(L"Connected to " + wide(name) + L"; removed " + std::to_wstring(cleaned) +
+           L" connectors.");
 }
 void applyStructure(bool reparent) {
     auto target = selectedTarget();

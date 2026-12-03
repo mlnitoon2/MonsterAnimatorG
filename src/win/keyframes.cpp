@@ -402,7 +402,8 @@ void reorderSelected(bool forward, bool extreme) {
     dirty = true;
     refreshLists();
     refreshTimeline();
-    status(L"Layer " + std::to_wstring(model.sprites.size() - spriteIndex) + L" of " + std::to_wstring(model.sprites.size()));
+    status(L"Layer " + std::to_wstring(model.sprites.size() - spriteIndex) + L" of " +
+           std::to_wstring(model.sprites.size()));
 }
 
 void setPivot() {

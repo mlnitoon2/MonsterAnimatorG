@@ -20,7 +20,7 @@ int testMAExport() {
     clip.follows.push_back(mag::bindFollow(a, a.frames[0], 1, 0, false));
     auto ids = mag::parseMAImageIds(" rbxassetid://123456789012345 ", 1);
     std::ostringstream out;
-    auto result = mag::writeMA(out, clip, ids, true);
+    auto result = mag::writeMA(out, clip, ids);
     auto json = out.str();
     auto has = [&](const std::string& s) { return json.find(s) != std::string::npos; };
     if (result.layers != 2 || !has("\"formatVersion\":3") || !has("\"loop\":false") ||
@@ -46,6 +46,7 @@ int testMAExport() {
     auto variants = mag::writeMA(mute, clip, ids, false, false);
     auto m = mute.str();
     if (variants.layers != 3 || m.find("\"loop\":true") == std::string::npos ||
+        m.find("\"enabled\":false") == std::string::npos ||
         m.find("\"rectSize\":[-8.00000,4.00000]") == std::string::npos ||
         m.find("\"transparency\":1.00000") == std::string::npos ||
         m.find("\"name\":\"foot [layer 1]\"") == std::string::npos) {

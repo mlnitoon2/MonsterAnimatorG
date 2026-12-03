@@ -13,5 +13,5 @@ struct MAExportResult {
 std::vector<std::string> parseMAImageIds(std::string_view input, std::size_t count);
 // Export one clip as Roblox Monster Animator format v3. The source is never mutated.
 MAExportResult writeMA(std::ostream& out, const Clip& clip, const std::vector<std::string>& ids,
-                       bool enableBounds = false, bool scaleAtlas = true);
+                       bool enableBounds = true, bool scaleAtlas = true);
 } // namespace mag

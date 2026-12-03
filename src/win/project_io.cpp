@@ -1,5 +1,6 @@
 #include "editor_internal.hpp"
 #include "mag/ma_export.hpp"
+#include <sstream>
 
 namespace magwin {
 void activateClip(std::uint32_t index, bool keepWorkspace) {
@@ -492,7 +493,7 @@ void exportBin() {
 namespace {
 struct MAOptions {
     std::vector<std::string> ids;
-    bool bounds = false, scale = true;
+    bool bounds = true, scale = true;
 };
 constexpr int MAIds = 401, MABounds = 402, MAScale = 403, MAAtlasList = 404;
 INT_PTR CALLBACK maDialog(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
@@ -530,10 +531,11 @@ INT_PTR CALLBACK maDialog(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 WS_TABSTOP | BS_AUTOCHECKBOX, 8, 94, 286, 13, MABounds);
         control(L"BUTTON", L"Scale atlas crop coordinates to Roblox's 1024px limit",
                 WS_TABSTOP | BS_AUTOCHECKBOX, 8, 110, 286, 13, MAScale);
+        CheckDlgButton(w, MABounds, BST_CHECKED);
         CheckDlgButton(w, MAScale, BST_CHECKED);
         control(L"STATIC", L"Current clip only. IK / foot pins are baked; meshes are ignored.", 0,
                 8, 128, 286, 12, -1);
-        control(L"BUTTON", L"Export...", WS_TABSTOP | BS_DEFPUSHBUTTON, 176, 146, 56, 16, IDOK);
+        control(L"BUTTON", L"Copy JSON", WS_TABSTOP | BS_DEFPUSHBUTTON, 166, 146, 66, 16, IDOK);
         control(L"BUTTON", L"Cancel", WS_TABSTOP | BS_PUSHBUTTON, 238, 146, 56, 16, IDCANCEL);
         SetFocus(input);
         return FALSE;
@@ -593,10 +595,6 @@ void exportMA() {
     if (choice != IDOK) {
         return;
     }
-    wchar_t path[32768]{};
-    if (!pick(path, L"Monster Animator JSON (*.json)\0*.json\0\0", L"json", true)) {
-        return;
-    }
     mag::Clip clip{project.clips.at(project.active).name, model};
     clip.ik = ikTracks;
     clip.follows = follows;
@@ -604,28 +602,41 @@ void exportMA() {
     clip.smart = smartControls();
     // The live frame buffer already contains the editor's baked easing and draw order.
     // The MA writer resolves IK and follows on copies of these frames.
-    fs::path destination(path);
-    auto temp = destination;
-    temp += L".magtmp_" + std::to_wstring(GetCurrentProcessId());
-    mag::MAExportResult result;
-    try {
-        std::ofstream output(temp, std::ios::binary | std::ios::trunc);
-        if (!output) {
-            throw std::runtime_error("Could not create MA JSON.");
-        }
-        result = mag::writeMA(output, clip, options.ids, options.bounds, options.scale);
-        output.close();
-        if (!output || !MoveFileExW(temp.c_str(), destination.c_str(),
-                                    MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-            throw std::runtime_error("Could not replace MA JSON. Existing file was retained.");
-        }
-    } catch (...) {
-        std::error_code ec;
-        fs::remove(temp, ec);
-        throw;
+    std::ostringstream output;
+    const auto result = mag::writeMA(output, clip, options.ids, options.bounds, options.scale);
+    if (!output) {
+        throw std::runtime_error("Could not generate MA JSON.");
     }
-    status(L"Exported MA v3 JSON (" + std::to_wstring(result.layers) +
-           L" layers). BIN project unchanged.");
+    const auto json = wide(output.str());
+    if (json.empty()) {
+        throw std::runtime_error("Could not encode MA JSON for the clipboard.");
+    }
+    // Allocate and populate before opening the clipboard. Windows takes ownership
+    // of the movable block only after SetClipboardData succeeds.
+    const auto bytes = (json.size() + 1) * sizeof(wchar_t);
+    HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, bytes);
+    if (!memory) {
+        throw std::runtime_error("Not enough memory to copy MA JSON.");
+    }
+    auto data = GlobalLock(memory);
+    if (!data) {
+        GlobalFree(memory);
+        throw std::runtime_error("Could not prepare MA clipboard data.");
+    }
+    std::memcpy(data, json.c_str(), bytes);
+    GlobalUnlock(memory);
+    if (!OpenClipboard(mainWindow)) {
+        GlobalFree(memory);
+        throw std::runtime_error("Clipboard is busy. Try Export to MA again.");
+    }
+    const bool copied = EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, memory);
+    CloseClipboard();
+    if (!copied) {
+        GlobalFree(memory);
+        throw std::runtime_error("Could not copy MA JSON to the clipboard.");
+    }
+    status(L"Copied MA v3 JSON (" + std::to_wstring(result.layers) +
+           L" layers) to clipboard. Paste into Monster Animator. BIN project unchanged.");
     std::wstring warning;
     if (result.ignoredMeshes) {
         warning += L"Mesh and rigid-split deformation was ignored; sprites use their ordinary "

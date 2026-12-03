@@ -27,6 +27,12 @@ add_library(mag_format STATIC src/animation.cpp src/editor.cpp src/project.cpp s
 target_include_directories(mag_format PUBLIC include)
 target_link_libraries(mag_format PRIVATE ${MAG_ZLIB})
 if(WIN32)
+    include(FetchContent)
+    FetchContent_Declare(stb GIT_REPOSITORY https://github.com/nothings/stb.git
+        GIT_TAG f0569113c93ad095470c54bf34a17b36646bbbb5)
+    FetchContent_MakeAvailable(stb)
+    add_library(mag_vorbis STATIC "${stb_SOURCE_DIR}/stb_vorbis.c")
+    target_include_directories(mag_vorbis PUBLIC "${stb_SOURCE_DIR}")
     add_executable(MonsterAnimatorG WIN32
         src/main.cpp
         src/version.rc
@@ -52,7 +58,7 @@ if(WIN32)
         tests/editor_smoke.cpp
     )
     target_compile_definitions(MonsterAnimatorG PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
-    target_link_libraries(MonsterAnimatorG PRIVATE mag_format user32 gdi32 comdlg32 comctl32 gdiplus ole32 shell32 advapi32 winmm uxtheme dwmapi mfplat mfreadwrite mfuuid)
+    target_link_libraries(MonsterAnimatorG PRIVATE mag_format mag_vorbis user32 gdi32 comdlg32 comctl32 gdiplus ole32 shell32 advapi32 winmm uxtheme dwmapi mfplat mfreadwrite mfuuid)
     add_executable(MonsterAnimatorGUpdater WIN32 src/updater.cpp)
     target_compile_definitions(MonsterAnimatorGUpdater PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
     target_link_libraries(MonsterAnimatorGUpdater PRIVATE winhttp bcrypt user32 shell32)

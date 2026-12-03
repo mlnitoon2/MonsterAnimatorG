@@ -394,7 +394,7 @@ void setupMenus() {
                        {0, L""},
                        {ImportSheet, L"Import &PNG..."},
                        {ImportClips, L"Add BIN clips..."},
-                       {AudioImport, L"Import reference audio (WAV/MP3)..."},
+                       {AudioImport, L"Import audio..."},
                        {0, L""},
                        {ExportPNG, L"Export PNG sequence..."},
                        {ExportGIF, L"Export animated GIF..."},
@@ -518,7 +518,7 @@ void setupTooltips() {
         {DopeToggle, L"Drag-select keys. Shift-drag to move; Ctrl-wheel zoom; Shift-wheel pan."},
         {SelectionFilter, L"Sprites only: edit artwork independently of its bone. Bones only: pose "
                           L"the rig. Select all: joints take priority when overlapping."},
-        {AudioImport, L"Session-only WAV or MP3. Audio and path are never saved."},
+        {AudioImport, L"Reference audio (session only)."},
         {LinkRig, L"Share rig definitions with other linked clips."},
         {SpeedSelect, L"Preview speed; authored FPS is unchanged."},
         {ShortcutSettings, L"Change keyboard shortcuts; settings saved locally."},

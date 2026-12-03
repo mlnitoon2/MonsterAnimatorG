@@ -51,7 +51,7 @@ void trimExisting() {
     mag::replaceCrop(model, static_cast<std::uint32_t>(spriteIndex), c);
     dirty = true;
     refreshTimeline();
-    status(L"Transparent margins trimmed; pivot and keys preserved.");
+    status(L"Crop trimmed.");
 }
 void createSprite() {
     if (std::abs(dragStart.x - dragEnd.x) < 2 || std::abs(dragStart.y - dragEnd.y) < 2) {
@@ -93,7 +93,7 @@ void createSprite() {
         recropMode = false;
         dirty = true;
         refreshTimeline();
-        status(L"Crop replaced; texture-space pivot and animation retained.");
+        status(L"Crop replaced.");
         return;
     }
     mag::Sprite s;
@@ -128,7 +128,7 @@ void createSprite() {
     inspectorPage = 0;
     inspectorOffset = 0;
     relayout();
-    status(L"Sprite created. Select a bone and use Bind / unbind in Rig.");
+    status(L"Sprite created.");
 }
 std::vector<Affine> worldBones(const mag::Frame& f) {
     std::vector<Affine> world;
@@ -202,9 +202,7 @@ void createBone(POINT point, bool independent) {
         scenePage = 2;
         relayout();
     }
-    status(chain ? L"Next point connects to " + wide(placementParent) +
-                       L". Ctrl-click to start a new root."
-                 : L"Independent bone created. Enable Auto-connect to create chains.");
+    status(chain ? L"Next bone: " + wide(placementParent) : L"Bone created.");
 }
 
 void setFollow(bool clear) {
@@ -258,9 +256,7 @@ void setFollow(bool clear) {
     relayout();
     refreshLists();
     refreshTimeline();
-    status(
-        clear ? L"Follow removed; current position retained."
-              : L"Translation follow enabled. Shadow retains its own rotation, scale and opacity.");
+    status(clear ? L"Follow removed." : L"Follow enabled.");
 }
 void attachSprite() {
     if (spriteIndex < 0) {
@@ -281,9 +277,7 @@ void attachSprite() {
     dirty = true;
     refreshLists();
     refreshTimeline();
-    status(next == mag::noBone
-               ? L"Sprite unbound."
-               : L"Sprite bound: it inherits bone motion, rotation, scale and opacity.");
+    status(next == mag::noBone ? L"Sprite unbound." : L"Sprite bound.");
 }
 
 void syncRig() {
@@ -303,7 +297,7 @@ void toggleLink() {
         IsDlgButtonChecked(mainWindow, LinkRig) == BST_CHECKED;
     dirty = true;
     refreshHistory();
-    status(L"Linked clips synchronize rig definitions on clip switch or export.");
+    status(L"Clips linked.");
 }
 void placeSprite(POINT point) {
     const auto target = selectedTarget();
@@ -350,7 +344,7 @@ void mirrorCurrent() {
     project = std::move(next);
     activateClip(static_cast<std::uint32_t>(project.clips.size() - 1));
     dirty = true;
-    status(L"Mirrored clip created; original clip retained. IK baked into the copy.");
+    status(L"Mirrored clip created.");
 }
 void retargetCurrent() {
     wchar_t path[32768]{};
@@ -369,7 +363,7 @@ void retargetCurrent() {
     project = std::move(next);
     activateClip(static_cast<std::uint32_t>(project.clips.size() - 1));
     dirty = true;
-    status(L"Active source clip retargeted onto current skeleton by compatible bone names.");
+    status(L"Clip retargeted.");
 }
 void connectSelectedRoots() {
     auto target = selectedTarget();
@@ -405,8 +399,7 @@ void connectSelectedRoots() {
     SendDlgItemMessageW(mainWindow, GizmoMode, CB_SETCURSEL, 0, 0);
     refreshTimeline();
     dirty = true;
-    status(L"Connected to " + wide(name) + L"; removed " + std::to_wstring(cleaned) +
-           L" redundant connectors. Limb joints retained for IK.");
+    status(L"Connected to " + wide(name) + L"; removed " + std::to_wstring(cleaned) + L" connectors.");
 }
 void applyStructure(bool reparent) {
     auto target = selectedTarget();
@@ -454,9 +447,7 @@ void applyStructure(bool reparent) {
         refreshTimeline();
     }
     dirty = true;
-    status(reparent ? L"Bone reparented; local animation keys retained."
-                    : L"Rig object deleted; attached artwork retained on bone deletion. Undo is "
-                      L"available.");
+    status(reparent ? L"Bone reparented." : L"Rig object deleted.");
 }
 void renameSelected() {
     const auto value = utf8(textOf(NameField));

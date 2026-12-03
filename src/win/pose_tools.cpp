@@ -658,8 +658,7 @@ void finishDrag(bool commit) {
          dragOriginal.rotation != dragPreview.rotation ||
          dragOriginal.scaleX != dragPreview.scaleX || dragOriginal.scaleY != dragPreview.scaleY)) {
         writeKey(target, dragPreview);
-        status(L"Key recorded on frame " + std::to_wstring(frameIndex + 1) +
-               L". Move to another frame to animate.");
+        status(L"Key saved at frame " + std::to_wstring(frameIndex + 1) + L".");
         if (target.bone) {
             bool attached = false;
             for (const auto& sprite : model.sprites) {
@@ -671,8 +670,7 @@ void finishDrag(bool commit) {
                 }
             }
             if (!attached && !smartPhysicalDriver(target.index)) {
-                status(L"Bone moved, but no sprites are attached to it. Select a sprite and choose "
-                       L"its bone in Pose.");
+                status(L"No sprites attached.");
             }
         }
     } else {

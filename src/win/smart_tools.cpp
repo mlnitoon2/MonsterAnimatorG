@@ -289,7 +289,7 @@ void smartAutoEdit() {
     refreshSmartUI();
     refreshHistory();
     repaint();
-    status(L"Smart bone transform updated automatically. Drag the dial to see its effect.");
+    status(L"Dial updated.");
 }
 void smartPresetChanged() {
     switch (presetIndex()) {
@@ -469,7 +469,7 @@ void smartNew(bool link) {
     refreshSmartUI();
     refreshHistory();
     repaint();
-    status(L"Smart bone ready. Move to a frame, then drag the action dial to key it.");
+    status(L"Dial ready.");
 }
 bool smartPhysicalDriver(std::uint32_t bone) {
     if (project.clips.empty() || bone >= model.bones.size()) {
@@ -528,8 +528,7 @@ void smartBindDriver(bool clear) {
     refreshSmartUI();
     refreshHistory();
     repaint();
-    status(clear ? L"Bone driver removed."
-                 : L"Bone driver linked. Move the controller in Pose mode.");
+    status(clear ? L"Driver removed." : L"Driver linked.");
 }
 void smartKey() {
     const auto i = selectedDial();
@@ -551,7 +550,7 @@ void smartKey() {
     refreshSmartUI();
     refreshHistory();
     repaint();
-    status(L"Smart bone key recorded at frame " + std::to_wstring(frameIndex + 1) + L".");
+    status(L"Dial keyed at frame " + std::to_wstring(frameIndex + 1) + L".");
 }
 void smartDeleteKey() {
     const auto i = selectedDial();

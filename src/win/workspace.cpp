@@ -215,8 +215,7 @@ void reset() {
     refreshLists();
     refreshSettings();
     refreshClips();
-    status(
-        L"Import a PNG, build your rig, then choose a frame and drag to animate. 60 frames ready.");
+    status(L"Import a sprite sheet to begin.");
     relayout();
 }
 

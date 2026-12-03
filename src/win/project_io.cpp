@@ -212,8 +212,7 @@ void addClip(bool duplicate) {
     project.clips.push_back(std::move(c));
     activateClip(static_cast<std::uint32_t>(project.clips.size() - 1));
     dirty = true;
-    status(duplicate ? L"Clip duplicated with all authored keys."
-                     : L"New clip created from the current rig pose.");
+    status(duplicate ? L"Clip duplicated." : L"Clip created.");
 }
 void renameClip() {
     auto name = utf8(textOf(ClipName));
@@ -319,8 +318,7 @@ void appendClips() {
     project = std::move(combined);
     activateClip(first);
     dirty = true;
-    status(L"Imported animation clips. Removed " + std::to_wstring(removed) +
-           L" redundant baked keys.");
+    status(L"Clips imported. Removed " + std::to_wstring(removed) + L" keys.");
 }
 void openProjectPath(const fs::path& path) {
     if (!discard()) {
@@ -340,8 +338,7 @@ void openProjectPath(const fs::path& path) {
     activateClip(project.active);
     dirty = removed != 0;
     if (removed) {
-        status(L"Imported BIN: removed " + std::to_wstring(removed) +
-               L" redundant baked keys. Save BIN to keep the repair.");
+        status(L"BIN repaired. Save to keep changes.");
     }
 }
 void importBin() {
@@ -372,8 +369,7 @@ void applyStageSize() {
     set(CanvasW, std::to_wstring(w));
     set(CanvasH, std::to_wstring(h));
     repaint();
-    status(L"Stage resized to " + std::to_wstring(w) + L" x " + std::to_wstring(h) +
-           L" pixels. Existing poses retained.");
+    status(L"Stage: " + std::to_wstring(w) + L" x " + std::to_wstring(h));
 }
 void applySettings() {
     const auto count = number(FrameCount, 100000), fps = number(FPS, 240);
@@ -430,8 +426,7 @@ void applySettings() {
     model.loop = IsDlgButtonChecked(mainWindow, Loop) == BST_CHECKED;
     dirty = true;
     refreshSettings();
-    status(L"Timeline: " + std::to_wstring(count) + L" frames at " + std::to_wstring(fps) +
-           L" FPS. Click a later frame and drag a joint or sprite to add a key.");
+    status(std::to_wstring(count) + L" frames at " + std::to_wstring(fps) + L" FPS.");
 }
 void extendTimeline() {
     const auto count = std::min<std::size_t>(100000, model.frames.size() + model.fps);
@@ -452,13 +447,13 @@ void extendTimeline() {
     dirty = true;
     enterPoseMode();
     refreshSettings();
-    status(L"Added one second. Drag the selected object to create the next pose, then press Play.");
+    status(L"Added 1 second.");
 }
 void exportBin() {
     const auto count = number(FrameCount, 100000), fps = number(FPS, 240),
                w = number(CanvasW, 8192), h = number(CanvasH, 8192);
     if (count != model.frames.size() || fps != model.fps || w != model.width || h != model.height) {
-        status(L"Apply pending clip or stage settings before exporting.");
+        status(L"Apply settings first.");
         return;
     }
     model.loop = IsDlgButtonChecked(mainWindow, Loop) == BST_CHECKED;
@@ -487,7 +482,7 @@ void exportBin() {
     project.textureSources = saved.textureSources;
     addRecent(path);
     dirty = false;
-    status(L"Exported MAGX: all clips and editor PNG source paths; no audio or texture bytes.");
+    status(L"BIN exported.");
 }
 
 namespace {
@@ -572,11 +567,11 @@ void exportMA() {
     const auto count = number(FrameCount, 100000), fps = number(FPS, 240),
                w = number(CanvasW, 8192), h = number(CanvasH, 8192);
     if (count != model.frames.size() || fps != model.fps || w != model.width || h != model.height) {
-        status(L"Apply pending clip or stage settings before exporting.");
+        status(L"Apply settings first.");
         return;
     }
     if (utf8(textOf(ClipName)) != project.clips.at(project.active).name) {
-        status(L"Apply the pending clip rename before exporting to MA.");
+        status(L"Apply clip name first.");
         return;
     }
     struct alignas(4) Template {
@@ -632,8 +627,7 @@ void exportMA() {
         GlobalFree(memory);
         throw std::runtime_error("Could not copy MA JSON to the clipboard.");
     }
-    status(L"Copied MA v3 JSON (" + std::to_wstring(result.layers) +
-           L" layers) to clipboard. Paste into Monster Animator. BIN project unchanged.");
+    status(L"MA copied to clipboard.");
     std::wstring warning;
     if (result.ignoredMeshes) {
         warning += L"Mesh and rigid-split deformation was ignored; sprites use their ordinary "

@@ -254,12 +254,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             if (id == GizmoMode && code == CBN_SELCHANGE) {
                 enterPoseMode();
                 refreshInspector();
-                status(
-                    rigOffsets()
-                        ? L"Rig offsets: freely reposition joints and attached sprites. Switch to "
-                          L"Pose to animate."
-                        : L"Pose: drag joints to rotate bones, or sprites to animate their local "
-                          L"pose.");
+                status(rigOffsets() ? L"Rig offset mode." : L"Pose mode.");
                 return 0;
             }
             if (id == MeshEdit && code == CBN_SELCHANGE) {
@@ -358,9 +353,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 placementParent.clear();
                 refreshLists();
                 repaint();
-                status(autoConnectBones()
-                           ? L"Auto-connect on. Click a joint to branch or place a new root."
-                           : L"Auto-connect off. New bones are independent.");
+                status(autoConnectBones() ? L"Auto-connect on." : L"Auto-connect off.");
                 break;
             case SmartNew:
                 smartNew(false);
@@ -570,8 +563,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 SendDlgItemMessageW(w, MeshEdit, CB_SETCURSEL, 0, 0);
                 ikMode = true;
                 boneMode = placeMode = false;
-                status(L"Select foot end joint, click Pin foot or click a target position. Drag "
-                       L"gold targets to animate.");
+                status(L"Select an end joint or drag a target.");
                 break;
             case PinFoot:
                 pinSelectedFoot();
@@ -709,9 +701,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 boneMode = true;
                 placeMode = false;
                 refreshLists();
-                status(
-                    L"Click points to build a connected chain. Click an existing joint to branch, "
-                    L"or choose None (root) to start a new chain.");
+                status(L"Click to place bones.");
                 break;
             case PlaceTool:
                 SendDlgItemMessageW(w, GizmoMode, CB_SETCURSEL, 0, 0);
@@ -721,8 +711,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 inspectorOffset = 0;
                 relayout();
                 SetFocus(w);
-                status(L"Pose mode: drag a joint or sprite, or its transform handles. Every edit "
-                       L"records a key.");
+                status(L"Pose mode.");
                 break;
             case Rename:
                 renameSelected();

@@ -41,7 +41,7 @@ void hideSelectedSprites() {
         writeKeyWithoutHistory(target, std::nullopt);
     }
     refreshTimeline();
-    status(L"Hidden " + std::to_wstring(targets.size()) + L" sprite(s) at the current frame.");
+    status(L"Hidden " + std::to_wstring(targets.size()) + L" sprites.");
 }
 void flipSelected(bool horizontal) {
     auto target = selectedTarget();
@@ -59,8 +59,7 @@ void flipSelected(bool horizontal) {
         pose->scaleY = -pose->scaleY;
     }
     writeKey(*target, *pose);
-    status(horizontal ? L"Sprite flipped horizontally at the current frame."
-                      : L"Sprite flipped vertically at the current frame.");
+    status(horizontal ? L"Flipped horizontally." : L"Flipped vertically.");
 }
 float fieldFloat(int id, float lower, float upper) {
     auto str = textOf(id);
@@ -173,7 +172,7 @@ void copyRange() {
     keyClipboard = std::move(copied);
     clipboardBone = target->bone;
     EnableWindow(GetDlgItem(mainWindow, PasteKeys), TRUE);
-    status(L"Copied keys in selected frame range, with original timing and curves.");
+    status(L"Range copied.");
 }
 void swapSprite() {
     if (spriteIndex < 0) {
@@ -242,7 +241,7 @@ void applyGroup() {
     dirty = true;
     refreshLists();
     refreshTimeline();
-    status(L"Expression group switched; other variants hidden at this frame.");
+    status(L"Expression switched.");
 }
 void copySelection(bool all) {
     if (!all && timelineContext && dopeFirstRow >= 0 && dopeLastRow >= 0) {
@@ -309,8 +308,7 @@ void copySelection(bool all) {
     clipboardBone = target->bone;
     keyClipboard = std::move(copied);
     EnableWindow(GetDlgItem(mainWindow, PasteKeys), TRUE);
-    status(L"Copied " + std::to_wstring(keyClipboard.size()) +
-           L" key(s), including easing. Paste at the playhead.");
+    status(L"Copied " + std::to_wstring(keyClipboard.size()) + L" keys.");
 }
 void pasteSelection() {
     if (!dopeClipboard.empty()) {
@@ -324,7 +322,7 @@ void pasteSelection() {
     }
     if (keyClipboard.rbegin()->first >=
         model.frames.size() - static_cast<std::size_t>(frameIndex)) {
-        status(L"Copied keys extend past the timeline. Increase frame count first.");
+        status(L"Extend timeline first.");
         return;
     }
     auto targets = selectedSpriteTargets();
@@ -380,8 +378,7 @@ void duplicateSelected() {
     refreshTimeline();
     scenePage = 1;
     relayout();
-    status(L"Sprite duplicated with crop, bone, pivot, keys and mesh. Drag the selected copy to "
-           L"move it.");
+    status(L"Sprite duplicated.");
 }
 void reorderSelected(bool forward, bool extreme) {
     if (spriteIndex < 0 || renameBone) {
@@ -405,9 +402,7 @@ void reorderSelected(bool forward, bool extreme) {
     dirty = true;
     refreshLists();
     refreshTimeline();
-    status(L"Layer " + std::to_wstring(model.sprites.size() - spriteIndex) + L" of " +
-           std::to_wstring(model.sprites.size()) +
-           L" (1 = front). Order updated across all frames.");
+    status(L"Layer " + std::to_wstring(model.sprites.size() - spriteIndex) + L" of " + std::to_wstring(model.sprites.size()));
 }
 
 void setPivot() {
@@ -420,7 +415,7 @@ void setPivot() {
     mag::changePivot(model, target->index, x, y, track(*target));
     dirty = true;
     refreshTimeline();
-    status(L"Sprite pivot updated; authored key positions compensated.");
+    status(L"Pivot updated.");
 }
 void setKey() {
     const auto targets = selectedSpriteTargets();
@@ -474,7 +469,7 @@ void setKey() {
     track(*target).curves[frameIndex] = curve;
     mag::bakeTrack(model, *target, track(*target));
     refreshTimeline();
-    status(L"Key saved. Between keys the transform is interpolated automatically.");
+    status(L"Key saved.");
 }
 void deleteKey() {
     const auto target = selectedTarget();
@@ -483,7 +478,7 @@ void deleteKey() {
     }
     auto& keys = track(*target);
     if (keys.size() <= 1 || !keys.contains(frameIndex)) {
-        status(L"Select a key to delete. Each track must retain at least one key.");
+        status(L"Select a key. Keep one base key.");
         return;
     }
     remember();

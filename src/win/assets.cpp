@@ -187,9 +187,7 @@ void reloadSheets() {
             ++missing;
         }
     }
-    status(missing ? L"Missing or mismatched sheets: " + std::to_wstring(missing) +
-                         L". Select the texture and click Relink."
-                   : L"All referenced sprite sheets loaded.");
+    status(missing ? L"Relink " + std::to_wstring(missing) + L" missing sheets." : L"Sheets loaded.");
     refreshLists();
     repaint();
 }
@@ -280,11 +278,7 @@ void importSheetPath(const fs::path& input) {
     refreshLists();
     repaint();
     refreshHistory();
-    status(L"Imported " + wide(relative) +
-           (firstImage ? L". Stage matched to image (" + std::to_wstring(model.width) + L" x " +
-                             std::to_wstring(model.height) + L")."
-                       : L".") +
-           L" Drag a rectangle to crop a sprite.");
+    status(firstImage ? L"Sheet imported. Stage resized." : L"Sheet imported.");
 }
 void relinkAtlas() {
     if (atlasIndex < 0) {
@@ -306,8 +300,7 @@ void relinkAtlas() {
     sheets[atlasIndex] = std::move(replacement);
     refreshLists();
     refreshTimeline();
-    status(L"Local PNG relinked for " + wide(old.path) +
-           L". Exported path and animation keys unchanged.");
+    status(L"Texture relinked.");
 }
 void importSheet() {
     wchar_t path[32768]{};

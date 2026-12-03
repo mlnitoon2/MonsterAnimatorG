@@ -4,6 +4,10 @@
 #include <mfidl.h>
 #include <mfreadwrite.h>
 #include <wrl/client.h>
+#define STB_VORBIS_HEADER_ONLY
+#include <stb_vorbis.c>
+#include <array>
+#include <cstdio>
 #include <atomic>
 #include <memory>
 #include <thread>
@@ -179,16 +183,88 @@ void decodeMP3(const fs::path& source, TemporaryWave& temporary, std::stop_token
     }
 }
 
+bool isAudioExtension(const std::wstring& ext) {
+    return ext == L".wav" || ext == L".mp3" || ext == L".ogg";
+}
+
+void decodeOgg(const fs::path& source, TemporaryWave& temporary, std::stop_token stop) {
+    if (fs::file_size(source) > 128u * 1024u * 1024u) {
+        throw std::runtime_error("OGG file too large.");
+    }
+    FILE* raw = nullptr;
+    if (_wfopen_s(&raw, source.c_str(), L"rb") != 0 || !raw) {
+        throw std::runtime_error("Could not open OGG.");
+    }
+    std::unique_ptr<FILE, decltype(&std::fclose)> input(raw, &std::fclose);
+    int error = 0;
+    std::unique_ptr<stb_vorbis, decltype(&stb_vorbis_close)> decoder(
+        stb_vorbis_open_file(input.get(), 0, &error, nullptr), &stb_vorbis_close);
+    if (!decoder) {
+        throw std::runtime_error("Invalid or unsupported OGG Vorbis file.");
+    }
+    const auto info = stb_vorbis_get_info(decoder.get());
+    const auto channels = info.channels;
+    const auto rate = info.sample_rate;
+    if (channels < 1 || channels > 2 || rate < 1000 || rate > 384000) {
+        throw std::runtime_error("Unsupported OGG audio format.");
+    }
+    temporary.create();
+    std::ofstream out(temporary.path, std::ios::binary | std::ios::trunc);
+    if (!out) {
+        throw std::runtime_error("Could not create playback audio.");
+    }
+    writeWaveHeader(out, channels, rate, 0);
+    std::array<short, 8192> samples{};
+    static_assert(sizeof(short) == 2);
+    std::uint32_t size = 0;
+    while (!stop.stop_requested()) {
+        const int frames = stb_vorbis_get_samples_short_interleaved(
+            decoder.get(), channels, samples.data(), static_cast<int>(samples.size()));
+        if (stb_vorbis_get_error(decoder.get()) != VORBIS__no_error) {
+            throw std::runtime_error("OGG decoding failed.");
+        }
+        if (!frames) {
+            break;
+        }
+        const auto bytes = static_cast<std::uint32_t>(frames * channels * sizeof(short));
+        if (bytes > maxPcmBytes - size) {
+            throw std::runtime_error("Decoded audio exceeds 128 MiB.");
+        }
+        out.write(reinterpret_cast<const char*>(samples.data()), bytes);
+        if (!out) {
+            throw std::runtime_error("Could not write playback audio.");
+        }
+        size += bytes;
+    }
+    if (stop.stop_requested()) {
+        return;
+    }
+    if (!size) {
+        throw std::runtime_error("OGG has no audio.");
+    }
+    out.seekp(0);
+    writeWaveHeader(out, channels, rate, size);
+    out.close();
+    if (!out) {
+        throw std::runtime_error("Could not finalize playback audio.");
+    }
+}
+
 mag::Waveform prepareAudio(const fs::path& file, TemporaryWave& temporary, std::stop_token stop) {
-    if (audioExtension(file) == L".mp3") {
-        decodeMP3(file, temporary, stop);
+    const auto ext = audioExtension(file);
+    if (ext == L".mp3" || ext == L".ogg") {
+        if (ext == L".ogg") {
+            decodeOgg(file, temporary, stop);
+        } else {
+            decodeMP3(file, temporary, stop);
+        }
         if (stop.stop_requested()) {
             return {};
         }
         return mag::readWaveform(temporary.path);
     }
-    if (audioExtension(file) != L".wav") {
-        throw std::runtime_error("Choose a WAV or MP3 file.");
+    if (ext != L".wav") {
+        throw std::runtime_error("Choose a valid audio file.");
     }
     temporary.create();
     return mag::readWaveform(file, temporary.path);
@@ -229,8 +305,8 @@ void openPreparedAudio(const fs::path& file, TemporaryWave& temporary, mag::Wave
     }
     set(AudioLabel, file.filename().wstring());
     relayout();
-    status(audioOpen ? L"Reference audio loaded for this session only; it is never exported."
-                     : L"Waveform loaded, but Windows audio playback could not open it.");
+    status(audioOpen ? L"Audio loaded."
+                     : L"Waveform loaded. Playback unavailable.");
 }
 } // namespace
 
@@ -274,7 +350,7 @@ void pollAudioImport() {
         if (!completed->error.empty()) {
             set(AudioLabel, audioPath.empty() ? L"No audio (session only)"
                                               : fs::path(wide(audioPath)).filename().wstring());
-            status(L"Reference audio could not load: " + wide(completed->error));
+            status(L"Audio error: " + wide(completed->error));
         } else if (!completed->prepared.peaks.empty()) {
             // All of the costly decoding and waveform sampling has already finished.
             audioPath = utf8(completed->file.wstring());
@@ -325,7 +401,7 @@ void startPlayback() {
         return;
     }
     if (model.frames.size() < 2) {
-        status(L"This clip has one frame. Click +1 sec in the timeline to add animation frames.");
+        status(L"Add frames to play.");
         return;
     }
     enterPoseMode();
@@ -342,7 +418,7 @@ void startPlayback() {
     playAudio();
     set(Play, L"Pause (K)");
     if (audioOpen && previewSpeed != 1.0f) {
-        status(L"Audio muted at non-1x preview speed to avoid desynchronization.");
+        status(L"Audio muted outside 1x.");
     }
     showFrame();
 }
@@ -384,8 +460,8 @@ void loadClipAudio() {
 void importAudioPath(const fs::path& path) {
     auto full = fs::weakly_canonical(path);
     const auto ext = audioExtension(full);
-    if (ext != L".mp3" && ext != L".wav") {
-        throw std::runtime_error("Choose a WAV or MP3 file.");
+    if (!isAudioExtension(ext)) {
+        throw std::runtime_error("Choose a valid audio file.");
     }
     cancelAudioImports();
     auto job = std::make_unique<AudioJob>();
@@ -429,13 +505,13 @@ void importAudioPath(const fs::path& path) {
     }
     activeAudioJob = work;
     set(AudioLabel, L"Loading " + work->file.filename().wstring() + L"...");
-    status(L"Preparing reference audio in the background; you can keep editing.");
+    status(L"Loading audio...");
 }
 void importAudio() {
     wchar_t path[32768]{};
     if (pick(path,
-             L"Audio (*.wav;*.mp3)\0*.wav;*.mp3\0WAV (*.wav)\0*.wav\0"
-             L"MP3 (*.mp3)\0*.mp3\0\0",
+             L"Audio files\0*.wav;*.mp3;*.ogg\0WAV (*.wav)\0*.wav\0"
+             L"MP3 (*.mp3)\0*.mp3\0OGG (*.ogg)\0*.ogg\0\0",
              L"wav", false)) {
         importAudioPath(path);
     }
@@ -446,10 +522,10 @@ void importDropped(const fs::path& path) {
         openProjectPath(path);
     } else if (ext == L".png") {
         importSheetPath(path);
-    } else if (ext == L".wav" || ext == L".mp3") {
+    } else if (isAudioExtension(ext)) {
         importAudioPath(path);
     } else {
-        status(L"Drop a BIN, PNG, WAV or MP3 file.");
+        status(L"Drop a valid file.");
     }
 }
 void setTempo() {

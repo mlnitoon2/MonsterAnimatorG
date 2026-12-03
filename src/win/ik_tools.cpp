@@ -79,7 +79,7 @@ void pinSelectedFoot(std::optional<PointF> position) {
     refreshLists();
     refreshTimeline();
     dirty = true;
-    status(L"Foot pinned in stage space. Drag its gold target; move master to bend the leg.");
+    status(L"Foot pinned. Drag target.");
 }
 void applyIK(POINT point) {
     auto r = rigRect();
@@ -193,7 +193,7 @@ void releaseIK() {
     keys[frameIndex] = std::nullopt;
     dirty = true;
     refreshTimeline();
-    status(L"IK released from current frame until next target key.");
+    status(L"IK released.");
 }
 mag::Frame previewFrame(std::size_t frame) {
     return smartPreviewFrame(frame);

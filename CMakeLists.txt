@@ -52,7 +52,7 @@ if(WIN32)
         tests/editor_smoke.cpp
     )
     target_compile_definitions(MonsterAnimatorG PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
-    target_link_libraries(MonsterAnimatorG PRIVATE mag_format user32 gdi32 comdlg32 comctl32 gdiplus ole32 shell32 winmm uxtheme dwmapi mfplat mfreadwrite mfuuid)
+    target_link_libraries(MonsterAnimatorG PRIVATE mag_format user32 gdi32 comdlg32 comctl32 gdiplus ole32 shell32 advapi32 winmm uxtheme dwmapi mfplat mfreadwrite mfuuid)
     add_executable(MonsterAnimatorGUpdater WIN32 src/updater.cpp)
     target_compile_definitions(MonsterAnimatorGUpdater PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
     target_link_libraries(MonsterAnimatorGUpdater PRIVATE winhttp bcrypt user32 shell32)

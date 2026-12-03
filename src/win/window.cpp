@@ -465,6 +465,9 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             case ExportGIF:
                 exportImages(true);
                 break;
+            case LastOpened:
+                showRecentMenu();
+                break;
             case OpenRecent: {
                 auto i = SendDlgItemMessageW(w, RecentSelect, CB_GETCURSEL, 0, 0);
                 if (i >= 0 && static_cast<std::size_t>(i) < recentProjects.size()) {

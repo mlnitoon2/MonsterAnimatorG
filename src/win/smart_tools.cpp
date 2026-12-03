@@ -579,6 +579,8 @@ void smartRemove() {
     remember();
     auto& controls = smartControls();
     controls.erase(controls.begin() + i);
+    clearTimelineSelection();
+    dopeScroll = std::clamp(dopeScroll, 0, std::max(0, dopeRows() - dopeVisible()));
     dirty = true;
     chooseDial(controls.empty() ? -1 : std::min(i, static_cast<int>(controls.size()) - 1));
     refreshSmartUI();

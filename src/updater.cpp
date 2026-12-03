@@ -296,8 +296,18 @@ int run(int argc, wchar_t** argv) {
         return 0;
     }
     install(folder, files, m);
-    MessageBoxW(nullptr, L"Update installed. Close this message, then reopen MonsterAnimatorG.",
-                L"MonsterAnimatorG update", MB_OK | MB_ICONINFORMATION);
+    // Launch only the verified editor that was just installed. Its startup waits
+    // for this updater to exit before promoting the pending updater executable.
+    const auto exe = folder / names[0];
+    std::wstring cmd = L"\"" + exe.wstring() + L"\" --after-update " +
+                       std::to_wstring(GetCurrentProcessId());
+    STARTUPINFOW startup{sizeof(startup)};
+    PROCESS_INFORMATION process{};
+    require(CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, FALSE, 0, nullptr,
+                           folder.c_str(), &startup, &process),
+            "Update installed, but automatic restart failed. Open MonsterAnimatorG normally.");
+    CloseHandle(process.hThread);
+    CloseHandle(process.hProcess);
     return 0;
 }
 } // namespace

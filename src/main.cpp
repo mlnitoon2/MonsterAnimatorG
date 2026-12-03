@@ -72,6 +72,19 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         CoUninitialize();
         return code;
     }
+    if (args && argc == 3 && std::wstring_view(args[1]) == L"--after-update") {
+        try {
+            std::size_t used = 0;
+            const auto id = std::stoul(args[2], &used);
+            if (id && used == std::wstring_view(args[2]).size()) {
+                if (auto updater = OpenProcess(SYNCHRONIZE, FALSE, static_cast<DWORD>(id))) {
+                    WaitForSingleObject(updater, 3000);
+                    CloseHandle(updater);
+                }
+            }
+        } catch (...) {
+        }
+    }
     if (args) {
         LocalFree(args);
     }

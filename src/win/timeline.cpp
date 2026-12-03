@@ -1,8 +1,33 @@
 #include "editor_internal.hpp"
 
 namespace magwin {
-int dopeRows() {
+int transformRows() {
     return static_cast<int>(model.bones.size() + model.sprites.size());
+}
+int dopeRows() {
+    return transformRows() + (project.clips.empty() ? 0 : static_cast<int>(smartControls().size()));
+}
+static bool dialRow(int row) {
+    return row >= transformRows() && row < dopeRows();
+}
+static mag::SmartControl& rowDial(int row) {
+    return smartControls().at(row - transformRows());
+}
+static void selectDialRow(int row) {
+    clearSmartPreview();
+    spriteIndex = boneIndex = -1;
+    renameBone = false;
+    set(NameField, L"");
+    inspectorPage = 2;
+    inspectorOffset = 0;
+    refreshSmartUI();
+    SendDlgItemMessageW(mainWindow, SmartSelect, CB_SETCURSEL, row - transformRows(), 0);
+    refreshSmartUI();
+    relayout();
+    refreshLists();
+}
+static bool isDialKey(int row, int frame) {
+    return dialRow(row) && rowDial(row).driverBone.empty() && rowDial(row).keys.contains(frame);
 }
 mag::Target rowTarget(int row) {
     if (row < static_cast<int>(model.bones.size())) {
@@ -80,7 +105,9 @@ void beginDope(POINT p) {
                          std::any_of(ikTracks.begin(), ikTracks.end(),
                                      [&](const auto& k) { return k.second.contains(f); }) ||
                          std::any_of(meshes.begin(), meshes.end(),
-                                     [&](const auto& m) { return m.deformationKeys.contains(f); });
+                                     [&](const auto& m) { return m.deformationKeys.contains(f); }) ||
+                         std::any_of(smartControls().begin(), smartControls().end(),
+                                     [&](const auto& c) { return c.driverBone.empty() && c.keys.contains(f); });
             if (onKey || range) {
                 if (!range) {
                     dopeFirstRow = 0;
@@ -131,6 +158,25 @@ void beginDope(POINT p) {
                   row <= std::max(dopeFirstRow, dopeLastRow) &&
                   frame >= std::min(dopeFirstFrame, dopeLastFrame) &&
                   frame <= std::max(dopeFirstFrame, dopeLastFrame);
+    if (dialRow(row)) {
+        const bool selecting = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+        dopeMoving = p.x >= dopeView.left + 122 && !selecting &&
+                     (isDialKey(row, frame) || ((GetKeyState(VK_SHIFT) & 0x8000) && inside));
+        dopeDelta = 0;
+        if (!dopeMoving || !inside) {
+            dopeFirstRow = dopeLastRow = row;
+            dopeFirstFrame = dopeLastFrame = frame;
+        }
+        frameIndex = frame;
+        selectDialRow(row);
+        refreshTimeline();
+        dragStart = p;
+        dopeDrag = p.x >= dopeView.left + 122;
+        if (dopeDrag) {
+            SetCapture(mainWindow);
+        }
+        return;
+    }
     auto clicked = rowTarget(row);
     bool onKey =
         track(clicked).contains(frame) || (clicked.bone && ikTracks.contains(clicked.index) &&
@@ -222,10 +268,29 @@ void finishDope() {
     auto newBones = boneKeys, newSprites = spriteKeys;
     auto newIK = ikTracks;
     auto newMeshes = meshes;
+    auto newSmart = smartControls();
     auto first = std::min(dopeFirstFrame, dopeLastFrame),
          last = std::max(dopeFirstFrame, dopeLastFrame);
     for (int row = std::min(dopeFirstRow, dopeLastRow);
          row <= std::max(dopeFirstRow, dopeLastRow) && row < dopeRows(); ++row) {
+        if (dialRow(row)) {
+            auto& c = newSmart[row - transformRows()];
+            if (!c.driverBone.empty()) {
+                continue;
+            }
+            const auto original = c.keys;
+            auto from = original.lower_bound(first), end = original.upper_bound(last);
+            for (auto it = from; it != end; ++it) {
+                c.keys.erase(it->first);
+            }
+            for (auto it = from; it != end; ++it) {
+                c.keys[static_cast<std::size_t>(static_cast<int>(it->first) + delta)] = it->second;
+            }
+            if (c.keys.empty()) {
+                c.keys[0] = 0;
+            }
+            continue;
+        }
         auto t = rowTarget(row);
         auto& k = (t.bone ? newBones : newSprites)[t.index];
         k = mag::moveKeys(k, first, last, delta, model.frames.size());
@@ -256,6 +321,8 @@ void finishDope() {
         m.deformationKeys = std::move(moved);
     }
     remember();
+    clearSmartPreview();
+    smartControls() = std::move(newSmart);
     meshes = std::move(newMeshes);
     boneKeys = std::move(newBones);
     spriteKeys = std::move(newSprites);
@@ -290,6 +357,7 @@ void deleteTimelineKeys() {
     auto newBones = boneKeys, newSprites = spriteKeys;
     auto newIK = ikTracks;
     auto newMeshes = meshes;
+    auto newSmart = smartControls();
     std::vector<mag::Target> changed;
     std::size_t removed = 0;
     bool retained = false;
@@ -309,6 +377,19 @@ void deleteTimelineKeys() {
     };
     for (int row = std::max(0, std::min(dopeFirstRow, dopeLastRow));
          row <= std::max(dopeFirstRow, dopeLastRow) && row < dopeRows(); ++row) {
+        if (dialRow(row)) {
+            auto& c = newSmart[row - transformRows()];
+            if (!c.driverBone.empty()) {
+                continue;
+            }
+            auto from = c.keys.lower_bound(first), end = c.keys.upper_bound(last);
+            removed += std::distance(from, end);
+            c.keys.erase(from, end);
+            if (c.keys.empty()) {
+                c.keys[0] = 0;
+            }
+            continue;
+        }
         auto t = rowTarget(row);
         auto& keys = (t.bone ? newBones : newSprites)[t.index];
         auto n = eraseRange(keys, true);
@@ -348,6 +429,8 @@ void deleteTimelineKeys() {
         return;
     }
     remember();
+    clearSmartPreview();
+    smartControls() = std::move(newSmart);
     meshes = std::move(newMeshes);
     boneKeys = std::move(newBones);
     spriteKeys = std::move(newSprites);
@@ -370,6 +453,25 @@ void copyDope() {
         last = std::max(dopeFirstFrame, dopeLastFrame);
     for (int row = std::max(0, std::min(dopeFirstRow, dopeLastRow));
          row <= std::max(dopeFirstRow, dopeLastRow) && row < dopeRows(); ++row) {
+        if (dialRow(row)) {
+            const auto& c = rowDial(row);
+            if (!c.driverBone.empty()) {
+                continue;
+            }
+            DopeEntry entry{};
+            entry.name = c.name;
+            for (auto it = c.keys.lower_bound(first);
+                 it != c.keys.end() && it->first <= static_cast<std::size_t>(last); ++it) {
+                entry.dialKeys[it->first - first] = it->second;
+            }
+            if (first == last && entry.dialKeys.empty()) {
+                entry.dialKeys[0] = mag::smartValue(c, first);
+            }
+            if (!entry.dialKeys.empty()) {
+                copied.push_back(std::move(entry));
+            }
+            continue;
+        }
         auto t = rowTarget(row);
         auto keys = mag::copyKeys(track(t), first, last);
         mag::KeyTrack ik;
@@ -440,10 +542,28 @@ void pasteDope() {
     auto newBones = boneKeys, newSprites = spriteKeys;
     auto newIK = ikTracks;
     auto newMeshes = meshes;
+    auto newSmart = smartControls();
     std::vector<mag::Target> changed;
     const auto selected = selectedTarget();
     const auto remaining = model.frames.size() - static_cast<std::size_t>(frameIndex);
     for (const auto& e : dopeClipboard) {
+        if (!e.dialKeys.empty()) {
+            auto dest = std::find_if(newSmart.begin(), newSmart.end(),
+                                     [&](const auto& c) { return c.name == e.name; });
+            if (clipboardSingleRow && dopeFirstRow == dopeLastRow && dialRow(dopeFirstRow)) {
+                dest = newSmart.begin() + (dopeFirstRow - transformRows());
+            }
+            if (dest == newSmart.end() || !dest->driverBone.empty()) {
+                throw std::runtime_error("Clipboard dial is missing or bone-driven.");
+            }
+            if (e.dialKeys.rbegin()->first >= remaining) {
+                throw std::runtime_error("Copied dial keys extend past timeline. Add frames first.");
+            }
+            for (const auto& [offset, value] : e.dialKeys) {
+                dest->keys[frameIndex + offset] = value;
+            }
+            continue;
+        }
         auto t = e.target;
         if (clipboardSingleRow && dopeClipboard.size() == 1 && e.ik.empty() && e.deform.empty() &&
             selected && selected->bone == t.bone) {
@@ -507,6 +627,8 @@ void pasteDope() {
         }
     }
     remember();
+    clearSmartPreview();
+    smartControls() = std::move(newSmart);
     meshes = std::move(newMeshes);
     boneKeys = std::move(newBones);
     spriteKeys = std::move(newSprites);
@@ -583,6 +705,11 @@ void drawDope(Graphics& g) {
     for (int i = 0; i < static_cast<int>(spriteKeys.size()); ++i) {
         collect(spriteKeys[i], static_cast<int>(model.bones.size()) + i);
     }
+    for (int row = transformRows(); row < dopeRows(); ++row) {
+        if (rowDial(row).driverBone.empty()) {
+            collect(rowDial(row).keys, row);
+        }
+    }
     for (const auto& [tip, keys] : ikTracks) {
         collect(keys, static_cast<int>(tip));
     }
@@ -611,6 +738,38 @@ void drawDope(Graphics& g) {
         float y = r.Y + 47 + (row - dopeScroll) * 21;
         if (row % 2 == 0) {
             g.FillRectangle(&alt, r.X, y, r.Width, 21.0f);
+        }
+        if (dialRow(row)) {
+            const auto& c = rowDial(row);
+            SolidBrush dial(Color(255, 192, 143, 255));
+            auto name = L"Dial: " + wide(c.name);
+            if (!c.driverBone.empty()) {
+                name += L" [driver]";
+            }
+            g.DrawString(name.c_str(), -1, &font, RectF(r.X + 4, y + 3, 114, 19), nullptr, &dial);
+            if (dopeFirstRow >= 0 && row >= std::min(dopeFirstRow, dopeLastRow) &&
+                row <= std::max(dopeFirstRow, dopeLastRow)) {
+                float a = x(std::min(dopeFirstFrame, dopeLastFrame)),
+                      b = x(std::max(dopeFirstFrame, dopeLastFrame));
+                g.FillRectangle(&selection, a - 4, y, std::max(8.0f, b - a + 8), 21.0f);
+            }
+            if (c.driverBone.empty()) {
+                for (const auto& [frame, value] : c.keys) {
+                    int f = static_cast<int>(frame);
+                    if (dopeMoving && row >= std::min(dopeFirstRow, dopeLastRow) &&
+                        row <= std::max(dopeFirstRow, dopeLastRow) &&
+                        f >= std::min(dopeFirstFrame, dopeLastFrame) &&
+                        f <= std::max(dopeFirstFrame, dopeLastFrame)) {
+                        f += dopeDelta;
+                    }
+                    if (f >= dopeStart && f < dopeStart + visibleSpan()) {
+                        float px = x(f), py = y + 10;
+                        PointF diamond[] = {{px, py - 4}, {px + 4, py}, {px, py + 4}, {px - 4, py}};
+                        g.FillPolygon(&dial, diamond, 4);
+                    }
+                }
+            }
+            continue;
         }
         auto target = rowTarget(row);
         if (auto selected = selectedTarget();

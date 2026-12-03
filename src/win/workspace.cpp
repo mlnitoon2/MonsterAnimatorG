@@ -12,13 +12,50 @@ void refreshRecent() {
     }
 }
 void addRecent(const fs::path& path) {
-    auto p = path.wstring();
+    auto p = fs::absolute(path).lexically_normal().wstring();
     std::erase(recentProjects, p);
     recentProjects.insert(recentProjects.begin(), p);
     if (recentProjects.size() > 8) {
         recentProjects.resize(8);
     }
     refreshRecent();
+    savePreferences();
+}
+void showRecentMenu() {
+    auto menu = CreatePopupMenu();
+    if (!menu) {
+        return;
+    }
+    if (recentProjects.empty()) {
+        AppendMenuW(menu, MF_STRING | MF_GRAYED, 1, L"No recently opened projects");
+    } else {
+        for (std::size_t i = 0; i < recentProjects.size(); ++i) {
+            auto path = fs::path(recentProjects[i]);
+            auto label = path.filename().wstring() + L"  (" + path.parent_path().wstring() + L")";
+            // Escape ampersands so filenames are displayed literally.
+            for (std::size_t at = 0; (at = label.find(L'&', at)) != std::wstring::npos; at += 2) {
+                label.insert(at, 1, L'&');
+            }
+            AppendMenuW(menu, MF_STRING, static_cast<UINT_PTR>(i + 1), label.c_str());
+        }
+    }
+    RECT r{};
+    GetWindowRect(GetDlgItem(mainWindow, LastOpened), &r);
+    auto choice = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_LEFTALIGN,
+                                 r.left, r.bottom, 0, mainWindow, nullptr);
+    DestroyMenu(menu);
+    if (choice > 0 && static_cast<std::size_t>(choice) <= recentProjects.size()) {
+        auto path = fs::path(recentProjects[choice - 1]);
+        std::error_code ec;
+        if (!fs::is_regular_file(path, ec)) {
+            recentProjects.erase(recentProjects.begin() + choice - 1);
+            refreshRecent();
+            savePreferences();
+            status(L"Recent project is missing; removed from Last opened.");
+            return;
+        }
+        openProjectPath(path);
+    }
 }
 void savePreferences() {
     if (preferencesPath.empty()) {

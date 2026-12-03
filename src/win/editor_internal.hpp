@@ -271,6 +271,7 @@ enum Id {
     SmartDriverLabel,
     SmartDriverBind,
     SmartDriverClear,
+    LastOpened,
     SquashSlider,
     CheckUpdates,
     CleanBakedKeys
@@ -309,6 +310,7 @@ struct DopeEntry {
     mag::KeyTrack ik;
     std::map<std::size_t, std::vector<mag::MeshVertex>> deform;
     std::optional<PointF> spriteSize;
+    std::map<std::size_t, float> dialKeys; // Nonempty for virtual smart-dial tracks.
 };
 struct ViewZoom {
     float zoom = 1, x = 0, y = 0;
@@ -502,6 +504,7 @@ void refreshTimeline();
 void refreshSettings();
 bool discard();
 void refreshRecent();
+void showRecentMenu();
 void addRecent(const fs::path& path);
 void savePreferences();
 void loadPreferences();
@@ -625,6 +628,7 @@ void moveDrag(POINT point);
 void finishDrag(bool commit);
 void checker(Graphics& g, const RectF& r);
 int dopeRows();
+int transformRows();
 mag::Target rowTarget(int row);
 int dopeVisible();
 int dopeRow(POINT p);

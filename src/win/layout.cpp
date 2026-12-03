@@ -90,6 +90,7 @@ void layout(int w, int h) {
     tool(Redo, 56);
     tool(ResetZoom, 72);
     tool(ShowSheet, 82);
+    tool(LastOpened, 114);
     p(ToolLabel, margin, 46, 40, 24);
     p(ClipSelect, 54, 44, 172, 240);
     p(GizmoMode, 240, 44, 102, 160);
@@ -783,6 +784,7 @@ void createUI() {
     button(ExportGIF, L"Export GIF");
     add(RecentSelect, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL);
     button(OpenRecent, L"Open recent");
+    button(LastOpened, L"Last opened");
     refreshRecent();
     button(Recrop, L"Re-crop");
     button(TrimExisting, L"Trim crop");

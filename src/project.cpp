@@ -204,6 +204,50 @@ std::string uniqueClipName(const Project& p, std::string name) {
         }
     }
 }
+std::uint32_t defaultPoseSource(const Project& p) {
+    for (std::uint32_t i = 0; i < p.clips.size(); ++i)
+        if (p.clips[i].name == defaultPoseName) return i;
+    for (std::uint32_t i = 0; i < p.clips.size(); ++i)
+        if (p.clips[i].name == "idle") return i;
+    return p.active;
+}
+std::uint32_t ensureDefaultPose(Project& p) {
+    auto index = defaultPoseSource(p);
+    if (p.clips.at(index).name == defaultPoseName) return index;
+    check(p.clips.size() < maxClips, "No room for default pose");
+    auto c = p.clips.at(index);
+    c.name = defaultPoseName;
+    auto& a = c.animation;
+    // Restore authored frame zero before snapshotting, so baked constraints are not doubled.
+    for (std::uint32_t i = 0; i < a.boneKeys.size(); ++i)
+        bakeTrack(a, {true, i}, a.boneKeys[i]);
+    for (std::uint32_t i = 0; i < a.spriteKeys.size(); ++i)
+        bakeTrack(a, {false, i}, a.spriteKeys[i]);
+    a.frames.resize(1);
+    a.loop = false;
+    a.boneKeys.clear();
+    a.spriteKeys.clear();
+    for (std::uint32_t i = 0; i < a.bones.size(); ++i)
+        a.boneKeys.push_back({{0, poseAt(a, {true, i}, 0)}});
+    for (std::uint32_t i = 0; i < a.sprites.size(); ++i)
+        a.spriteKeys.push_back({{0, poseAt(a, {false, i}, 0)}});
+    for (auto it = c.ik.begin(); it != c.ik.end();) {
+        auto key = it->second.find(0);
+        if (key == it->second.end() || !key->second) it = c.ik.erase(it);
+        else {
+            auto pose = key->second;
+            it->second = KeyTrack{{0, pose}};
+            ++it;
+        }
+    }
+    for (auto& mesh : c.meshes) {
+        mesh = sampleMesh(mesh, 0);
+        mesh.deformationKeys.clear();
+    }
+    for (auto& control : c.smart) control.keys = {{0, smartValue(control, 0)}};
+    p.clips.push_back(std::move(c));
+    return static_cast<std::uint32_t>(p.clips.size() - 1);
+}
 std::vector<std::uint8_t> encodeProject(const Project& p, bool fast) {
     check(!p.clips.empty() && p.clips.size() <= maxClips && p.active < p.clips.size());
     Writer w;
@@ -445,6 +489,21 @@ std::vector<std::uint8_t> encodeProject(const Project& p, bool fast) {
         w.u32(sourceMagic);
         w.blob(compressBlock(sources.data, fast));
     }
+    if (!p.spriteBounds.empty()) {
+        check(p.spriteBounds.size() <= 10000, "Too many sprite bounds");
+        Writer bounds;
+        bounds.u32(static_cast<std::uint32_t>(p.spriteBounds.size()));
+        for (const auto& [name, rect] : p.spriteBounds) {
+            check(validName(name) && rect[2] > 0 && rect[3] > 0, "Invalid sprite bounds");
+            bounds.str(name);
+            for (float v : rect) {
+                check(std::isfinite(v) && std::abs(v) <= 1000000, "Invalid sprite bounds");
+                bounds.u32(std::bit_cast<std::uint32_t>(v));
+            }
+        }
+        w.u32(0x31444e42); // BND1, optional editor-only local sprite bounds
+        w.blob(compressBlock(bounds.data, fast));
+    }
     return std::move(w.data);
 }
 Project decodeProject(std::span<const std::uint8_t> b) {
@@ -662,8 +721,8 @@ Project decodeProject(std::span<const std::uint8_t> b) {
         check(reader.pos == metadata.size());
         p.clips.push_back(std::move(clip));
     }
-    if (r.pos != b.size()) {
-        check(r.u32() == sourceMagic, "Unknown project metadata");
+    if (b.size() - r.pos >= 4 && le(b, r.pos, 4) == sourceMagic) {
+        r.u32();
         auto packed = r.blob(maxSourceBlock + 1024 * 1024);
         check(packed.size() >= 4 && le(packed, 0, 4) <= maxSourceBlock &&
               rawTotal + le(packed, 0, 4) <= maxProject);
@@ -680,6 +739,21 @@ Project decodeProject(std::span<const std::uint8_t> b) {
             p.textureSources.emplace(std::move(name), std::move(path));
         }
         check(sources.pos == raw.size());
+    }
+    if (r.pos != b.size()) {
+        check(r.u32() == 0x31444e42, "Unknown project metadata");
+        auto raw = decompressBlock(r.blob(16 * 1024 * 1024));
+        Reader bounds{raw};
+        auto count = bounds.u32();
+        check(count > 0 && count <= 10000);
+        for (unsigned i = 0; i < count; ++i) {
+            auto name = bounds.str();
+            SpriteBounds rect{};
+            for (auto& v : rect) v = std::bit_cast<float>(bounds.u32());
+            check(!p.spriteBounds.contains(name), "Duplicate sprite bounds");
+            p.spriteBounds.emplace(std::move(name), rect);
+        }
+        check(bounds.pos == raw.size());
     }
     check(r.pos == b.size());
     (void)encodeProject(p, true); // Validate editor metadata as well.

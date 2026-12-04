@@ -393,6 +393,22 @@ void draw(HDC dc, HRGN invalid) {
         if (preview != 2) {
             renderFrame(frame, frameIndex, 1.0f, 1.0f, 1.0f, 1.0f, !playing && preview == 0);
         }
+        if (!playing && preview == 0 && inspectorPage == 6 && spriteIndex >= 0) {
+            for (const auto& entry : frame.sprites) {
+                if (entry.sprite != static_cast<std::uint32_t>(spriteIndex)) continue;
+                const auto& s = model.sprites[entry.sprite];
+                auto it = project.spriteBounds.find(s.name);
+                auto b = it == project.spriteBounds.end() ? mag::naturalBounds(s) : it->second;
+                auto t = transform(entry.pose);
+                if (s.bone != mag::noBone) t = compose(world[s.bone], t);
+                Matrix m(t.a * scale, t.b * scale, t.c * scale, t.d * scale, r.X + t.x * scale, r.Y + t.y * scale);
+                PointF pts[] = {{b[0], b[1]}, {b[0] + b[2], b[1]}, {b[0] + b[2], b[1] + b[3]}, {b[0], b[1] + b[3]}};
+                m.TransformPoints(pts, 4);
+                Pen boundsPen(Color(255, 125, 255, 125), 2);
+                boundsPen.SetDashStyle(DashStyleDash);
+                g.DrawPolygon(&boundsPen, pts, 4);
+            }
+        }
         if (preview != 1) {
             SolidBrush joint(Color(255, 80, 216, 240)), selected(Color(255, 248, 190, 80));
             for (const auto& [tip, keys] : ikTracks) {

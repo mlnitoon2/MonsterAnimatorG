@@ -156,11 +156,17 @@ void loadPreferences() {
 void refreshClips() {
     std::vector<std::wstring> names;
     for (const auto& c : project.clips) {
-        names.push_back(wide(c.name));
+        names.push_back(c.name == mag::defaultPoseName ? L"Default pose" : wide(c.name));
     }
     updateList(ClipSelect, names, project.active, true);
     set(ClipName, wide(project.clips.at(project.active).name));
-    EnableWindow(GetDlgItem(mainWindow, RemoveClip), project.clips.size() > 1);
+    const bool rest = project.clips.at(project.active).name == mag::defaultPoseName;
+    set(DefaultPose, rest ? L"Back to anim" : L"Default pose");
+    EnableWindow(GetDlgItem(mainWindow, RemoveClip), !rest && std::count_if(project.clips.begin(), project.clips.end(), [](const auto& c) { return c.name != mag::defaultPoseName; }) > 1);
+    EnableWindow(GetDlgItem(mainWindow, RenameClip), !rest);
+    EnableWindow(GetDlgItem(mainWindow, ClipName), !rest);
+    EnableWindow(GetDlgItem(mainWindow, FrameCount), !rest);
+    EnableWindow(GetDlgItem(mainWindow, ExtendTimeline), !rest);
     set(Tempo, decimal(bpm));
     if (!audioImportPending()) {
         set(AudioLabel, audioPath.empty() ? L"No audio (session only)"

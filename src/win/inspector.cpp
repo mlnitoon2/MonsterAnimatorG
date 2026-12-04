@@ -167,6 +167,16 @@ void refreshInspector() {
     for (int id : {Recrop, TrimExisting}) {
         EnableWindow(GetDlgItem(mainWindow, id), sprite && !playing);
     }
+    for (int id : {BoundsX, BoundsY, BoundsW, BoundsH, BoundsApply, BoundsReset})
+        EnableWindow(GetDlgItem(mainWindow, id), sprite && !playing);
+    mag::SpriteBounds rect{0, 0, 1, 1};
+    if (sprite) {
+        const auto& s = model.sprites[target->index];
+        auto it = project.spriteBounds.find(s.name);
+        rect = it == project.spriteBounds.end() ? mag::naturalBounds(s) : it->second;
+    }
+    set(BoundsX, decimal(rect[0])); set(BoundsY, decimal(rect[1]));
+    set(BoundsW, decimal(rect[2])); set(BoundsH, decimal(rect[3]));
     EnableWindow(GetDlgItem(mainWindow, LimitApply), target && target->bone && !playing);
     refreshHistory();
     EnableWindow(GetDlgItem(mainWindow, CopyRange), target.has_value() && !playing);
@@ -280,8 +290,7 @@ void showFrame() {
     static int lastShown = -1;
     syncTimelineScroll(frameIndex != lastShown);
     lastShown = frameIndex;
-    set(FrameLabel, L"Frame " + std::to_wstring(frameIndex + 1) + L" / " +
-                        std::to_wstring(model.frames.size()));
+    set(FrameLabel, !project.clips.empty() && project.clips[project.active].name == mag::defaultPoseName ? L"Default pose" : L"Frame " + std::to_wstring(frameIndex + 1) + L" / " + std::to_wstring(model.frames.size()));
     if (!playing) {
         refreshInspector();
     }

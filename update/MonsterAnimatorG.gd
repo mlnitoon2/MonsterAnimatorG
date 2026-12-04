@@ -318,17 +318,32 @@ func load_bytes(data: PackedByteArray, asset_root: String = "res://", clip_name:
 		if not m.valid or m.remaining() != 0:
 			return _fail("invalid metadata length")
 	# SRC1 is editor-only. Never use absolute source paths to load game textures.
-	if r.remaining() > 0:
-		if r.u32() != 0x31435253:
-			return _fail("unknown project metadata")
+	if r.remaining() >= 4 and r.bytes.decode_u32(r.offset) == 0x31435253:
+		r.u32()
 		var sources := r.blob(17 * 1024 * 1024)
 		if not r.valid or sources.size() < 4 or sources.decode_u32(0) > 16 * 1024 * 1024 or total + sources.decode_u32(0) > 256 * 1024 * 1024:
 			return _fail("invalid editor source metadata")
+	# BND1 contains editor-only per-sprite export bounds.
+	if r.remaining() >= 4 and r.bytes.decode_u32(r.offset) == 0x31444e42:
+		r.u32()
+		var bounds := r.blob(16 * 1024 * 1024)
+		if not r.valid or bounds.size() < 4 or bounds.decode_u32(0) > MAX_PAYLOAD:
+			return _fail("invalid sprite bounds metadata")
 	if not r.valid or r.remaining() != 0:
 		return _fail("trailing clip data")
 	var index := active if clip_name.is_empty() else names.find(clip_name)
 	if index < 0:
 		return _fail("unknown clip: " + clip_name)
+	# A default pose is a one-frame, non-playing entry; never choose it implicitly.
+	if clip_name.is_empty() and names[index] == "@mag/default-pose":
+		index = names.find("idle")
+		if index < 0:
+			for j in range(names.size()):
+				if names[j] != "@mag/default-pose":
+					index = j
+					break
+		if index < 0:
+			return _fail("no animation clip")
 	var entry := entries[index]
 	if not _load_entry(entry, asset_root):
 		return false
@@ -361,6 +376,19 @@ func play_clip(name: String, restart_if_same: bool = true, blend_seconds: float 
 	_fade_duration = clampf(blend_seconds, 0.0, 60.0) if not previous.is_empty() else 0.0
 	_fade_elapsed = 0.0
 	restart()
+	return true
+
+## Show the independent default pose, falling back to idle frame zero for old files.
+func show_default_pose() -> bool:
+	var name := "@mag/default-pose" if clip_names.has("@mag/default-pose") else "idle"
+	if not clip_names.has(name):
+		name = current_clip
+	if not play_clip(name):
+		return false
+	playing = false
+	set_process(false)
+	current_frame = 0
+	queue_redraw()
 	return true
 
 ## Crossfade from the last displayed outgoing pose into the incoming animation.

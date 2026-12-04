@@ -275,6 +275,7 @@ enum Id {
     SmartDriverBind,
     SmartDriverClear,
     LastOpened,
+    DefaultPose, BoundsLabel, BoundsX, BoundsY, BoundsW, BoundsH, BoundsApply, BoundsReset,
     SquashSlider,
     CheckUpdates,
     CleanBakedKeys
@@ -531,6 +532,7 @@ void loadClipAudio();
 void activateClip(std::uint32_t index, bool keepWorkspace = false);
 void switchClip(std::uint32_t index);
 void addClip(bool duplicate);
+void toggleDefaultPose();
 void renameClip();
 void removeClip();
 void appendClips();

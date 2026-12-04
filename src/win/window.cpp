@@ -400,6 +400,25 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             case SmartDriverClear:
                 smartBindDriver(true);
                 break;
+            case DefaultPose:
+                toggleDefaultPose();
+                break;
+            case BoundsApply:
+            case BoundsReset: {
+                auto target = selectedTarget();
+                if (!target || target->bone) break;
+                const auto name = model.sprites[target->index].name;
+                mag::SpriteBounds rect{};
+                if (id == BoundsApply) rect = {fieldFloat(BoundsX, -1000000, 1000000), fieldFloat(BoundsY, -1000000, 1000000), fieldFloat(BoundsW, .01f, 1000000), fieldFloat(BoundsH, .01f, 1000000)};
+                remember();
+                if (id == BoundsReset) project.spriteBounds.erase(name);
+                else project.spriteBounds[name] = rect;
+                dirty = true;
+                refreshInspector();
+                repaint();
+                status(id == BoundsReset ? L"Automatic sprite bounds." : L"Sprite bounds updated.");
+                break;
+            }
             case Recrop:
                 if (spriteIndex >= 0) {
                     showSheet = true;

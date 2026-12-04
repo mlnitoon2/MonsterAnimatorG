@@ -69,12 +69,20 @@ struct Clip {
     std::vector<FollowBinding> follows;
     std::vector<SmartControl> smart;
 };
+inline constexpr char defaultPoseName[] = "@mag/default-pose";
+using SpriteBounds = std::array<float, 4>; // x, y, width, height relative to sprite pivot
 struct Project {
     std::vector<Clip> clips;
     std::uint32_t active = 0;
     // Editor-only UTF-8 source filenames, keyed by relative runtime atlas path.
     std::map<std::string, std::string> textureSources;
+    std::map<std::string, SpriteBounds> spriteBounds;
 };
+inline SpriteBounds naturalBounds(const Sprite& s) {
+    return {-s.pivotX, -s.pivotY, float(s.crop.width), float(s.crop.height)};
+}
+std::uint32_t defaultPoseSource(const Project& p);
+std::uint32_t ensureDefaultPose(Project& p);
 // MAGX (10): magic, version, active, clip count, shared compressed rig blocks.
 // Each clip stores name, BPM, rig index, compressed sparse animation body and
 // compressed IK/mesh metadata, optionally followed by a compressed SRC1 source

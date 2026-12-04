@@ -98,7 +98,13 @@ struct Bounds {
         right = std::max(right, x);
         bottom = std::max(bottom, y);
     }
-    void include(const Sample& s, const Matrix& m, const Sprite& def) {
+    void include(const Sample& s, const Matrix& m, const Sprite& def, const SpriteBounds* custom = nullptr) {
+        if (custom) {
+            for (double u : {double((*custom)[0]), double((*custom)[0] + (*custom)[2])})
+                for (double v : {double((*custom)[1]), double((*custom)[1] + (*custom)[3])})
+                    include(m.a * u + m.c * v + m.x, m.b * u + m.d * v + m.y);
+            return;
+        }
         const double a = s.angle * std::numbers::pi / 180;
         const double hw = (std::abs(std::cos(a)) * s.w + std::abs(std::sin(a)) * s.h) / 2;
         const double hh = (std::abs(std::sin(a)) * s.w + std::abs(std::cos(a)) * s.h) / 2;
@@ -277,7 +283,7 @@ std::vector<std::string> parseMAImageIds(std::string_view input, std::size_t cou
 }
 static MAExportResult writeMAImpl(std::ostream& out, const Clip& clip,
                                   const std::vector<std::string>& ids, bool enableBounds,
-                                  bool scaleAtlas, const Bounds* projectBounds) {
+                                  bool scaleAtlas, const Bounds* projectBounds, const std::map<std::string, Sample>* rest = nullptr) {
     const auto& a = clip.animation;
     if (a.frames.empty() || !a.fps || !a.width || !a.height || a.atlases.empty() ||
         ids.size() != a.atlases.size()) {
@@ -372,7 +378,12 @@ static MAExportResult writeMAImpl(std::ostream& out, const Clip& clip,
                "\"anchor\":{\"x\":0.5,\"y\":0.5},\"scaleType\":\"Stretch\",";
         crop(out, s, keys.front(), scale);
         out << ",\"rest\":";
-        writePose(out, keys.front(), s, id, scale, false);
+        auto restPose = keys.front();
+        if (rest) {
+            if (auto it = rest->find(s.name); it != rest->end()) restPose = it->second;
+            else restPose.transparency = 1;
+        }
+        writePose(out, restPose, s, id, scale, false);
         out << ",\"keyframes\":[";
         for (std::size_t i = 0; i < keys.size(); ++i) {
             if (i) {
@@ -399,7 +410,10 @@ MAExportResult writeMA(std::ostream& out, const Project& project,
     for (std::size_t i = 0; i < project.clips.size(); ++i) {
         bool shear = false;
         auto include = [&](std::uint32_t, std::size_t, const Sample& pose, const Matrix& m,
-                           const Sprite& def) { bounds.include(pose, m, def); };
+                           const Sprite& def) {
+                               auto it = project.spriteBounds.find(def.name);
+                               bounds.include(pose, m, def, it == project.spriteBounds.end() ? nullptr : &it->second);
+                           };
         if (i == project.active) {
             visitSamples(selected, shear, include);
         } else {
@@ -407,6 +421,12 @@ MAExportResult writeMA(std::ostream& out, const Project& project,
             visitSamples(clip, shear, include);
         }
     }
-    return writeMAImpl(out, selected, ids, enableBounds, scaleAtlas, &bounds);
+    std::map<std::string, Sample> rest;
+    auto restClip = authoredClip(project.clips.at(defaultPoseSource(project)));
+    bool shear = false;
+    visitSamples(restClip, shear, [&](std::uint32_t, std::size_t, const Sample& pose, const Matrix&, const Sprite& def) {
+        if (pose.frame == 0) rest.emplace(def.name, pose);
+    });
+    return writeMAImpl(out, selected, ids, enableBounds, scaleAtlas, &bounds, &rest);
 }
 } // namespace mag

@@ -287,6 +287,10 @@ void layout(int w, int h) {
         pair(PivotX, PivotY);
         one(ApplyPivot);
         pair(Recrop, TrimExisting);
+        lab(BoundsLabel);
+        pair(BoundsX, BoundsY);
+        pair(BoundsW, BoundsH);
+        pair(BoundsApply, BoundsReset);
         lab(ExpressionSection);
         combo(GroupSelect);
         one(GroupApply);
@@ -364,12 +368,14 @@ void layout(int w, int h) {
     }
     dopeView = {};
     if (dopeMode) {
+        p(DefaultPose, margin, content, 118, 22);
         p(Timeline, margin + 122, content, right - margin - 130, 22);
         dopeView = {margin, content + 23, right - 8, std::max(content + 49, tail - 18)};
         p(TimelineScroll, margin + 122, dopeView.bottom, right - margin - 130, 17);
         syncTimelineScroll();
     } else {
-        p(Timeline, margin, content, right - margin - 8, 28);
+        p(DefaultPose, margin, content, 118, 28);
+        p(Timeline, margin + 122, content, right - margin - 130, 28);
     }
     set(DopeToggle, dopeMode ? L"Hide tracks" : L"Show tracks");
     p(Status, margin, h - 27, w - 20, 24);
@@ -802,6 +808,11 @@ void createUI() {
     button(LastOpened, L"Last opened");
     refreshRecent();
     button(Recrop, L"Re-crop");
+    label(BoundsLabel, L"Bounds X / Y, width / height (pivot-local)");
+    edit(BoundsX, L"0"); edit(BoundsY, L"0");
+    edit(BoundsW, L"1"); edit(BoundsH, L"1");
+    button(BoundsApply, L"Set bounds"); button(BoundsReset, L"Auto bounds");
+    button(DefaultPose, L"Default pose");
     button(TrimExisting, L"Trim crop");
     label(LimitLabel, L"Rotation limits (deg)");
     edit(RotationMin, L"-90");

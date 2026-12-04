@@ -524,6 +524,13 @@ void renameSelected() {
             }
         }
         auto old = model.sprites[spriteIndex].name;
+        if (old != value) {
+            if (auto it = project.spriteBounds.find(old); it != project.spriteBounds.end()) {
+                auto bounds = it->second;
+                project.spriteBounds.erase(it);
+                project.spriteBounds[value] = bounds;
+            }
+        }
         for (auto& control : smartControls()) {
             for (auto& effect : control.effects) {
                 if (!effect.bone && effect.target == old) {

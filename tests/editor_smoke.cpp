@@ -286,6 +286,20 @@ int smokeTest(HWND w, const fs::path& fixture) {
         return 201;
     }
     const auto beforeBatch = snapshot();
+    // Group transform should rotate and resize both selected sprites, not just the caret.
+    {
+        const auto poses = groupSpriteTransform(0.4f, 1.5f, 1.5f);
+        if (poses.size() != 2) {
+            return 241;
+        }
+        for (const auto& [target, pose] : poses) {
+            const auto original = mag::poseAt(model, target, frameIndex);
+            if (!original || std::abs(pose.rotation - original->rotation) < 0.1f ||
+                std::abs(pose.scaleX) <= std::abs(original->scaleX)) {
+                return 242;
+            }
+        }
+    }
     hideSelectedSprites();
     if (mag::poseAt(model, {false, 0}, frameIndex) || mag::poseAt(model, {false, 1}, frameIndex)) {
         return 202;
@@ -911,6 +925,26 @@ int smokeTest(HWND w, const fs::path& fixture) {
     ReleaseCapture();
     if (boneKeys[0].contains(55) || !boneKeys[0].contains(58)) {
         return 184;
+    }
+    // Drag an existing multi-track selection without holding a modifier.
+    {
+        dopeFirstRow = 0;
+        dopeLastRow = 1;
+        dopeFirstFrame = 55;
+        dopeLastFrame = 58;
+        frameIndex = 58;
+        beginDope({txAt(58), dopeView.top + 57});
+        if (!dopeMoving || dopeFirstRow != 0 || dopeLastRow != 1 ||
+            dopeFirstFrame != 55 || dopeLastFrame != 58) {
+            return 243;
+        }
+        moveDope({txAt(61), dopeView.top + 57});
+        finishDope();
+        ReleaseCapture();
+        if (!boneKeys[0].contains(61) || !boneKeys[1].contains(58) ||
+            dopeFirstFrame != 58 || dopeLastFrame != 61) {
+            return 244;
+        }
     }
     // Long clips do not automatically compress the entire timeline to fit.
     dopeSpan = 0;

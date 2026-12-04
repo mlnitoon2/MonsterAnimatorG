@@ -79,11 +79,13 @@ void refreshInspector() {
         title += L" | Bone-local";
     }
     if (multi) {
-        title =
-            std::to_wstring(batch.size()) + L" sprites selected | Drag to move / Copy / Opacity";
-        for (int id : {PosX, PosY, Angle, ScaleX, ScaleY}) {
+        title = std::to_wstring(batch.size()) + L" sprites | Relative rotate / scale";
+        for (int id : {PosX, PosY}) {
             EnableWindow(GetDlgItem(mainWindow, id), FALSE);
         }
+        set(Angle, L"0");
+        set(ScaleX, L"1");
+        set(ScaleY, L"1");
     }
     set(InspectorLabel, title);
     std::vector<std::wstring> bindChoices{L"<no bone>"};

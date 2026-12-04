@@ -8,7 +8,120 @@ struct BatchDrag {
     Affine parent;
 };
 std::vector<BatchDrag> batchDrag;
+PointF batchCenter, batchStart, batchHandle, batchAnchor;
+
+struct GroupBounds {
+    float left, top, right, bottom;
+    PointF center() const { return {(left + right) / 2, (top + bottom) / 2}; }
+};
+std::optional<GroupBounds> groupBounds(const mag::Frame& frame,
+                                       const std::vector<mag::Target>& targets) {
+    auto joints = worldBones(frame);
+    GroupBounds b{std::numeric_limits<float>::max(), std::numeric_limits<float>::max(),
+                  -std::numeric_limits<float>::max(), -std::numeric_limits<float>::max()};
+    unsigned count = 0;
+    for (const auto& entry : frame.sprites) {
+        if (std::none_of(targets.begin(), targets.end(),
+                         [&](auto t) { return !t.bone && t.index == entry.sprite; })) {
+            continue;
+        }
+        const auto& s = model.sprites[entry.sprite];
+        auto m = transform(entry.pose);
+        if (s.bone != mag::noBone) {
+            m = compose(joints[s.bone], m);
+        }
+        for (float x : {-s.pivotX, float(s.crop.width) - s.pivotX}) {
+            for (float y : {-s.pivotY, float(s.crop.height) - s.pivotY}) {
+                const auto v = m.apply(x, y);
+                b.left = std::min(b.left, v.X);
+                b.right = std::max(b.right, v.X);
+                b.top = std::min(b.top, v.Y);
+                b.bottom = std::max(b.bottom, v.Y);
+            }
+        }
+        ++count;
+    }
+    if (count == 0) {
+        return {};
+    }
+    return b;
+}
+std::vector<BatchDrag> groupEntries(const mag::Frame& frame,
+                                    const std::vector<mag::Target>& targets) {
+    auto joints = worldBones(frame);
+    std::vector<BatchDrag> entries;
+    for (auto target : targets) {
+        auto original = mag::poseAt(model, target, frameIndex);
+        if (!original) {
+            continue;
+        }
+        const auto& s = model.sprites[target.index];
+        Affine parent = s.bone == mag::noBone ? Affine{} : joints[s.bone];
+        // Include translation-only preview offsets (e.g. a ground-follow sprite).
+        auto shown = std::find_if(frame.sprites.begin(), frame.sprites.end(),
+                                  [&](const auto& e) { return e.sprite == target.index; });
+        if (shown != frame.sprites.end()) {
+            auto displayed = parent.apply(shown->pose.x, shown->pose.y);
+            auto authored = parent.apply(original->x, original->y);
+            parent.x += displayed.X - authored.X;
+            parent.y += displayed.Y - authored.Y;
+        }
+        if (std::abs(parent.a * parent.d - parent.b * parent.c) > 1e-6f) {
+            entries.push_back({target, *original, *original, parent});
+        }
+    }
+    return entries;
+}
+mag::Pose groupPose(const BatchDrag& e, PointF pivot, float angle, float sx, float sy,
+                    PointF translation) {
+    if (angle == 0 && sx == 1 && sy == 1 && translation.X == 0 && translation.Y == 0) {
+        return e.original;
+    }
+    const float co = std::cos(angle), si = std::sin(angle);
+    const Affine g{co * sx, si * sx, -si * sy, co * sy, 0, 0};
+    auto world = compose(e.parent, transform(e.original));
+    const auto offset = g.apply(world.x - pivot.X, world.y - pivot.Y);
+    auto local = e.parent.inverse(pivot.X + offset.X + translation.X,
+                                  pivot.Y + offset.Y + translation.Y);
+    auto result = e.original;
+    result.x = local.X;
+    result.y = local.Y;
+    if (angle == 0 && sx == 1 && sy == 1) {
+        return result;
+    }
+    // Convert transformed world axes back into each sprite's parent coordinates.
+    // Pose has no shear channel; preserve X orientation and signed area for a
+    // non-uniform world scale under differently rotated or scaled parents.
+    const auto x = g.apply(world.a, world.b), y = g.apply(world.c, world.d);
+    const auto ox = e.parent.inverse(e.parent.x + x.X, e.parent.y + x.Y);
+    const auto oy = e.parent.inverse(e.parent.x + y.X, e.parent.y + y.Y);
+    const float length = std::hypot(ox.X, ox.Y);
+    const float sign = std::copysign(1.0f, e.original.scaleX);
+    if (length > 1e-6f) {
+        const float a = std::atan2(ox.Y * sign, ox.X * sign);
+        result.rotation += std::remainder(a - result.rotation, 2 * pi);
+        result.scaleX = sign * std::clamp(length, 0.001f, 1000.0f);
+        const float signedY = (ox.X * oy.Y - ox.Y * oy.X) / (sign * length);
+        result.scaleY = std::copysign(std::clamp(std::abs(signedY), 0.001f, 1000.0f),
+                                      e.original.scaleY);
+    }
+    return result;
+}
 } // namespace
+
+std::vector<std::pair<mag::Target, mag::Pose>> groupSpriteTransform(
+    float angle, float sx, float sy) {
+    const auto targets = selectedSpriteTargets();
+    const auto frame = previewFrame(frameIndex);
+    auto bounds = groupBounds(frame, targets);
+    std::vector<std::pair<mag::Target, mag::Pose>> result;
+    if (bounds) {
+        for (const auto& entry : groupEntries(frame, targets)) {
+            result.emplace_back(entry.target, groupPose(entry, bounds->center(), angle, sx, sy, {}));
+        }
+    }
+    return result;
+}
 PointF canvasPoint(POINT p) {
     auto r = rigRect();
     return {(p.x - r.X) * model.width / r.Width, (p.y - r.Y) * model.height / r.Height};
@@ -81,6 +194,31 @@ std::optional<TransformBox> transformBox(const mag::Frame& frame, const RectF& r
         return {};
     }
     auto world = worldBones(frame);
+    const auto batch = selectedSpriteTargets();
+    if (!target->bone && batch.size() > 1) {
+        if (auto b = groupBounds(frame, batch)) {
+            TransformBox box{};
+            box.target = *target;
+            const float scale = r.Width / model.width;
+            const auto center = b->center();
+            const float hw = std::max((b->right - b->left) / 2, 18.0f / scale);
+            const float hh = std::max((b->bottom - b->top) / 2, 18.0f / scale);
+            const float l = center.X - hw, rt = center.X + hw;
+            const float t = center.Y - hh, bt = center.Y + hh;
+            box.localHandles = {PointF(l, t), PointF(center.X, t), PointF(rt, t),
+                                PointF(rt, center.Y), PointF(rt, bt), PointF(center.X, bt),
+                                PointF(l, bt), PointF(l, center.Y)};
+            auto screen = [&](PointF q) {
+                return PointF(r.X + q.X * scale, r.Y + q.Y * scale);
+            };
+            for (unsigned j = 0; j < 8; ++j) {
+                box.handles[j] = screen(box.localHandles[j]);
+            }
+            box.center = box.pivot = screen(center);
+            box.rotation = {box.handles[1].X, box.handles[1].Y - 24};
+            return box;
+        }
+    }
     mag::Pose pose;
     std::uint32_t parent = mag::noBone;
     float left, top, right, bottom;
@@ -329,7 +467,9 @@ bool beginDrag(POINT point) {
         }
     }
     // A real joint must win over an unrelated overlapping transform handle.
-    if (filter != 1 && !spriteModifier && !(GetKeyState(VK_MENU) & 0x8000)) {
+    const bool groupHandle = hit >= 0 && box && !box->target.bone &&
+                             selectedSpriteTargets().size() > 1;
+    if (!groupHandle && filter != 1 && !spriteModifier && !(GetKeyState(VK_MENU) & 0x8000)) {
         float best = 10;
         for (std::uint32_t i = 0; i < world.size(); ++i) {
             const float distance =
@@ -536,18 +676,17 @@ bool beginDrag(POINT point) {
         dragTransform = 1;
     }
     batchDrag.clear();
-    if (keepBatch && previousBatch.size() > 1 && !target->bone &&
-        (dragTransform == 0 || dragTransform == 3)) {
-        for (auto t : previousBatch) {
-            auto original = mag::poseAt(model, t, frameIndex);
-            if (!original) {
-                continue;
+    if (keepBatch && previousBatch.size() > 1 && !target->bone) {
+        if (auto bounds = groupBounds(frame, previousBatch)) {
+            batchDrag = groupEntries(frame, previousBatch);
+            batchCenter = bounds->center();
+            batchStart = v;
+            if (dragTransform == 4 && box && hit >= 0 && hit < 8) {
+                batchHandle = box->localHandles[hit];
+                batchAnchor = box->localHandles[(hit + 4) % 8];
             }
-            const auto b = model.sprites[t.index].bone;
-            Affine m = b == mag::noBone ? Affine{} : world[b];
-            // Each selected sprite may be bound to a different transformed bone.
-            // Translate the same canvas displacement in its own parent space.
-            batchDrag.push_back({t, *original, *original, m});
+            dragLastAngle = std::atan2(v.Y - batchCenter.Y, v.X - batchCenter.X);
+            dragAngleSum = 0;
         }
     }
     dragTarget = target;
@@ -581,13 +720,44 @@ void moveDrag(POINT point) {
     auto v = canvasPoint(point);
     auto local = dragParent.inverse(v.X, v.Y);
     if (!batchDrag.empty()) {
-        const auto start = dragParent.apply(dragLocal.X, dragLocal.Y);
+        float angle = 0, sx = 1, sy = 1;
+        PointF pivot = batchCenter, delta{};
+        if (dragTransform == 1) {
+            if (std::hypot(v.X - pivot.X, v.Y - pivot.Y) < 0.001f) {
+                return;
+            }
+            const float a = std::atan2(v.Y - pivot.Y, v.X - pivot.X);
+            dragAngleSum += std::remainder(a - dragLastAngle, 2 * pi);
+            dragLastAngle = a;
+            angle = dragAngleSum;
+            if (GetKeyState(VK_SHIFT) & 0x8000) {
+                angle = std::round(angle / (pi / 12)) * (pi / 12);
+            }
+        } else if (dragTransform == 2) {
+            sx = sy = std::clamp(std::hypot(v.X - pivot.X, v.Y - pivot.Y) /
+                                std::max(1.0f, std::hypot(batchStart.X - pivot.X,
+                                                         batchStart.Y - pivot.Y)),
+                                0.001f, 100.0f);
+        } else if (dragTransform == 4) {
+            pivot = (GetKeyState(VK_CONTROL) & 0x8000) ? batchCenter : batchAnchor;
+            const float x = batchHandle.X - pivot.X, y = batchHandle.Y - pivot.Y;
+            const float dx = v.X - batchStart.X, dy = v.Y - batchStart.Y;
+            if (dragAxisX && std::abs(x) > 1e-6f) {
+                sx = std::clamp(1 + dx / x, 0.001f, 100.0f);
+            }
+            if (dragAxisY && std::abs(y) > 1e-6f) {
+                sy = std::clamp(1 + dy / y, 0.001f, 100.0f);
+            }
+            if (GetKeyState(VK_SHIFT) & 0x8000) {
+                const float ax = dragAxisX ? x : 0, ay = dragAxisY ? y : 0;
+                sx = sy = std::clamp(1 + (dx * ax + dy * ay) /
+                                     std::max(1e-8f, ax * ax + ay * ay), 0.001f, 100.0f);
+            }
+        } else {
+            delta = {v.X - batchStart.X, v.Y - batchStart.Y};
+        }
         for (auto& entry : batchDrag) {
-            const auto from = entry.parent.inverse(start.X, start.Y);
-            const auto to = entry.parent.inverse(v.X, v.Y);
-            entry.preview = entry.original;
-            entry.preview.x += to.X - from.X;
-            entry.preview.y += to.Y - from.Y;
+            entry.preview = groupPose(entry, pivot, angle, sx, sy, delta);
             setPreviewPose(entry.target, entry.preview);
         }
         repaint();
@@ -643,7 +813,10 @@ void finishDrag(bool commit) {
         for (const auto& entry : batchDrag) {
             setPreviewPose(entry.target, entry.original);
             if (commit &&
-                (entry.preview.x != entry.original.x || entry.preview.y != entry.original.y)) {
+                (entry.preview.x != entry.original.x || entry.preview.y != entry.original.y ||
+                 entry.preview.rotation != entry.original.rotation ||
+                 entry.preview.scaleX != entry.original.scaleX ||
+                 entry.preview.scaleY != entry.original.scaleY)) {
                 poses.emplace_back(entry.target, entry.preview);
             }
         }

@@ -421,6 +421,14 @@ void setPivot() {
 void setKey() {
     const auto targets = selectedSpriteTargets();
     if (targets.size() > 1) {
+        const float angle = fieldFloat(Angle, -360000, 360000) * pi / 180;
+        const float sx = fieldFloat(ScaleX, 0.001f, 1000);
+        const float sy = fieldFloat(ScaleY, 0.001f, 1000);
+        if (angle != 0 || sx != 1 || sy != 1) {
+            writeSpriteBatch(groupSpriteTransform(angle, sx, sy));
+            status(L"Group transform keyed.");
+            return;
+        }
         const float opacity = fieldFloat(Opacity, 0, 1);
         const auto curve = readCurve();
         remember();

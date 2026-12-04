@@ -1,6 +1,9 @@
 #include "editor_internal.hpp"
 
 namespace magwin {
+namespace {
+int pendingSingleRow = -1, pendingSingleFrame = -1;
+}
 int transformRows() {
     return static_cast<int>(model.bones.size() + model.sprites.size());
 }
@@ -91,11 +94,13 @@ void beginDope(POINT p) {
     enterPoseMode();
     timelineContext = true;
     dopeAllDrag = false;
+    pendingSingleRow = pendingSingleFrame = -1;
     if (p.y >= dopeView.top + 26 && p.y < dopeView.top + 47 && dopeRows()) {
         if (p.x >= dopeView.left + 122 && !(GetKeyState(VK_CONTROL) & 0x8000)) {
             int f = dopeFrame(p);
-            bool range = (GetKeyState(VK_SHIFT) & 0x8000) && dopeFirstRow == 0 &&
-                         dopeLastRow == dopeRows() - 1 &&
+            bool range = dopeFirstRow == 0 && dopeLastRow == dopeRows() - 1 &&
+                         (dopeFirstFrame != 0 ||
+                          dopeLastFrame != static_cast<int>(model.frames.size()) - 1) &&
                          f >= std::min(dopeFirstFrame, dopeLastFrame) &&
                          f <= std::max(dopeFirstFrame, dopeLastFrame);
             bool onKey =
@@ -115,6 +120,10 @@ void beginDope(POINT p) {
                     dopeFirstRow = 0;
                     dopeLastRow = dopeRows() - 1;
                     dopeFirstFrame = dopeLastFrame = f;
+                }
+                if (range && !(GetKeyState(VK_SHIFT) & 0x8000)) {
+                    pendingSingleRow = -2; // All-track column
+                    pendingSingleFrame = f;
                 }
                 frameIndex = f;
                 showFrame();
@@ -163,11 +172,14 @@ void beginDope(POINT p) {
     if (dialRow(row)) {
         const bool selecting = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
         dopeMoving = p.x >= dopeView.left + 122 && !selecting &&
-                     (isDialKey(row, frame) || ((GetKeyState(VK_SHIFT) & 0x8000) && inside));
+                     (isDialKey(row, frame) || inside);
         dopeDelta = 0;
-        if (!dopeMoving || !inside || !(GetKeyState(VK_SHIFT) & 0x8000)) {
+        if (!dopeMoving || !inside) {
             dopeFirstRow = dopeLastRow = row;
             dopeFirstFrame = dopeLastFrame = frame;
+        } else if (!(GetKeyState(VK_SHIFT) & 0x8000)) {
+            pendingSingleRow = row;
+            pendingSingleFrame = frame;
         }
         frameIndex = frame;
         selectDialRow(row);
@@ -193,12 +205,15 @@ void beginDope(POINT p) {
     }
     bool selecting = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
     dopeMoving = p.x >= dopeView.left + 122 && !selecting &&
-                 (onKey || ((GetKeyState(VK_SHIFT) & 0x8000) && inside));
+                 (onKey || inside);
     dopeDelta = 0;
     if (dopeMoving) {
-        if (!inside || !(GetKeyState(VK_SHIFT) & 0x8000)) {
+        if (!inside) {
             dopeFirstRow = dopeLastRow = row;
             dopeFirstFrame = dopeLastFrame = frame;
+        } else if (!(GetKeyState(VK_SHIFT) & 0x8000)) {
+            pendingSingleRow = row;
+            pendingSingleFrame = frame;
         }
         frameIndex = frame;
         renameBone = clicked.bone;
@@ -264,9 +279,17 @@ void finishDope() {
     int delta = dopeDelta;
     dopeDelta = 0;
     if (!moving || !delta) {
+        if (moving && pendingSingleFrame >= 0) {
+            dopeFirstRow = pendingSingleRow == -2 ? 0 : pendingSingleRow;
+            dopeLastRow = pendingSingleRow == -2 ? dopeRows() - 1 : pendingSingleRow;
+            dopeFirstFrame = dopeLastFrame = pendingSingleFrame;
+            refreshInspector();
+        }
+        pendingSingleRow = pendingSingleFrame = -1;
         repaint();
         return;
     }
+    pendingSingleRow = pendingSingleFrame = -1;
     auto newBones = boneKeys, newSprites = spriteKeys;
     auto newIK = ikTracks;
     auto newMeshes = meshes;

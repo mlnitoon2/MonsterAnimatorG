@@ -462,6 +462,7 @@ int selection(int id);
 std::vector<mag::Target> selectedSpriteTargets();
 void hideSelectedSprites();
 void writeSpriteBatch(const std::vector<std::pair<mag::Target, mag::Pose>>& poses);
+std::vector<std::pair<mag::Target, mag::Pose>> groupSpriteTransform(float angle, float sx, float sy);
 void updateList(int id, const std::vector<std::wstring>& entries, int selected, bool combo = false);
 void refreshLists();
 std::optional<mag::Target> selectedTarget();

@@ -283,7 +283,7 @@ std::vector<std::string> parseMAImageIds(std::string_view input, std::size_t cou
 }
 static MAExportResult writeMAImpl(std::ostream& out, const Clip& clip,
                                   const std::vector<std::string>& ids, bool enableBounds,
-                                  bool scaleAtlas, const Bounds* projectBounds, const std::map<std::string, Sample>* rest = nullptr) {
+                                  bool scaleAtlas, const Bounds* projectBounds, const std::map<std::string, std::pair<std::size_t, Sample>>* rest = nullptr) {
     const auto& a = clip.animation;
     if (a.frames.empty() || !a.fps || !a.width || !a.height || a.atlases.empty() ||
         ids.size() != a.atlases.size()) {
@@ -380,8 +380,13 @@ static MAExportResult writeMAImpl(std::ostream& out, const Clip& clip,
         out << ",\"rest\":";
         auto restPose = keys.front();
         if (rest) {
-            if (auto it = rest->find(s.name); it != rest->end()) restPose = it->second;
-            else restPose.transparency = 1;
+            if (auto it = rest->find(s.name); it != rest->end()) {
+                restPose = it->second.second;
+                const auto rank = it->second.first;
+                // Exactly one fixed-z variant is visible in the rest pose.
+                const auto chosen = tracks.contains({layer.first, rank}) ? rank : lower->first.second;
+                if (layer.second != chosen) restPose.transparency = 1;
+            } else restPose.transparency = 1;
         }
         writePose(out, restPose, s, id, scale, false);
         out << ",\"keyframes\":[";
@@ -421,11 +426,11 @@ MAExportResult writeMA(std::ostream& out, const Project& project,
             visitSamples(clip, shear, include);
         }
     }
-    std::map<std::string, Sample> rest;
+    std::map<std::string, std::pair<std::size_t, Sample>> rest;
     auto restClip = authoredClip(project.clips.at(defaultPoseSource(project)));
     bool shear = false;
-    visitSamples(restClip, shear, [&](std::uint32_t, std::size_t, const Sample& pose, const Matrix&, const Sprite& def) {
-        if (pose.frame == 0) rest.emplace(def.name, pose);
+    visitSamples(restClip, shear, [&](std::uint32_t, std::size_t rank, const Sample& pose, const Matrix&, const Sprite& def) {
+        if (pose.frame == 0) rest.emplace(def.name, std::make_pair(rank, pose));
     });
     return writeMAImpl(out, selected, ids, enableBounds, scaleAtlas, &bounds, &rest);
 }

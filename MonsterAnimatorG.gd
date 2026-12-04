@@ -99,6 +99,7 @@ var _fade_source: Dictionary = {}
 var _fade_duration := 0.0
 var _fade_elapsed := 0.0
 var _clip_data: Array[Dictionary] = []
+var _default_pose_entry: Dictionary = {}
 var _asset_root := "res://"
 var builddate: int
 var creationdate: int
@@ -347,9 +348,15 @@ func load_bytes(data: PackedByteArray, asset_root: String = "res://", clip_name:
 	var entry := entries[index]
 	if not _load_entry(entry, asset_root):
 		return false
+	_default_pose_entry = {}
+	var rest_index := names.find("@mag/default-pose")
+	if rest_index >= 0:
+		_default_pose_entry = entries[rest_index]
+		entries.remove_at(rest_index)
+		names.remove_at(rest_index)
 	_clip_data = entries
 	clip_names = names
-	current_clip = names[index]
+	current_clip = entry["name"]
 	bpm = entry["bpm"]
 	_fade_source.clear()
 	_asset_root = asset_root
@@ -380,11 +387,21 @@ func play_clip(name: String, restart_if_same: bool = true, blend_seconds: float 
 
 ## Show the independent default pose, falling back to idle frame zero for old files.
 func show_default_pose() -> bool:
-	var name := "@mag/default-pose" if clip_names.has("@mag/default-pose") else "idle"
-	if not clip_names.has(name):
-		name = current_clip
-	if not play_clip(name):
-		return false
+	if not _default_pose_entry.is_empty():
+		if not _load_entry(_default_pose_entry, _asset_root):
+			return false
+		current_clip = "@mag/default-pose"
+		bpm = _default_pose_entry["bpm"]
+	else:
+		if clip_names.is_empty():
+			return false
+		var name := "idle" if clip_names.has("idle") else clip_names[0]
+		if not play_clip(name):
+			return false
+	_fade_source.clear()
+	_fade_duration = 0.0
+	_fade_elapsed = 0.0
+	_clock = 0.0
 	playing = false
 	set_process(false)
 	current_frame = 0

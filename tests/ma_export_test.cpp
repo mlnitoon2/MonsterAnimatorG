@@ -88,5 +88,25 @@ int testMAExport() {
             return 5;
         }
     }
+    // A legacy project derives its editable default from idle, not the active singing clip.
+    project.active = 1;
+    auto rest = mag::ensureDefaultPose(project);
+    if (project.clips[rest].name != mag::defaultPoseName ||
+        project.clips[rest].animation.frames.size() != 1 ||
+        project.clips[rest].animation.frames[0].sprites[0].pose.x != 20 ||
+        project.clips[1].animation.frames.size() != 3 ||
+        mag::ensureDefaultPose(project) != rest) return 6;
+    // Custom bounds are pivot-local and survive MAGX serialization without changing crop.
+    project.spriteBounds["body"] = {-2, -3, 4, 6};
+    auto decoded = mag::decodeProject(mag::encodeProject(project));
+    if (decoded.spriteBounds != project.spriteBounds ||
+        decoded.clips[rest].animation.frames.size() != 1 ||
+        decoded.clips[1].animation.sprites[0].crop.width != 20) return 7;
+    std::ostringstream custom;
+    mag::writeMA(custom, decoded, ids);
+    auto data = custom.str();
+    if (data.find("\"boundingBox\":{\"enabled\":true,\"rotation\":0,\"center\":[85.00000,55.00000],\"size\":[150.00000,112.00000]}") == std::string::npos ||
+        data.find("\"rest\":{\"scaleType\":\"Stretch\",\"imageId\":\"rbxassetid://123456789012345\",\"center\":[20.00000,40.00000]") == std::string::npos ||
+        data.find("\"totalFrames\":3") == std::string::npos) return 8;
     return 0;
 }

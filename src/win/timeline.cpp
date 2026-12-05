@@ -10,13 +10,16 @@ Cells explicitKeys, gestureBase;
 bool explicitSelection = false, addingKeys = false;
 int gestureRow = -1, gestureFrame = -1;
 bool gestureDragged = false, gestureToggle = false;
-std::array<int,4> selectionBounds{};
+std::array<int, 4> selectionBounds{};
 bool hasExplicitSelection() {
-    return explicitSelection && selectionBounds == std::array<int,4>{
-        dopeFirstRow, dopeLastRow, dopeFirstFrame, dopeLastFrame};
+    return explicitSelection &&
+           selectionBounds ==
+               std::array<int, 4>{dopeFirstRow, dopeLastRow, dopeFirstFrame, dopeLastFrame};
 }
 bool selectedCell(int row, int frame) {
-    if (hasExplicitSelection()) return explicitKeys.contains({row, frame});
+    if (hasExplicitSelection()) {
+        return explicitKeys.contains({row, frame});
+    }
     return dopeFirstRow >= 0 && row >= std::min(dopeFirstRow, dopeLastRow) &&
            row <= std::max(dopeFirstRow, dopeLastRow) &&
            frame >= std::min(dopeFirstFrame, dopeLastFrame) &&
@@ -44,7 +47,7 @@ void syncExplicitBounds() {
     selectionBounds = {dopeFirstRow, dopeLastRow, dopeFirstFrame, dopeLastFrame};
     explicitSelection = true;
 }
-}
+} // namespace
 int transformRows() {
     return static_cast<int>(model.bones.size() + model.sprites.size());
 }
@@ -83,21 +86,30 @@ namespace {
 Cells keysIn(int firstRow, int lastRow, int firstFrame, int lastFrame) {
     Cells result;
     auto add = [&](const auto& keys, int row) {
-        for (auto it = keys.lower_bound(std::max(0, firstFrame)); it != keys.end() &&
-             it->first <= static_cast<std::size_t>(std::max(0, lastFrame)); ++it)
+        for (auto it = keys.lower_bound(std::max(0, firstFrame));
+             it != keys.end() && it->first <= static_cast<std::size_t>(std::max(0, lastFrame));
+             ++it) {
             result.emplace(row, static_cast<int>(it->first));
+        }
     };
     for (int row = std::max(0, firstRow); row <= lastRow && row < dopeRows(); ++row) {
         if (dialRow(row)) {
-            if (rowDial(row).driverBone.empty()) add(rowDial(row).keys, row);
+            if (rowDial(row).driverBone.empty()) {
+                add(rowDial(row).keys, row);
+            }
         } else {
             auto t = rowTarget(row);
             add(track(t), row);
             if (t.bone) {
-                if (auto it = ikTracks.find(t.index); it != ikTracks.end()) add(it->second, row);
+                if (auto it = ikTracks.find(t.index); it != ikTracks.end()) {
+                    add(it->second, row);
+                }
             } else {
-                for (const auto& m : meshes)
-                    if (m.sprite == model.sprites[t.index].name) add(m.deformationKeys, row);
+                for (const auto& m : meshes) {
+                    if (m.sprite == model.sprites[t.index].name) {
+                        add(m.deformationKeys, row);
+                    }
+                }
             }
         }
     }
@@ -109,38 +121,56 @@ void updateKeyGesture(int row, int frame, bool dragged) {
                         gestureRow == -2 ? dopeRows() - 1 : std::max(gestureRow, row),
                         std::min(gestureFrame, frame), std::max(gestureFrame, frame));
     for (const auto& cell : cells) {
-        if (!dragged && gestureToggle && explicitKeys.contains(cell)) explicitKeys.erase(cell);
-        else explicitKeys.insert(cell);
+        if (!dragged && gestureToggle && explicitKeys.contains(cell)) {
+            explicitKeys.erase(cell);
+        } else {
+            explicitKeys.insert(cell);
+        }
     }
     syncExplicitBounds();
 }
 bool selectedColumn(int f) {
-    if (!hasExplicitSelection()) return false;
+    if (!hasExplicitSelection()) {
+        return false;
+    }
     return std::any_of(explicitKeys.begin(), explicitKeys.end(),
                        [&](const auto& c) { return c.second == f; });
 }
-template<class Map> void moveSelectedMap(Map& keys, int row, int delta) {
+template <class Map> void moveSelectedMap(Map& keys, int row, int delta) {
     auto original = keys;
-    for (const auto& [frame, value] : original)
-        if (selectedCell(row, static_cast<int>(frame))) keys.erase(frame);
     for (const auto& [frame, value] : original) {
-        if (!selectedCell(row, static_cast<int>(frame))) continue;
+        if (selectedCell(row, static_cast<int>(frame))) {
+            keys.erase(frame);
+        }
+    }
+    for (const auto& [frame, value] : original) {
+        if (!selectedCell(row, static_cast<int>(frame))) {
+            continue;
+        }
         auto dest = static_cast<std::size_t>(static_cast<int>(frame) + delta);
-        if (keys.contains(dest)) throw std::runtime_error("Destination already contains a key");
+        if (keys.contains(dest)) {
+            throw std::runtime_error("Destination already contains a key");
+        }
         keys[dest] = value;
     }
 }
 mag::KeyTrack moveSelectedTrack(const mag::KeyTrack& original, int row, int delta) {
     auto moved = original;
     for (const auto& [frame, pose] : original) {
-        if (!selectedCell(row, static_cast<int>(frame))) continue;
+        if (!selectedCell(row, static_cast<int>(frame))) {
+            continue;
+        }
         moved.erase(frame);
         moved.curves.erase(frame);
     }
     for (const auto& [frame, pose] : original) {
-        if (!selectedCell(row, static_cast<int>(frame))) continue;
+        if (!selectedCell(row, static_cast<int>(frame))) {
+            continue;
+        }
         auto dest = static_cast<std::size_t>(static_cast<int>(frame) + delta);
-        if (moved.contains(dest)) throw std::runtime_error("Destination already contains a key");
+        if (moved.contains(dest)) {
+            throw std::runtime_error("Destination already contains a key");
+        }
         moved[dest] = pose;
         moved.curves[dest] = original.curve(frame);
     }
@@ -207,19 +237,21 @@ void beginDope(POINT p, bool additive) {
     pendingSingleRow = pendingSingleFrame = -1;
     addingKeys = false;
     const bool aggregateRow = p.y >= dopeView.top + 26 && p.y < dopeView.top + 47;
-    const bool validRow = p.y >= dopeView.top + 47 &&
-        dopeScroll + (p.y - dopeView.top - 47) / 21 < dopeRows();
+    const bool validRow =
+        p.y >= dopeView.top + 47 && dopeScroll + (p.y - dopeView.top - 47) / 21 < dopeRows();
     const bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
     const bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
     if (dopeRows() && p.x >= dopeView.left + 122 && (aggregateRow || validRow) &&
         (ctrl || shift || additive)) {
         // Modifier-click toggles individual diamonds (or an entire All column).
         // Modifier-drag adds a marquee without discarding earlier selections.
-        gestureBase = hasExplicitSelection() ? explicitKeys :
-            (dopeFirstRow >= 0 ? keysIn(std::min(dopeFirstRow, dopeLastRow),
-                                       std::max(dopeFirstRow, dopeLastRow),
-                                       std::min(dopeFirstFrame, dopeLastFrame),
-                                       std::max(dopeFirstFrame, dopeLastFrame)) : Cells{});
+        gestureBase = hasExplicitSelection()
+                          ? explicitKeys
+                          : (dopeFirstRow >= 0 ? keysIn(std::min(dopeFirstRow, dopeLastRow),
+                                                        std::max(dopeFirstRow, dopeLastRow),
+                                                        std::min(dopeFirstFrame, dopeLastFrame),
+                                                        std::max(dopeFirstFrame, dopeLastFrame))
+                                               : Cells{});
         gestureRow = aggregateRow ? -2 : dopeRow(p);
         gestureFrame = dopeFrame(p);
         gestureDragged = false;
@@ -237,8 +269,8 @@ void beginDope(POINT p, bool additive) {
     }
     if (hasExplicitSelection()) {
         const bool inside = p.x >= dopeView.left + 122 &&
-            (aggregateRow ? selectedColumn(dopeFrame(p)) :
-             validRow && selectedCell(dopeRow(p), dopeFrame(p)));
+                            (aggregateRow ? selectedColumn(dopeFrame(p))
+                                          : validRow && selectedCell(dopeRow(p), dopeFrame(p)));
         if (inside) {
             // Drag any selected diamond, including a diamond in the All row,
             // without expanding the selection to intervening unselected keys.
@@ -421,9 +453,12 @@ void beginDope(POINT p, bool additive) {
 }
 void moveDope(POINT p) {
     if (addingKeys) {
-        if (std::abs(p.x - dragStart.x) >= 3 || std::abs(p.y - dragStart.y) >= 3)
+        if (std::abs(p.x - dragStart.x) >= 3 || std::abs(p.y - dragStart.y) >= 3) {
             gestureDragged = true;
-        if (gestureDragged) updateKeyGesture(gestureRow == -2 ? -2 : dopeRow(p), dopeFrame(p), true);
+        }
+        if (gestureDragged) {
+            updateKeyGesture(gestureRow == -2 ? -2 : dopeRow(p), dopeFrame(p), true);
+        }
         repaint();
         return;
     }
@@ -499,12 +534,13 @@ void finishDope() {
         }
         auto t = rowTarget(row);
         auto& k = (t.bone ? newBones : newSprites)[t.index];
-        k = hasExplicitSelection() ? moveSelectedTrack(k, row, delta) :
-            mag::moveKeys(k, first, last, delta, model.frames.size());
+        k = hasExplicitSelection() ? moveSelectedTrack(k, row, delta)
+                                   : mag::moveKeys(k, first, last, delta, model.frames.size());
         if (t.bone && newIK.contains(t.index)) {
             auto& ik = newIK[t.index];
-            ik = hasExplicitSelection() ? moveSelectedTrack(ik, row, delta) :
-                mag::moveKeys(ik, first, last, delta, model.frames.size());
+            ik = hasExplicitSelection()
+                     ? moveSelectedTrack(ik, row, delta)
+                     : mag::moveKeys(ik, first, last, delta, model.frames.size());
         }
     }
     for (auto& m : newMeshes) {
@@ -548,13 +584,16 @@ void finishDope() {
     }
     if (hasExplicitSelection()) {
         Cells moved;
-        for (const auto& [row, frame] : explicitKeys) moved.emplace(row, frame + delta);
+        for (const auto& [row, frame] : explicitKeys) {
+            moved.emplace(row, frame + delta);
+        }
         explicitKeys = std::move(moved);
         syncExplicitBounds();
     } else {
-    dopeFirstFrame =
-        std::clamp(dopeFirstFrame + delta, 0, static_cast<int>(model.frames.size()) - 1);
-    dopeLastFrame = std::clamp(dopeLastFrame + delta, 0, static_cast<int>(model.frames.size()) - 1);
+        dopeFirstFrame =
+            std::clamp(dopeFirstFrame + delta, 0, static_cast<int>(model.frames.size()) - 1);
+        dopeLastFrame =
+            std::clamp(dopeLastFrame + delta, 0, static_cast<int>(model.frames.size()) - 1);
     }
     frameIndex = std::clamp(frameIndex + delta, 0, static_cast<int>(model.frames.size()) - 1);
     dirty = true;
@@ -584,13 +623,19 @@ void deleteTimelineKeys() {
     auto eraseRange = [&](mag::KeyTrack& keys, bool keepBase, int row) {
         if (hasExplicitSelection()) {
             std::vector<std::size_t> remove;
-            for (const auto& [frame, pose] : keys)
-                if (selectedCell(row, static_cast<int>(frame))) remove.push_back(frame);
+            for (const auto& [frame, pose] : keys) {
+                if (selectedCell(row, static_cast<int>(frame))) {
+                    remove.push_back(frame);
+                }
+            }
             if (keepBase && !remove.empty() && remove.size() == keys.size()) {
                 remove.erase(remove.begin());
                 retained = true;
             }
-            for (auto f : remove) { keys.erase(f); keys.curves.erase(f); }
+            for (auto f : remove) {
+                keys.erase(f);
+                keys.curves.erase(f);
+            }
             return remove.size();
         }
         auto start = keys.lower_bound(first), end = keys.upper_bound(last);
@@ -615,8 +660,12 @@ void deleteTimelineKeys() {
             }
             if (hasExplicitSelection()) {
                 for (auto it = c.keys.begin(); it != c.keys.end();) {
-                    if (selectedCell(row, static_cast<int>(it->first))) { it = c.keys.erase(it); ++removed; }
-                    else ++it;
+                    if (selectedCell(row, static_cast<int>(it->first))) {
+                        it = c.keys.erase(it);
+                        ++removed;
+                    } else {
+                        ++it;
+                    }
                 }
             } else {
                 auto from = c.keys.lower_bound(first), end = c.keys.upper_bound(last);
@@ -658,8 +707,12 @@ void deleteTimelineKeys() {
         }
         if (hasExplicitSelection()) {
             for (auto it = m.deformationKeys.begin(); it != m.deformationKeys.end();) {
-                if (selectedCell(row, static_cast<int>(it->first))) { it = m.deformationKeys.erase(it); ++removed; }
-                else ++it;
+                if (selectedCell(row, static_cast<int>(it->first))) {
+                    it = m.deformationKeys.erase(it);
+                    ++removed;
+                } else {
+                    ++it;
+                }
             }
             continue;
         }
@@ -684,7 +737,9 @@ void deleteTimelineKeys() {
         mag::bakeTrack(model, t, track(t));
     }
     dirty = true;
-    if (hasExplicitSelection()) clearTimelineSelection();
+    if (hasExplicitSelection()) {
+        clearTimelineSelection();
+    }
     refreshTimeline();
     status(L"Deleted " + std::to_wstring(removed) + L" selected key(s)." +
            (retained ? std::wstring(L" Base keys retained.") : std::wstring{}));
@@ -716,8 +771,9 @@ void copyDope(bool singleFrame) {
             entry.name = c.name;
             for (auto it = c.keys.lower_bound(first);
                  it != c.keys.end() && it->first <= static_cast<std::size_t>(last); ++it) {
-                if (!sparse || selectedCell(row, static_cast<int>(it->first)))
+                if (!sparse || selectedCell(row, static_cast<int>(it->first))) {
                     entry.dialKeys[it->first - first] = it->second;
+                }
             }
             if (!sparse && first == last && entry.dialKeys.empty()) {
                 entry.dialKeys[0] = mag::smartValue(c, first);
@@ -730,12 +786,16 @@ void copyDope(bool singleFrame) {
         auto t = rowTarget(row);
         auto keys = mag::copyKeys(track(t), first, last);
         auto filter = [&](mag::KeyTrack& k) {
-            if (!sparse) return;
+            if (!sparse) {
+                return;
+            }
             for (auto it = k.begin(); it != k.end();) {
                 if (!selectedCell(row, first + static_cast<int>(it->first))) {
                     k.curves.erase(it->first);
                     it = k.erase(it);
-                } else ++it;
+                } else {
+                    ++it;
+                }
             }
         };
         filter(keys);
@@ -760,8 +820,9 @@ void copyDope(bool singleFrame) {
                 for (auto it = m.deformationKeys.lower_bound(first);
                      it != m.deformationKeys.end() && it->first <= static_cast<std::size_t>(last);
                      ++it) {
-                    if (!sparse || selectedCell(row, static_cast<int>(it->first)))
+                    if (!sparse || selectedCell(row, static_cast<int>(it->first))) {
                         deform[it->first - first] = it->second;
+                    }
                 }
                 if (!sparse && first == last && deform.empty()) {
                     deform[0] = mag::sampleMesh(m, first).vertices;
@@ -798,8 +859,8 @@ void copyDope(bool singleFrame) {
     keyClipboard.clear();
     clipboardSpriteSize.reset();
     refreshInspector();
-    status((singleFrame ? std::wstring(L"Copied one frame across ") :
-                         std::wstring(L"Copied selected range across ")) +
+    status((singleFrame ? std::wstring(L"Copied one frame across ")
+                        : std::wstring(L"Copied selected range across ")) +
            std::to_wstring(dopeClipboard.size()) + L" tracks.");
 }
 void pasteDope() {
@@ -1001,9 +1062,14 @@ void drawDope(Graphics& g) {
     }
     if (sparse) {
         std::set<int> columns;
-        for (const auto& [row, frame] : explicitKeys) columns.insert(frame + (dopeMoving ? dopeDelta : 0));
-        for (int f : columns) if (f >= dopeStart && f < dopeStart + visibleSpan())
-            g.FillRectangle(&selection, x(f) - 5, r.Y + 26, 10.0f, 21.0f);
+        for (const auto& [row, frame] : explicitKeys) {
+            columns.insert(frame + (dopeMoving ? dopeDelta : 0));
+        }
+        for (int f : columns) {
+            if (f >= dopeStart && f < dopeStart + visibleSpan()) {
+                g.FillRectangle(&selection, x(f) - 5, r.Y + 26, 10.0f, 21.0f);
+            }
+        }
     }
     int previousPixel = -100;
     for (int i = 0; i < visibleSpan(); ++i) {
@@ -1027,8 +1093,9 @@ void drawDope(Graphics& g) {
             auto it = explicitKeys.lower_bound({row, std::numeric_limits<int>::min()});
             for (; it != explicitKeys.end() && it->first == row; ++it) {
                 int f = it->second + (dopeMoving ? dopeDelta : 0);
-                if (f >= dopeStart && f < dopeStart + visibleSpan())
+                if (f >= dopeStart && f < dopeStart + visibleSpan()) {
                     g.FillRectangle(&selection, x(f) - 5, y, 10.0f, 21.0f);
+                }
             }
         }
         if (dialRow(row)) {

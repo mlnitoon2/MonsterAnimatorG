@@ -931,10 +931,14 @@ int smokeTest(HWND w, const fs::path& fixture) {
         frameIndex = 20;
         copyDope(); // Explicit range still copies both keys.
         if (dopeClipboard.size() != 1 || !dopeClipboard[0].keys.contains(0) ||
-            !dopeClipboard[0].keys.contains(10)) return 254;
+            !dopeClipboard[0].keys.contains(10)) {
+            return 254;
+        }
         SendMessageW(w, WM_COMMAND, MAKEWPARAM(CopyKey, BN_CLICKED), 0);
         if (dopeClipboard.size() != 1 || dopeClipboard[0].keys.size() != 1 ||
-            !dopeClipboard[0].keys.contains(0) || !keyClipboard.empty()) return 255;
+            !dopeClipboard[0].keys.contains(0) || !keyClipboard.empty()) {
+            return 255;
+        }
         const auto original = boneKeys[0];
         frameIndex = 35;
         pasteSelection();
@@ -943,7 +947,9 @@ int smokeTest(HWND w, const fs::path& fixture) {
         expected.curves[35] = original.curve(20);
         if (boneKeys[0].size() != expected.size() || !boneKeys[0].contains(35) ||
             boneKeys[0].contains(45) != original.contains(45) ||
-            boneKeys[0].curve(35).ease != original.curve(20).ease) return 256;
+            boneKeys[0].curve(35).ease != original.curve(20).ease) {
+            return 256;
+        }
         restoreHistory(false);
         clearTimelineSelection();
     }
@@ -1089,15 +1095,17 @@ int smokeTest(HWND w, const fs::path& fixture) {
             ReleaseCapture();
         }
         beginDope({txAt(20), y0});
-        if (!dopeMoving) return 252;
+        if (!dopeMoving) {
+            return 252;
+        }
         moveDope({txAt(22), y0});
         finishDope();
         ReleaseCapture();
-        if (boneKeys[0].contains(10) || boneKeys[0].contains(20) ||
-            boneKeys[1].contains(24) || !boneKeys[0].contains(12) ||
-            !boneKeys[0].contains(14) || !boneKeys[0].contains(22) ||
-            !boneKeys[1].contains(26) || boneKeys[0].curve(12).ease != mag::Ease::Hold)
+        if (boneKeys[0].contains(10) || boneKeys[0].contains(20) || boneKeys[1].contains(24) ||
+            !boneKeys[0].contains(12) || !boneKeys[0].contains(14) || !boneKeys[0].contains(22) ||
+            !boneKeys[1].contains(26) || boneKeys[0].curve(12).ease != mag::Ease::Hold) {
             return 253;
+        }
         clearTimelineSelection();
     }
     // Long clips do not automatically compress the entire timeline to fit.

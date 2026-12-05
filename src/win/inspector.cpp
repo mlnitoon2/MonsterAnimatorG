@@ -246,12 +246,10 @@ void refreshInspector() {
     EnableWindow(GetDlgItem(mainWindow, CopyKey), !playing && (target.has_value() || range));
     EnableWindow(GetDlgItem(mainWindow, CopyTrack), !playing && target.has_value());
     EnableWindow(GetDlgItem(mainWindow, PasteKeys),
-                 !playing && (!dopeClipboard.empty() ||
-                              (!keyClipboard.empty() && target && clipboardBone == target->bone)));
+                 !playing && (!dopeClipboard.empty() || !keyClipboard.empty()));
     EnableWindow(GetDlgItem(mainWindow, DopeCopy), !playing && (range || target.has_value()));
     EnableWindow(GetDlgItem(mainWindow, DopePaste),
-                 !playing && (!dopeClipboard.empty() ||
-                              (!keyClipboard.empty() && target && clipboardBone == target->bone)));
+                 !playing && (!dopeClipboard.empty() || !keyClipboard.empty()));
     EnableWindow(GetDlgItem(mainWindow, DeleteObjectTool),
                  !playing && (range || target.has_value()));
     for (int id :

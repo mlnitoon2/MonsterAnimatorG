@@ -918,6 +918,35 @@ int smokeTest(HWND w, const fs::path& fixture) {
         boneKeys[0].curve(55).ease != boneKeys[0].curve(20).ease) {
         return 182;
     }
+    // A stale multi-frame range must never turn the Copy Key command into
+    // Copy Range, even when the playhead remains inside that range.
+    {
+        const mag::Target root{true, 0};
+        renameBone = true;
+        boneIndex = 0;
+        timelineContext = true;
+        dopeFirstRow = dopeLastRow = 0;
+        dopeFirstFrame = 20;
+        dopeLastFrame = 30;
+        frameIndex = 20;
+        copyDope(); // Explicit range still copies both keys.
+        if (dopeClipboard.size() != 1 || !dopeClipboard[0].keys.contains(0) ||
+            !dopeClipboard[0].keys.contains(10)) return 254;
+        SendMessageW(w, WM_COMMAND, MAKEWPARAM(CopyKey, BN_CLICKED), 0);
+        if (dopeClipboard.size() != 1 || dopeClipboard[0].keys.size() != 1 ||
+            !dopeClipboard[0].keys.contains(0) || !keyClipboard.empty()) return 255;
+        const auto original = boneKeys[0];
+        frameIndex = 35;
+        pasteSelection();
+        auto expected = original;
+        expected[35] = original.at(20);
+        expected.curves[35] = original.curve(20);
+        if (boneKeys[0].size() != expected.size() || !boneKeys[0].contains(35) ||
+            boneKeys[0].contains(45) != original.contains(45) ||
+            boneKeys[0].curve(35).ease != original.curve(20).ease) return 256;
+        restoreHistory(false);
+        clearTimelineSelection();
+    }
     // A second copy in the same session must replace the first clipboard,
     // including when the first copy was a multi-row timeline selection.
     {

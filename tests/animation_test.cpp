@@ -619,8 +619,7 @@ int main(int argc, char** argv) {
                 if (std::hypot(end.x - target.x, end.y - target.y) > 0.002f ||
                     solved.bones[0].scaleX != 1 || solved.bones[0].scaleY != 1 ||
                     solved.bones[1].scaleX != 1 ||
-                    (target.y < -20 ? solved.bones[1].scaleY <= 1
-                                    : solved.bones[1].scaleY != 1)) {
+                    (target.y < -20 ? solved.bones[1].scaleY <= 1 : solved.bones[1].scaleY != 1)) {
                     return 231;
                 }
             }

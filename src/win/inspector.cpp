@@ -45,14 +45,6 @@ void refreshInspector() {
          {PosX, PosY, Angle, ScaleX, ScaleY, Opacity, SetKey, DeleteKey, PrevKey, NextKey}) {
         EnableWindow(GetDlgItem(mainWindow, id), target.has_value() && !playing);
     }
-    // Child joints retain their local length in Pose mode, but bound artwork
-    // may animate its own parent-relative translation independently.
-    bool locked = target && target->bone && !rigOffsets() &&
-                  !smartTranslationDriver(target->index) &&
-                  model.bones[target->index].parent != mag::noBone;
-    for (int id : {PosX, PosY}) {
-        EnableWindow(GetDlgItem(mainWindow, id), target.has_value() && !playing && !locked);
-    }
     EnableWindow(GetDlgItem(mainWindow, HideKey), target && !target->bone && !playing);
     for (int id : {FlipHorizontal, FlipVertical}) {
         EnableWindow(GetDlgItem(mainWindow, id),
@@ -73,8 +65,8 @@ void refreshInspector() {
             title += L"  |  Hidden";
         }
     }
-    if (locked) {
-        title += L" | Offset locked";
+    if (target && target->bone && model.bones[target->index].parent != mag::noBone) {
+        title += L" | Parent-local";
     } else if (target && !target->bone && model.sprites[target->index].bone != mag::noBone) {
         title += L" | Bone-local";
     }

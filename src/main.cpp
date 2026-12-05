@@ -212,7 +212,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             // configured paste shortcut there without stealing normal text editing.
             const auto pressed = hot(static_cast<unsigned>(msg.wParam), mods);
             const bool clipPaste = !textEditing && GetDlgCtrlID(GetFocus()) == ClipSelect &&
-                std::any_of(shortcuts.begin(), shortcuts.end(), [&](const auto& k) {
+                std::any_of(std::begin(shortcuts), std::end(shortcuts), [&](const auto& k) {
                     return k.command == PasteKeys && k.key && k.key == pressed;
                 });
             if (!editing || clipPaste) {

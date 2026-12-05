@@ -286,7 +286,8 @@ enum Id {
     BoundsReset,
     SquashSlider,
     CheckUpdates,
-    CleanBakedKeys
+    CleanBakedKeys,
+    SpringPhysics
 };
 struct Sheet {
     std::unique_ptr<Bitmap> bitmap;
@@ -565,6 +566,7 @@ void trimExisting();
 void createSprite();
 std::vector<Affine> worldBones(const mag::Frame& f);
 bool autoConnectBones();
+void bakeSpringPhysics();
 void createBone(POINT point, bool independent = false);
 void writeKey(mag::Target target, std::optional<mag::Pose> pose);
 void flipSelected(bool horizontal);

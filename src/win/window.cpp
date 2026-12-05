@@ -681,6 +681,9 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             case SmoothClip:
                 smoothAnimation(true);
                 break;
+            case SpringPhysics:
+                bakeSpringPhysics();
+                break;
             case CleanBakedKeys:
                 cleanBakedKeys();
                 break;

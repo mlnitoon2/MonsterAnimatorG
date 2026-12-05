@@ -11,6 +11,32 @@
 int testMAExport();
 
 int main(int argc, char** argv) {
+    {
+        std::vector<mag::SpringSample> samples(96, {0, 0, 0, -40});
+        const auto still = mag::springOffsets(samples, 24, false, {});
+        for (float angle : still) {
+            if (std::abs(angle) > 1e-6f) {
+                return 235;
+            }
+        }
+        for (std::size_t i = 4; i < samples.size(); ++i) {
+            samples[i].pivotX = samples[i].tipX = 80;
+        }
+        const auto shaken = mag::springOffsets(samples, 24, false, {});
+        if (shaken[0] != 0 || std::abs(shaken[4]) < 0.1f ||
+            std::abs(shaken.back()) > 0.001f) {
+            return 236;
+        }
+        for (float angle : shaken) {
+            if (!std::isfinite(angle) || std::abs(angle) > 0.65001f) {
+                return 237;
+            }
+        }
+        const auto looping = mag::springOffsets(samples, 24, true, {});
+        if (looping != mag::springOffsets(samples, 24, true, {})) {
+            return 238;
+        }
+    }
     if (auto result = testMAExport()) {
         return 210 + result;
     }

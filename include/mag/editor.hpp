@@ -48,4 +48,15 @@ void replaceCrop(Animation& a, std::uint32_t sprite, Crop crop);
 // Clamp authored rotations and insert corrective samples only when easing overshoots.
 KeyTrack limitRotation(const Animation& a, std::uint32_t bone, const KeyTrack& keys, float minimum,
                        float maximum);
+// A virtual tip follows the authored bone with inertia. Parent basis converts the
+// simulated world-space lag back to an editable local rotation (radians).
+struct SpringSample {
+    float pivotX, pivotY, tipX, tipY;
+    float parentA = 1, parentB = 0, parentC = 0, parentD = 1;
+};
+struct SpringSettings {
+    float frequency = 4, damping = 0.35f, maxAngle = 0.65f;
+};
+std::vector<float> springOffsets(std::span<const SpringSample> samples, unsigned fps, bool loop,
+                                 const SpringSettings& settings);
 } // namespace mag

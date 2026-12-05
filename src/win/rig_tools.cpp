@@ -1,4 +1,5 @@
 #include "editor_internal.hpp"
+#include <cwchar>
 
 namespace magwin {
 RectF fitted(const RECT& r, float w, float h) {
@@ -142,6 +143,166 @@ std::vector<Affine> worldBones(const mag::Frame& f) {
         world.push_back(t);
     }
     return world;
+}
+namespace {
+struct SpringDialogOptions {
+    float frequency = 4, damping = 0.35f, limit = 40, length = 40, direction = -90;
+};
+constexpr int springFrequency = 410, springDamping = 411, springLimit = 412,
+              springLength = 413, springDirection = 414;
+INT_PTR CALLBACK springDialog(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg == WM_INITDIALOG) {
+        SetWindowLongPtrW(w, DWLP_USER, lp);
+        const auto* options = reinterpret_cast<const SpringDialogOptions*>(lp);
+        SetWindowTextW(w, L"Spring physics");
+        auto control = [&](const wchar_t* cls, const wchar_t* title, DWORD style, int x, int y,
+                           int width, int height, int id, DWORD ex = 0) {
+            RECT r{x, y, x + width, y + height};
+            MapDialogRect(w, &r);
+            auto child = CreateWindowExW(ex, cls, title, WS_CHILD | WS_VISIBLE | style, r.left,
+                                         r.top, r.right - r.left, r.bottom - r.top, w,
+                                         reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),
+                                         GetModuleHandleW(nullptr), nullptr);
+            SendMessageW(child, WM_SETFONT,
+                         reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)), TRUE);
+        };
+        auto field = [&](const wchar_t* label, int id, float value, int y) {
+            control(L"STATIC", label, 0, 8, y + 2, 175, 12, -1);
+            control(L"EDIT", decimal(value).c_str(), WS_TABSTOP | ES_AUTOHSCROLL, 190, y,
+                    58, 14, id, WS_EX_CLIENTEDGE);
+        };
+        control(L"STATIC", L"Add follow-through to the selected bone using its animated motion.",
+                0, 8, 6, 240, 22, -1);
+        field(L"Stiffness (frequency, Hz)", springFrequency, options->frequency, 32);
+        field(L"Damping (lower = more bounce)", springDamping, options->damping, 50);
+        field(L"Maximum swing (degrees)", springLimit, options->limit, 68);
+        field(L"Virtual tip length (pixels)", springLength, options->length, 86);
+        field(L"Tip direction (0 right, -90 up)", springDirection, options->direction, 104);
+        control(L"STATIC", L"Bakes editable rotation keys across this clip. Undo to try new settings.",
+                0, 8, 125, 240, 24, -1);
+        control(L"BUTTON", L"Bake physics", WS_TABSTOP | BS_DEFPUSHBUTTON,
+                108, 152, 74, 17, IDOK);
+        control(L"BUTTON", L"Cancel", WS_TABSTOP | BS_PUSHBUTTON, 188, 152, 60, 17, IDCANCEL);
+        return TRUE;
+    }
+    if (msg == WM_COMMAND && LOWORD(wp) == IDOK) {
+        auto* options = reinterpret_cast<SpringDialogOptions*>(GetWindowLongPtrW(w, DWLP_USER));
+        auto field = [&](int id, float low, float high) {
+            wchar_t value[64]{};
+            GetDlgItemTextW(w, id, value, 64);
+            std::size_t n = 0;
+            auto number = std::stof(value, &n);
+            if (n != std::wcslen(value) || !std::isfinite(number) || number < low || number > high) {
+                throw std::invalid_argument("Invalid spring setting.");
+            }
+            return number;
+        };
+        try {
+            SpringDialogOptions next;
+            next.frequency = field(springFrequency, 0.5f, 12);
+            next.damping = field(springDamping, 0.05f, 2);
+            next.limit = field(springLimit, 0, 90);
+            next.length = field(springLength, 1, 8192);
+            next.direction = field(springDirection, -360, 360);
+            *options = next;
+            EndDialog(w, IDOK);
+        } catch (const std::exception&) {
+            MessageBoxW(w, L"Use stiffness 0.5-12, damping 0.05-2, swing 0-90, length 1-8192, and direction -360 to 360.",
+                        L"Spring physics", MB_OK | MB_ICONWARNING);
+        }
+        return TRUE;
+    }
+    if (msg == WM_CLOSE || (msg == WM_COMMAND && LOWORD(wp) == IDCANCEL)) {
+        EndDialog(w, IDCANCEL);
+        return TRUE;
+    }
+    return FALSE;
+}
+} // namespace
+
+void bakeSpringPhysics() {
+    const auto target = selectedTarget();
+    if (!target || !target->bone || model.bones.at(target->index).parent == mag::noBone) {
+        status(L"Select a child bone for the spring (for example, a leaf or antenna).");
+        return;
+    }
+    if (model.frames.size() < 2) {
+        status(L"Animate the character before baking physics.");
+        return;
+    }
+    const auto bone = target->index;
+    const auto parent = model.bones[bone].parent;
+    // IK can overwrite a baked rotation. Do not silently alter an active chain.
+    for (const auto& [tip, keys] : ikTracks) {
+        if (keys.empty()) {
+            continue;
+        }
+        for (auto joint = tip; joint != mag::noBone; joint = model.bones.at(joint).parent) {
+            if (joint == bone) {
+                status(L"Choose a spring bone outside the IK chain.");
+                return;
+            }
+        }
+    }
+    SpringDialogOptions options;
+    constexpr float radians = 0.017453292519943295f;
+    // Infer a virtual tip from the first child where possible; leaf bones default upwards.
+    for (std::size_t i = bone + 1; i < model.bones.size(); ++i) {
+        if (model.bones[i].parent == bone) {
+            const auto& p = model.frames[frameIndex].bones[i];
+            const auto length = std::hypot(p.x, p.y);
+            if (length > 1) {
+                options.length = std::clamp(length, 1.0f, 8192.0f);
+                options.direction = std::atan2(p.y, p.x) / radians;
+                break;
+            }
+        }
+    }
+    struct alignas(4) Template {
+        DLGTEMPLATE dialog;
+        WORD menu = 0, windowClass = 0, title = 0;
+    } t{};
+    t.dialog.style = WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_MODALFRAME | DS_CENTER;
+    t.dialog.cx = 256;
+    t.dialog.cy = 178;
+    const auto choice = DialogBoxIndirectParamW(GetModuleHandleW(nullptr), &t.dialog, mainWindow,
+                                                springDialog, reinterpret_cast<LPARAM>(&options));
+    if (choice != IDOK) {
+        return;
+    }
+    clearSmartPreview();
+    std::vector<mag::SpringSample> samples;
+    samples.reserve(model.frames.size());
+    for (std::size_t i = 0; i < model.frames.size(); ++i) {
+        const auto evaluated = smartPreviewFrame(i);
+        const auto world = worldBones(evaluated);
+        const auto& b = world[bone];
+        const auto& p = world[parent];
+        const auto tip = b.apply(options.length * std::cos(options.direction * radians),
+                                 options.length * std::sin(options.direction * radians));
+        samples.push_back({b.x, b.y, tip.X, tip.Y, p.a, p.b, p.c, p.d});
+    }
+    const auto offsets = mag::springOffsets(samples, model.fps, model.loop,
+                                            {options.frequency, options.damping,
+                                             options.limit * radians});
+    if (std::none_of(offsets.begin(), offsets.end(),
+                     [](float offset) { return std::abs(offset) > 0.00001f; })) {
+        status(L"No spring motion detected. Animate the parent or change the tip direction.");
+        return;
+    }
+    mag::KeyTrack keys;
+    for (std::size_t i = 0; i < model.frames.size(); ++i) {
+        auto pose = model.frames[i].bones[bone];
+        pose.rotation += offsets[i];
+        keys[i] = pose;
+        keys.curves[i] = {mag::Ease::Linear};
+    }
+    remember();
+    boneKeys.at(bone) = std::move(keys);
+    mag::bakeTrack(model, {true, bone}, boneKeys[bone]);
+    dirty = true;
+    refreshTimeline();
+    status(L"Spring physics baked. Play the clip to see the motion, or Undo to adjust it.");
 }
 bool autoConnectBones() {
     return IsDlgButtonChecked(mainWindow, BoneAutoConnect) == BST_CHECKED;

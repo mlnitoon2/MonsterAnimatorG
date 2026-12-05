@@ -449,6 +449,7 @@ void setupMenus() {
                             {SetKey, L"Set key"},
                             {DeleteKey, L"Delete key\tShift+Del"},
                             {CleanBakedKeys, L"Clean redundant keyframes"},
+                            {SpringPhysics, L"Spring physics..."},
                             {0, L""},
                             {NewClip, L"New clip"},
                             {DuplicateClip, L"Clone clip"},

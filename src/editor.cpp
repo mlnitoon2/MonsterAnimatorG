@@ -1,6 +1,7 @@
 #include "mag/editor.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <stdexcept>
 #include <limits>
@@ -703,5 +704,83 @@ KeyTrack limitRotation(const Animation& a, std::uint32_t bone, const KeyTrack& k
         }
     }
     return sample;
+}
+std::vector<float> springOffsets(std::span<const SpringSample> samples, unsigned fps, bool loop,
+                                 const SpringSettings& settings) {
+    if (!fps || !std::isfinite(settings.frequency) || settings.frequency < 0.5f ||
+        settings.frequency > 12 || !std::isfinite(settings.damping) ||
+        settings.damping < 0.05f || settings.damping > 2 ||
+        !std::isfinite(settings.maxAngle) || settings.maxAngle < 0 ||
+        settings.maxAngle > 1.570797f) {
+        throw std::invalid_argument("Invalid spring settings.");
+    }
+    std::vector<float> offsets(samples.size(), 0);
+    if (samples.size() < 2 || settings.maxAngle == 0) {
+        return offsets;
+    }
+    for (const auto& s : samples) {
+        for (float v : {s.pivotX, s.pivotY, s.tipX, s.tipY, s.parentA, s.parentB,
+                        s.parentC, s.parentD}) {
+            if (!std::isfinite(v)) {
+                throw std::invalid_argument("Invalid spring pose.");
+            }
+        }
+    }
+    constexpr double pi = 3.14159265358979323846;
+    const double omega = 2 * pi * settings.frequency;
+    const unsigned steps = std::max(1u, (240u + fps - 1u) / fps);
+    const double dt = 1.0 / fps / steps;
+    double x = samples.front().tipX, y = samples.front().tipY, vx = 0, vy = 0;
+    auto advance = [&](const SpringSample& from, const SpringSample& to) {
+        for (unsigned step = 1; step <= steps; ++step) {
+            const double t = double(step) / steps;
+            const double tx = std::lerp(double(from.tipX), double(to.tipX), t);
+            const double ty = std::lerp(double(from.tipY), double(to.tipY), t);
+            // Implicit Euler: stable even at the stiffest settings or low clip FPS.
+            const double divisor = 1 + 2 * settings.damping * omega * dt + omega * omega * dt * dt;
+            vx = (vx + dt * omega * omega * (tx - x)) / divisor;
+            vy = (vy + dt * omega * omega * (ty - y)) / divisor;
+            x += dt * vx;
+            y += dt * vy;
+        }
+    };
+    auto angle = [&](const SpringSample& s) {
+        const double det = double(s.parentA) * s.parentD - double(s.parentB) * s.parentC;
+        if (std::abs(det) < 1e-8) {
+            return 0.0f;
+        }
+        auto local = [&](double dx, double dy) {
+            return std::array<double, 2>{(s.parentD * dx - s.parentC * dy) / det,
+                                         (s.parentA * dy - s.parentB * dx) / det};
+        };
+        const auto ideal = local(double(s.tipX) - s.pivotX, double(s.tipY) - s.pivotY);
+        const auto actual = local(x - s.pivotX, y - s.pivotY);
+        const double length2 = ideal[0] * ideal[0] + ideal[1] * ideal[1];
+        if (length2 < 1e-8) {
+            return 0.0f;
+        }
+        const double cross = ideal[0] * actual[1] - ideal[1] * actual[0];
+        const double dot = ideal[0] * actual[0] + ideal[1] * actual[1];
+        // Prevent a fast translation straight along the axis from flipping the artwork.
+        const double rotation = std::atan2(cross, std::max(length2 * 0.25, dot));
+        return static_cast<float>(std::clamp(rotation, -double(settings.maxAngle),
+                                             double(settings.maxAngle)));
+    };
+    if (loop) {
+        // Warm up on repeated authored cycles, including the last-to-first transition.
+        const auto cycles = std::clamp(std::ceil(3.0 * fps / samples.size()), 2.0, 24.0);
+        for (unsigned pass = 0; pass < static_cast<unsigned>(cycles); ++pass) {
+            for (std::size_t i = 1; i < samples.size(); ++i) {
+                advance(samples[i - 1], samples[i]);
+            }
+            advance(samples.back(), samples.front());
+        }
+        offsets[0] = angle(samples.front());
+    }
+    for (std::size_t i = 1; i < samples.size(); ++i) {
+        advance(samples[i - 1], samples[i]);
+        offsets[i] = angle(samples[i]);
+    }
+    return offsets;
 }
 } // namespace mag

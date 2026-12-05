@@ -169,9 +169,14 @@ void copyRange() {
     if (first == last && copied.contains(0)) {
         clipboardSpriteSize = spriteVisualSize(*target, first - 1, copied.at(0));
     }
-    keyClipboard = std::move(copied);
-    clipboardBone = target->bone;
-    EnableWindow(GetDlgItem(mainWindow, PasteKeys), TRUE);
+    // Keep the source track name so a clip switch can resolve it without a selection.
+    clipboardSingleRow = true;
+    dopeClipboard.push_back({*target, std::move(copied),
+                             target->bone ? model.bones[target->index].name
+                                          : model.sprites[target->index].name,
+                             {}, {}, clipboardSpriteSize});
+    clipboardSpriteSize.reset();
+    refreshInspector();
     status(L"Range copied.");
 }
 void swapSprite() {
@@ -305,10 +310,15 @@ void copySelection(bool all) {
     if (!all && copied.contains(0)) {
         clipboardSpriteSize = spriteVisualSize(*target, frameIndex, copied.at(0));
     }
-    clipboardBone = target->bone;
-    keyClipboard = std::move(copied);
-    EnableWindow(GetDlgItem(mainWindow, PasteKeys), TRUE);
-    status(L"Copied " + std::to_wstring(keyClipboard.size()) + L" keys.");
+    const auto count = copied.size();
+    clipboardSingleRow = true;
+    dopeClipboard.push_back({*target, std::move(copied),
+                             target->bone ? model.bones[target->index].name
+                                          : model.sprites[target->index].name,
+                             {}, {}, clipboardSpriteSize});
+    clipboardSpriteSize.reset();
+    refreshInspector();
+    status(L"Copied " + std::to_wstring(count) + L" keys.");
 }
 void pasteSelection() {
     if (!dopeClipboard.empty()) {

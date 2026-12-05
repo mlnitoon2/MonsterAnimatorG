@@ -572,8 +572,8 @@ std::string rememberedMAId(const std::string& path) {
     const auto name = maAssetName(path);
     wchar_t value[128]{};
     DWORD size = sizeof(value);
-    if (RegGetValueW(HKEY_CURRENT_USER, maAssetKey, name.c_str(), RRF_RT_REG_SZ, nullptr,
-                     value, &size) != ERROR_SUCCESS) {
+    if (RegGetValueW(HKEY_CURRENT_USER, maAssetKey, name.c_str(), RRF_RT_REG_SZ, nullptr, value,
+                     &size) != ERROR_SUCCESS) {
         return {};
     }
     try {
@@ -594,8 +594,8 @@ std::wstring rememberedMAIds() {
 }
 bool rememberMAIds(const std::vector<std::string>& ids) {
     HKEY key{};
-    if (RegCreateKeyExW(HKEY_CURRENT_USER, maAssetKey, 0, nullptr, 0, KEY_SET_VALUE, nullptr,
-                        &key, nullptr) != ERROR_SUCCESS) {
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, maAssetKey, 0, nullptr, 0, KEY_SET_VALUE, nullptr, &key,
+                        nullptr) != ERROR_SUCCESS) {
         return false;
     }
     bool ok = true;
@@ -606,8 +606,8 @@ bool rememberMAIds(const std::vector<std::string>& ids) {
             ok = ok && (result == ERROR_SUCCESS || result == ERROR_FILE_NOT_FOUND);
         } else {
             const auto value = wide(ids[i]);
-            const auto result = RegSetValueExW(key, name.c_str(), 0, REG_SZ,
-                reinterpret_cast<const BYTE*>(value.c_str()),
+            const auto result = RegSetValueExW(
+                key, name.c_str(), 0, REG_SZ, reinterpret_cast<const BYTE*>(value.c_str()),
                 static_cast<DWORD>((value.size() + 1) * sizeof(wchar_t)));
             ok = ok && result == ERROR_SUCCESS;
         }
@@ -671,20 +671,20 @@ INT_PTR CALLBACK maDialog(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL, 8, 42, 286, 46,
                 MAAtlasList, WS_EX_CLIENTEDGE);
         if (options->settingsOnly) {
-            control(L"STATIC", L"IDs are shared by every clip using the same PNG.", 0,
-                    8, 94, 286, 13, -1);
+            control(L"STATIC", L"IDs are shared by every clip using the same PNG.", 0, 8, 94, 286,
+                    13, -1);
             control(L"STATIC", L"Leave an ID blank to clear it. Keep commas between textures.", 0,
                     8, 110, 286, 13, -1);
         } else {
-            control(L"BUTTON", L"Enable MA bounding box (all BIN clips)", WS_TABSTOP | BS_AUTOCHECKBOX,
-                    8, 94, 286, 13, MABounds);
+            control(L"BUTTON", L"Enable MA bounding box (all BIN clips)",
+                    WS_TABSTOP | BS_AUTOCHECKBOX, 8, 94, 286, 13, MABounds);
             control(L"BUTTON", L"Scale atlas crop coordinates to Roblox's 1024px limit",
                     WS_TABSTOP | BS_AUTOCHECKBOX, 8, 110, 286, 13, MAScale);
             CheckDlgButton(w, MABounds, BST_CHECKED);
             CheckDlgButton(w, MAScale, BST_CHECKED);
         }
-        control(L"STATIC", L"Roblox IDs are saved locally for each spritesheet.", 0,
-                8, 128, 286, 12, -1);
+        control(L"STATIC", L"Roblox IDs are saved locally for each spritesheet.", 0, 8, 128, 286,
+                12, -1);
         control(L"BUTTON", options->settingsOnly ? L"Save IDs" : L"Copy JSON",
                 WS_TABSTOP | BS_DEFPUSHBUTTON, 166, 146, 66, 16, IDOK);
         control(L"BUTTON", L"Cancel", WS_TABSTOP | BS_PUSHBUTTON, 238, 146, 56, 16, IDCANCEL);
@@ -697,8 +697,9 @@ INT_PTR CALLBACK maDialog(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         std::wstring value(GetWindowTextLengthW(input) + 1, L'\0');
         value.resize(GetWindowTextW(input, value.data(), static_cast<int>(value.size())));
         try {
-            options->ids = options->settingsOnly ? parseMASettings(utf8(value))
-                                                 : mag::parseMAImageIds(utf8(value), model.atlases.size());
+            options->ids = options->settingsOnly
+                               ? parseMASettings(utf8(value))
+                               : mag::parseMAImageIds(utf8(value), model.atlases.size());
             if (!options->settingsOnly) {
                 options->bounds = IsDlgButtonChecked(w, MABounds) == BST_CHECKED;
                 options->scale = IsDlgButtonChecked(w, MAScale) == BST_CHECKED;
@@ -806,7 +807,7 @@ void exportMA() {
         throw std::runtime_error("Could not copy MA JSON to the clipboard.");
     }
     status(rememberMAIds(options.ids) ? L"MA copied to clipboard. Roblox IDs saved."
-                                       : L"MA copied, but Roblox IDs could not be saved.");
+                                      : L"MA copied, but Roblox IDs could not be saved.");
     std::wstring warning;
     if (result.ignoredMeshes) {
         warning += L"Mesh and rigid-split deformation was ignored; sprites use their ordinary "

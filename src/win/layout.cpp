@@ -116,10 +116,11 @@ void layout(int w, int h) {
     p(SceneTextures, bx, sy, bw, 26);
     p(SceneSprites, bx + bw + 4, sy, bw, 26);
     p(SceneBones, bx + 2 * bw + 8, sy, browser - 2 * bw - 8, 26);
-    int ly = sy + 32, foot = scenePage == 1 ? 94 : scenePage == 2 ? 60 : 32;
+    int ly = sy + 32, foot = scenePage == 1 ? 94 : 60;
     int lh = std::max(24, bottom - ly - foot);
     p(scenePage == 0 ? AtlasList : scenePage == 1 ? SpriteList : BoneList, bx, ly, browser, lh);
     if (scenePage == 0) {
+        p(EditMAAssetIds, bx, bottom - 58, browser, 27);
         p(RelinkAtlas, bx, bottom - 27, (browser - 4) / 2, 27);
         p(RefreshAssets, bx + (browser - 4) / 2 + 4, bottom - 27, browser - (browser - 4) / 2 - 4,
           27);
@@ -455,6 +456,7 @@ void setupMenus() {
                             {Retarget, L"Retarget animation..."}});
     section(L"&Assets", {{ImportSheet, L"Import PNG from any folder..."},
                          {RelinkAtlas, L"Relink selected texture..."},
+                         {EditMAAssetIds, L"Roblox texture IDs..."},
                          {RefreshAssets, L"Reload textures"}});
     section(L"&View", {{ApplyStage, L"Apply stage size"},
                        {ResetZoom, L"Fit views"},
@@ -798,6 +800,7 @@ void createUI() {
     }
     SendDlgItemMessageW(mainWindow, SelectionFilter, CB_SETCURSEL, 0, 0);
     button(RelinkAtlas, L"Relink texture");
+    button(EditMAAssetIds, L"Roblox IDs...");
     button(RefreshAssets, L"Reload textures");
     button(ShortcutSettings, L"Shortcuts");
     button(MirrorClip, L"Mirror clip");

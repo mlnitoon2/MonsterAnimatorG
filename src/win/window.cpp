@@ -486,6 +486,9 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             case RelinkAtlas:
                 relinkAtlas();
                 break;
+            case EditMAAssetIds:
+                editMAAssetIds();
+                break;
             case RefreshAssets:
                 reloadSheets();
                 break;

@@ -186,6 +186,7 @@ enum Id {
     MeshReset,
     SelectionFilter,
     RelinkAtlas,
+    EditMAAssetIds,
     RefreshAssets,
     ShortcutSettings,
     HelpUsage,
@@ -552,6 +553,7 @@ void applySettings();
 void extendTimeline();
 void exportBin();
 void exportMA();
+void editMAAssetIds();
 RectF fitted(const RECT& r, float w, float h);
 RectF zoomed(RectF r, const ViewZoom& z);
 RectF rigRect();

@@ -553,12 +553,95 @@ namespace {
 struct MAOptions {
     std::vector<std::string> ids;
     bool bounds = true, scale = true;
+    bool settingsOnly = false;
 };
+constexpr wchar_t maAssetKey[] = L"Software\\MonsterAnimatorG\\RobloxImageIds";
+
+// Key by the actual PNG, not the atlas index or the clip name. Different projects
+// can have identically named runtime atlases, so use their full source paths.
+std::wstring maAssetName(const std::string& path) {
+    fs::path source;
+    try {
+        source = resolveTexture(path);
+    } catch (const std::exception&) {
+        source = projectDirectory / fs::path(wide(path));
+    }
+    return fs::absolute(source).lexically_normal().wstring();
+}
+std::string rememberedMAId(const std::string& path) {
+    const auto name = maAssetName(path);
+    wchar_t value[128]{};
+    DWORD size = sizeof(value);
+    if (RegGetValueW(HKEY_CURRENT_USER, maAssetKey, name.c_str(), RRF_RT_REG_SZ, nullptr,
+                     value, &size) != ERROR_SUCCESS) {
+        return {};
+    }
+    try {
+        return mag::parseMAImageIds(utf8(value), 1).front();
+    } catch (const std::exception&) {
+        return {};
+    }
+}
+std::wstring rememberedMAIds() {
+    std::wstring result;
+    for (std::size_t i = 0; i < model.atlases.size(); ++i) {
+        if (i) {
+            result += L", ";
+        }
+        result += wide(rememberedMAId(model.atlases[i].path));
+    }
+    return result;
+}
+bool rememberMAIds(const std::vector<std::string>& ids) {
+    HKEY key{};
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, maAssetKey, 0, nullptr, 0, KEY_SET_VALUE, nullptr,
+                        &key, nullptr) != ERROR_SUCCESS) {
+        return false;
+    }
+    bool ok = true;
+    for (std::size_t i = 0; i < ids.size(); ++i) {
+        const auto name = maAssetName(model.atlases[i].path);
+        if (ids[i].empty()) {
+            const auto result = RegDeleteValueW(key, name.c_str());
+            ok = ok && (result == ERROR_SUCCESS || result == ERROR_FILE_NOT_FOUND);
+        } else {
+            const auto value = wide(ids[i]);
+            const auto result = RegSetValueExW(key, name.c_str(), 0, REG_SZ,
+                reinterpret_cast<const BYTE*>(value.c_str()),
+                static_cast<DWORD>((value.size() + 1) * sizeof(wchar_t)));
+            ok = ok && result == ERROR_SUCCESS;
+        }
+    }
+    RegCloseKey(key);
+    return ok;
+}
+std::vector<std::string> parseMASettings(const std::string& value) {
+    std::vector<std::string> ids;
+    std::string_view rest(value);
+    while (true) {
+        const auto comma = rest.find(',');
+        const auto item = rest.substr(0, comma);
+        if (item.find_first_not_of(" \t\r\n") == item.npos) {
+            ids.emplace_back();
+        } else {
+            ids.push_back(mag::parseMAImageIds(item, 1).front());
+        }
+        if (comma == rest.npos) {
+            break;
+        }
+        rest.remove_prefix(comma + 1);
+    }
+    if (ids.size() != model.atlases.size()) {
+        throw std::invalid_argument("Enter one ID or blank slot per texture, separated by commas.");
+    }
+    return ids;
+}
 constexpr int MAIds = 401, MABounds = 402, MAScale = 403, MAAtlasList = 404;
 INT_PTR CALLBACK maDialog(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == WM_INITDIALOG) {
         SetWindowLongPtrW(w, DWLP_USER, lp);
-        SetWindowTextW(w, L"Export to MA");
+        const auto* options = reinterpret_cast<const MAOptions*>(lp);
+        SetWindowTextW(w, options->settingsOnly ? L"Roblox texture IDs" : L"Export to MA");
         auto control = [&](const wchar_t* cls, const wchar_t* text, DWORD style, int x, int y,
                            int width, int height, int id, DWORD ex = 0) {
             RECT r{x, y, x + width, y + height};
@@ -573,8 +656,9 @@ INT_PTR CALLBACK maDialog(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         };
         control(L"STATIC", L"Roblox sprite asset IDs (one per atlas, comma-separated):", 0, 8, 7,
                 286, 12, -1);
-        auto input = control(L"EDIT", L"", WS_TABSTOP | ES_AUTOHSCROLL, 8, 22, 286, 15, MAIds,
-                             WS_EX_CLIENTEDGE);
+        const auto remembered = rememberedMAIds();
+        auto input = control(L"EDIT", remembered.c_str(), WS_TABSTOP | ES_AUTOHSCROLL, 8, 22, 286,
+                             15, MAIds, WS_EX_CLIENTEDGE);
         SendMessageW(input, EM_SETLIMITTEXT, 32767, 0);
         std::wstring atlasNames;
         for (std::size_t i = 0; i < model.atlases.size(); ++i) {
@@ -586,15 +670,23 @@ INT_PTR CALLBACK maDialog(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         control(L"EDIT", atlasNames.c_str(),
                 ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL, 8, 42, 286, 46,
                 MAAtlasList, WS_EX_CLIENTEDGE);
-        control(L"BUTTON", L"Enable MA bounding box (all BIN clips)", WS_TABSTOP | BS_AUTOCHECKBOX,
-                8, 94, 286, 13, MABounds);
-        control(L"BUTTON", L"Scale atlas crop coordinates to Roblox's 1024px limit",
-                WS_TABSTOP | BS_AUTOCHECKBOX, 8, 110, 286, 13, MAScale);
-        CheckDlgButton(w, MABounds, BST_CHECKED);
-        CheckDlgButton(w, MAScale, BST_CHECKED);
-        control(L"STATIC", L"Current clip only. IK / foot pins are baked; meshes are ignored.", 0,
+        if (options->settingsOnly) {
+            control(L"STATIC", L"IDs are shared by every clip using the same PNG.", 0,
+                    8, 94, 286, 13, -1);
+            control(L"STATIC", L"Leave an ID blank to clear it. Keep commas between textures.", 0,
+                    8, 110, 286, 13, -1);
+        } else {
+            control(L"BUTTON", L"Enable MA bounding box (all BIN clips)", WS_TABSTOP | BS_AUTOCHECKBOX,
+                    8, 94, 286, 13, MABounds);
+            control(L"BUTTON", L"Scale atlas crop coordinates to Roblox's 1024px limit",
+                    WS_TABSTOP | BS_AUTOCHECKBOX, 8, 110, 286, 13, MAScale);
+            CheckDlgButton(w, MABounds, BST_CHECKED);
+            CheckDlgButton(w, MAScale, BST_CHECKED);
+        }
+        control(L"STATIC", L"Roblox IDs are saved locally for each spritesheet.", 0,
                 8, 128, 286, 12, -1);
-        control(L"BUTTON", L"Copy JSON", WS_TABSTOP | BS_DEFPUSHBUTTON, 166, 146, 66, 16, IDOK);
+        control(L"BUTTON", options->settingsOnly ? L"Save IDs" : L"Copy JSON",
+                WS_TABSTOP | BS_DEFPUSHBUTTON, 166, 146, 66, 16, IDOK);
         control(L"BUTTON", L"Cancel", WS_TABSTOP | BS_PUSHBUTTON, 238, 146, 56, 16, IDCANCEL);
         SetFocus(input);
         return FALSE;
@@ -605,9 +697,12 @@ INT_PTR CALLBACK maDialog(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         std::wstring value(GetWindowTextLengthW(input) + 1, L'\0');
         value.resize(GetWindowTextW(input, value.data(), static_cast<int>(value.size())));
         try {
-            options->ids = mag::parseMAImageIds(utf8(value), model.atlases.size());
-            options->bounds = IsDlgButtonChecked(w, MABounds) == BST_CHECKED;
-            options->scale = IsDlgButtonChecked(w, MAScale) == BST_CHECKED;
+            options->ids = options->settingsOnly ? parseMASettings(utf8(value))
+                                                 : mag::parseMAImageIds(utf8(value), model.atlases.size());
+            if (!options->settingsOnly) {
+                options->bounds = IsDlgButtonChecked(w, MABounds) == BST_CHECKED;
+                options->scale = IsDlgButtonChecked(w, MAScale) == BST_CHECKED;
+            }
             EndDialog(w, IDOK);
         } catch (const std::exception& e) {
             MessageBoxW(w, wide(e.what()).c_str(), L"Invalid Roblox image ID",
@@ -622,7 +717,35 @@ INT_PTR CALLBACK maDialog(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     }
     return FALSE;
 }
+bool showMAOptions(MAOptions& options) {
+    struct alignas(4) Template {
+        DLGTEMPLATE dialog;
+        WORD menu = 0, windowClass = 0, title = 0;
+    } t{};
+    t.dialog.style = WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_MODALFRAME | DS_CENTER;
+    t.dialog.cx = 302;
+    t.dialog.cy = 171;
+    const auto choice = DialogBoxIndirectParamW(GetModuleHandleW(nullptr), &t.dialog, mainWindow,
+                                                maDialog, reinterpret_cast<LPARAM>(&options));
+    if (choice == -1) {
+        throw std::runtime_error("Could not open MA export settings.");
+    }
+    return choice == IDOK;
+}
 } // namespace
+
+void editMAAssetIds() {
+    if (model.atlases.empty()) {
+        status(L"Import a spritesheet first.");
+        return;
+    }
+    MAOptions options;
+    options.settingsOnly = true;
+    if (showMAOptions(options)) {
+        status(rememberMAIds(options.ids) ? L"Roblox texture IDs saved."
+                                          : L"Could not save all Roblox texture IDs.");
+    }
+}
 
 void exportMA() {
     if (project.clips.at(project.active).name == mag::defaultPoseName) {
@@ -641,20 +764,8 @@ void exportMA() {
         status(L"Apply clip name first.");
         return;
     }
-    struct alignas(4) Template {
-        DLGTEMPLATE dialog;
-        WORD menu = 0, windowClass = 0, title = 0;
-    } t{};
-    t.dialog.style = WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_MODALFRAME | DS_CENTER;
-    t.dialog.cx = 302;
-    t.dialog.cy = 171;
     MAOptions options;
-    const auto choice = DialogBoxIndirectParamW(GetModuleHandleW(nullptr), &t.dialog, mainWindow,
-                                                maDialog, reinterpret_cast<LPARAM>(&options));
-    if (choice == -1) {
-        throw std::runtime_error("Could not open MA export settings.");
-    }
-    if (choice != IDOK) {
+    if (!showMAOptions(options)) {
         return;
     }
     // Include current unsaved edits and synchronize linked rigs exactly as BIN save does.
@@ -694,7 +805,8 @@ void exportMA() {
         GlobalFree(memory);
         throw std::runtime_error("Could not copy MA JSON to the clipboard.");
     }
-    status(L"MA copied to clipboard.");
+    status(rememberMAIds(options.ids) ? L"MA copied to clipboard. Roblox IDs saved."
+                                       : L"MA copied, but Roblox IDs could not be saved.");
     std::wstring warning;
     if (result.ignoredMeshes) {
         warning += L"Mesh and rigid-split deformation was ignored; sprites use their ordinary "

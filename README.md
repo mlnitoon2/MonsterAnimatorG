@@ -1,0 +1,213 @@
+# MonsterAnimatorG
+
+MonsterAnimatorG (MAG) is a Windows animation editor for creating 2D monster and character animations from spritesheets. Rig your artwork once, then bring it to life with bones, keyframes, expressions, dials, and music.
+
+**[Download MonsterAnimatorG](https://github.com/mlnitoon2/MonsterAnimatorG/raw/refs/heads/main/MonsterAnimatorG.zip)**
+
+## Getting started
+
+1. Download the ZIP and extract **all** of its contents into a folder.
+2. Open `MonsterAnimatorG.exe`.
+3. Click **New** to start a project, or **Open BIN** to continue an existing one.
+4. Use **Help → Check for updates** to check for a newer version.
+
+Keep the extracted files together. You don't need Roblox Studio to animate in MAG.
+
+## Your first animation
+
+### 1. Import your artwork
+
+- Click **Import PNG** and choose your spritesheet.
+- In the sprite sheet view, choose **Crop** and drag a rectangle around a single body part.
+- Repeat for the body, eyes, mouth, arms, legs, and any other parts you want to animate separately.
+- Arrange the pieces on the canvas to assemble your character.
+- Use the **Sprites** scene list to rename parts and change their drawing order with **Up**, **Down**, **To front**, and **To back**.
+
+Use the **Stage** width and height controls and **Set size** to change your canvas size. The stage is your working area, not the size of your spritesheet.
+
+> Tip: Give each part a clear name, such as Body, Left pupil, Right arm, or Shadow. It makes the timeline much easier to navigate.
+
+### 2. Make a default pose
+
+Before animating, arrange your character in a neutral, relaxed pose. Use **Default pose** to work on the rig's resting pose separately from your animation clips.
+
+Save the project as a BIN with **Ctrl+S**. Keep your original PNG files nearby; if a texture goes missing, use **Assets → Relink selected texture**.
+
+### 3. Animate!
+
+1. Choose the animation clip you want to work on.
+2. Set its **Frames** and **FPS**, then click **Apply**. You can also use **+1 sec** to make it longer.
+3. Select a sprite or bone at the first frame and arrange it how you want.
+4. Move to a later frame on the timeline.
+5. Move, rotate, or resize the selected part to create its next pose. Canvas edits create keyframes; use **Set key** when entering a pose through the inspector.
+6. Press **K** to play your animation.
+
+MAG creates the movement between your keyframes for you. You don't need to pose every frame individually.
+
+For a musical animation, 24 FPS is a useful starting point. At that rate, 24 frames equal one second.
+
+## Moving things around
+
+Choose a tool from the mode dropdown near the top of the editor.
+
+| Mode | When to use it |
+| --- | --- |
+| Pose | Normal posing, moving artwork and rotating limbs. |
+| Move | Freely translate individual sprites or bones, especially eyes and mouths. |
+| Rotate | Rotate the selected part. |
+| Scale | Make the selected part larger or smaller. |
+| Rig offsets | Adjust joint placement and rig proportions. |
+
+You can also drag the handles around a selected part to resize or rotate it.
+
+- **Ctrl-click or Shift-click** sprites to select multiple parts.
+- Drag selected sprites together to move the group.
+- Hold **Shift** while moving to constrain movement horizontally or vertically.
+- Hold **Shift** while resizing to preserve proportions, or while rotating to snap the angle.
+- Hold **Ctrl** while dragging a resize handle to resize around the center.
+
+Use the **Sprites only** or **Bones only** selection filter if you're having trouble selecting a particular object.
+
+## Rigging with bones
+
+Bones let you move connected body parts together instead of animating every sprite separately.
+
+1. Open the **Bones** scene tab and choose **Add bone**.
+2. Click on the canvas where the joint should be, such as a shoulder or hip.
+3. With auto-connect enabled, create the next joint to form a chain. Ctrl-click to start an independent root.
+4. Select a sprite and choose its bone using **Attach to bone** in the inspector.
+5. Return to the **Pose** tool and test the rig.
+
+For example, an arm might have a shoulder, elbow, and wrist. Attaching the upper arm, forearm, and hand to their respective bones lets you animate them together while still posing each joint.
+
+Use **Move** for small independent movements, such as a pupil looking left or a mouth moving upward. Use **Unbind** if a sprite is attached to the wrong bone.
+
+### IK and planted feet
+
+IK helps you position the end of a limb without manually rotating every joint.
+
+- Build a connected limb with a shoulder or hip, elbow or knee, and hand or foot.
+- Select the end joint and use **Pin foot / IK**, or use the **IK target** tool.
+- Drag the gold target to position the limb.
+- Use **Release IK** when you no longer want the target to control that limb.
+
+This is particularly useful for keeping a monster's feet on the ground while its body bounces.
+
+## Expressions and action dials
+
+Dials are sliders that control one or more parts of your character. They're useful for blinking, opening mouths, waving fins, moving a crank, or changing an expression.
+
+### Make a simple movement dial
+
+1. Select the sprite or bone you want to control.
+2. Open the **Dials** inspector.
+3. Enter a name for your dial, such as **Fin wave**.
+4. Choose **Transform offsets**.
+5. Enter the movement you want at full strength. For example, a rotation of 20 degrees, or a height multiplier of 0.5.
+6. Click **New dial**.
+7. Move the slider between 0% and 100% to test the action.
+
+To control additional parts with the same dial, select the next part, choose its settings, and click **Link selected**.
+
+For a blinking dial, you could use **Show sprite** for an eyelid and **Hide sprite** for an open eye. For several mouth drawings, try **Visible interval** or **Sprite sequence** to switch between them at different dial values.
+
+| Dial option | What it does |
+| --- | --- |
+| Transform offsets | Moves, rotates, stretches, or fades a part. |
+| Capture poses | Creates an action from two poses you've already made. |
+| Show sprite / Hide sprite | Reveals or hides artwork. |
+| Visible interval | Shows artwork only within a chosen percentage range. |
+| Sprite sequence | Cycles through selected sprite variants. |
+
+### Animate your dials
+
+Move to a frame and adjust the dial slider. Releasing the slider saves its value at that frame. Move to another frame and change the value again to animate the action.
+
+For example, a quick blink can go from 0% to 100% and back to 0% within a few frames.
+
+The **Global squash/stretch** slider is also available for adding bounce to the entire character. 100% is its normal size.
+
+## Working with the timeline
+
+Use **Show tracks** or **View → Toggle dope sheet** to see individual sprite, bone, and dial tracks. The diamonds are keyframes.
+
+- Click a keyframe to select it.
+- Drag a selected keyframe to change its timing.
+- Ctrl-click or Shift-click to select separate keyframes, even on different tracks and frames.
+- Hold Ctrl or Shift and drag across the timeline to add a group of keys to the selection.
+- Drag selected keys together to move them without changing their spacing.
+- Use the **All** row to work with multiple tracks at once.
+- Use **Fit time** to see the full animation.
+
+**Copy key** copies the current frame. **Copy track** copies a whole track. **Copy range** in the timeline copies the selected range or group of keys. Move the playhead to your destination before pasting.
+
+### Easing
+
+Open the **Easing** inspector to change how a movement travels between keyframes. Linear motion moves at a constant rate; smooth easing accelerates and slows down. Hold keeps a pose until the next key, which is useful for switching drawings.
+
+Try smooth easing for body bounces and hold transitions for mouth or eye sprite swaps.
+
+## Music and animation clips
+
+Use **File → Import audio** to load reference music. The waveform helps you line up movements and expressions with the beat. The **Setup** inspector contains audio and workspace settings, including BPM.
+
+Keep different animations in separate clips within one project. For example:
+
+- **idle** — the monster's normal repeating movement.
+- **mute** — its movement while not singing.
+- **1_1** — a musical performance.
+- **1_2** — an alternate musical performance.
+
+Use **New clip** to start another animation and **Clone clip** to reuse an existing one. Turn on **Loop** for clips you want to repeat when previewing.
+
+## Saving and exporting
+
+| Option | Use it for |
+| --- | --- |
+| Save BIN | Your editable project. Keep this as your main working file. |
+| Export to MA | Transfer the current animation into Roblox Monster Animator. |
+| Export animated GIF | Share a quick animation preview. |
+| Export PNG sequence | Export individual transparent frames for editing or compositing elsewhere. |
+
+For **Export to MA**, enter the Roblox image asset ID for your spritesheet. The export is copied to your clipboard, ready to import into Monster Animator.
+
+Some complex bends or sheared artwork may look different in MA, so check the imported animation before using it. Keep your original BIN so you can make changes without losing your rig.
+
+Use **Clean preview** to see your animation without editing handles or bones before exporting.
+
+## Useful keyboard shortcuts
+
+| Shortcut | Action |
+| --- | --- |
+| Ctrl+S | Save BIN |
+| Ctrl+O | Open BIN |
+| Ctrl+N | New project |
+| Ctrl+Z / Ctrl+Y | Undo / Redo |
+| K | Play / pause |
+| V | Pose tool |
+| Shift+K | Set key |
+| Left / Right | Previous / next frame |
+| Ctrl+C | Copy key |
+| Ctrl+Shift+C | Copy track |
+| Ctrl+V | Paste |
+| Ctrl+D | Duplicate sprite |
+| Ctrl+T | Add one second |
+| Ctrl+Up / Down | Move sprite forward / backward |
+| F | Fit views |
+
+You can change shortcuts under **Edit → Keyboard shortcuts**.
+
+## Having trouble?
+
+| Problem | Try this |
+| --- | --- |
+| A sprite is missing | Check its opacity, visibility, and texture. Relink the PNG if necessary. |
+| The wrong object gets selected | Switch to Sprites only or Bones only. |
+| A joint rotates instead of moving | Switch to Move mode. |
+| A limb doesn't follow the body | Check its bone parent and sprite attachment. |
+| The animation jumps or looks stiff | Check your keyframes and easing. |
+| The timeline is too crowded | Fit time, zoom the timeline, or scroll through the tracks. |
+| A GIF takes a while to export | Use the export progress window; cancel if needed. |
+| An exported MA animation looks different | Check the asset ID, bounds, and any complex bends or squash/stretch. |
+
+**Most importantly: save often, start with a simple rig, and animate in small steps.** A few well-placed keyframes can make a character feel more alive than dozens of unnecessary ones.

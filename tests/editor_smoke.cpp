@@ -1170,6 +1170,41 @@ int smokeTest(HWND w, const fs::path& fixture) {
     if (ikTracks.contains(3)) {
         return 214;
     }
+    // Copy a key in one clip, then paste in a different clip without selecting a track.
+    reset();
+    model.bones = {{"clipboard_root", mag::noBone}};
+    for (auto& f : model.frames) {
+        f.bones = {mag::Pose{100, 100}};
+    }
+    captureKeys();
+    addClip(false);
+    switchClip(0);
+    boneIndex = 0;
+    renameBone = true;
+    clearTimelineSelection();
+    frameIndex = 5;
+    auto copiedPose = mag::poseAt(model, {true, 0}, frameIndex).value();
+    copiedPose.x += 37;
+    writeKey({true, 0}, copiedPose);
+    copySelection(false);
+    switchClip(1);
+    if (selectedTarget() || keyClipboard.empty()) {
+        return 257;
+    }
+    refreshInspector();
+    if (!IsWindowEnabled(GetDlgItem(w, PasteKeys))) {
+        return 258;
+    }
+    frameIndex = 7;
+    SendMessageW(w, WM_COMMAND, MAKEWPARAM(PasteKeys, BN_CLICKED), 0);
+    if (!boneKeys[0].contains(7) || !boneKeys[0].at(7) ||
+        std::abs(boneKeys[0].at(7)->x - copiedPose.x) > 0.001f) {
+        return 259;
+    }
+    switchClip(0);
+    if (boneKeys[0].contains(7)) {
+        return 260;
+    }
     // Test the actual smart dial messages and editing an existing linked bone.
     reset();
     model.bones = {{"head", mag::noBone}};

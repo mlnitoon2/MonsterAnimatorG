@@ -148,8 +148,8 @@ namespace {
 struct SpringDialogOptions {
     float frequency = 4, damping = 0.35f, limit = 40, length = 40, direction = -90;
 };
-constexpr int springFrequency = 410, springDamping = 411, springLimit = 412,
-              springLength = 413, springDirection = 414;
+constexpr int springFrequency = 410, springDamping = 411, springLimit = 412, springLength = 413,
+              springDirection = 414;
 INT_PTR CALLBACK springDialog(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == WM_INITDIALOG) {
         SetWindowLongPtrW(w, DWLP_USER, lp);
@@ -168,20 +168,20 @@ INT_PTR CALLBACK springDialog(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         };
         auto field = [&](const wchar_t* label, int id, float value, int y) {
             control(L"STATIC", label, 0, 8, y + 2, 175, 12, -1);
-            control(L"EDIT", decimal(value).c_str(), WS_TABSTOP | ES_AUTOHSCROLL, 190, y,
-                    58, 14, id, WS_EX_CLIENTEDGE);
+            control(L"EDIT", decimal(value).c_str(), WS_TABSTOP | ES_AUTOHSCROLL, 190, y, 58, 14,
+                    id, WS_EX_CLIENTEDGE);
         };
-        control(L"STATIC", L"Add follow-through to the selected bone using its animated motion.",
-                0, 8, 6, 240, 22, -1);
+        control(L"STATIC", L"Add follow-through to the selected bone using its animated motion.", 0,
+                8, 6, 240, 22, -1);
         field(L"Stiffness (frequency, Hz)", springFrequency, options->frequency, 32);
         field(L"Damping (lower = more bounce)", springDamping, options->damping, 50);
         field(L"Maximum swing (degrees)", springLimit, options->limit, 68);
         field(L"Virtual tip length (pixels)", springLength, options->length, 86);
         field(L"Tip direction (0 right, -90 up)", springDirection, options->direction, 104);
-        control(L"STATIC", L"Bakes editable rotation keys across this clip. Undo to try new settings.",
-                0, 8, 125, 240, 24, -1);
-        control(L"BUTTON", L"Bake physics", WS_TABSTOP | BS_DEFPUSHBUTTON,
-                108, 152, 74, 17, IDOK);
+        control(L"STATIC",
+                L"Bakes editable rotation keys across this clip. Undo to try new settings.", 0, 8,
+                125, 240, 24, -1);
+        control(L"BUTTON", L"Bake physics", WS_TABSTOP | BS_DEFPUSHBUTTON, 108, 152, 74, 17, IDOK);
         control(L"BUTTON", L"Cancel", WS_TABSTOP | BS_PUSHBUTTON, 188, 152, 60, 17, IDCANCEL);
         return TRUE;
     }
@@ -192,7 +192,8 @@ INT_PTR CALLBACK springDialog(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             GetDlgItemTextW(w, id, value, 64);
             std::size_t n = 0;
             auto number = std::stof(value, &n);
-            if (n != std::wcslen(value) || !std::isfinite(number) || number < low || number > high) {
+            if (n != std::wcslen(value) || !std::isfinite(number) || number < low ||
+                number > high) {
                 throw std::invalid_argument("Invalid spring setting.");
             }
             return number;
@@ -207,7 +208,9 @@ INT_PTR CALLBACK springDialog(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             *options = next;
             EndDialog(w, IDOK);
         } catch (const std::exception&) {
-            MessageBoxW(w, L"Use stiffness 0.5-12, damping 0.05-2, swing 0-90, length 1-8192, and direction -360 to 360.",
+            MessageBoxW(w,
+                        L"Use stiffness 0.5-12, damping 0.05-2, swing 0-90, length 1-8192, and "
+                        L"direction -360 to 360.",
                         L"Spring physics", MB_OK | MB_ICONWARNING);
         }
         return TRUE;
@@ -282,9 +285,9 @@ void bakeSpringPhysics() {
                                  options.length * std::sin(options.direction * radians));
         samples.push_back({b.x, b.y, tip.X, tip.Y, p.a, p.b, p.c, p.d});
     }
-    const auto offsets = mag::springOffsets(samples, model.fps, model.loop,
-                                            {options.frequency, options.damping,
-                                             options.limit * radians});
+    const auto offsets =
+        mag::springOffsets(samples, model.fps, model.loop,
+                           {options.frequency, options.damping, options.limit * radians});
     if (std::none_of(offsets.begin(), offsets.end(),
                      [](float offset) { return std::abs(offset) > 0.00001f; })) {
         status(L"No spring motion detected. Animate the parent or change the tip direction.");

@@ -708,9 +708,8 @@ KeyTrack limitRotation(const Animation& a, std::uint32_t bone, const KeyTrack& k
 std::vector<float> springOffsets(std::span<const SpringSample> samples, unsigned fps, bool loop,
                                  const SpringSettings& settings) {
     if (!fps || !std::isfinite(settings.frequency) || settings.frequency < 0.5f ||
-        settings.frequency > 12 || !std::isfinite(settings.damping) ||
-        settings.damping < 0.05f || settings.damping > 2 ||
-        !std::isfinite(settings.maxAngle) || settings.maxAngle < 0 ||
+        settings.frequency > 12 || !std::isfinite(settings.damping) || settings.damping < 0.05f ||
+        settings.damping > 2 || !std::isfinite(settings.maxAngle) || settings.maxAngle < 0 ||
         settings.maxAngle > 1.570797f) {
         throw std::invalid_argument("Invalid spring settings.");
     }
@@ -719,8 +718,8 @@ std::vector<float> springOffsets(std::span<const SpringSample> samples, unsigned
         return offsets;
     }
     for (const auto& s : samples) {
-        for (float v : {s.pivotX, s.pivotY, s.tipX, s.tipY, s.parentA, s.parentB,
-                        s.parentC, s.parentD}) {
+        for (float v :
+             {s.pivotX, s.pivotY, s.tipX, s.tipY, s.parentA, s.parentB, s.parentC, s.parentD}) {
             if (!std::isfinite(v)) {
                 throw std::invalid_argument("Invalid spring pose.");
             }
@@ -763,8 +762,8 @@ std::vector<float> springOffsets(std::span<const SpringSample> samples, unsigned
         const double dot = ideal[0] * actual[0] + ideal[1] * actual[1];
         // Prevent a fast translation straight along the axis from flipping the artwork.
         const double rotation = std::atan2(cross, std::max(length2 * 0.25, dot));
-        return static_cast<float>(std::clamp(rotation, -double(settings.maxAngle),
-                                             double(settings.maxAngle)));
+        return static_cast<float>(
+            std::clamp(rotation, -double(settings.maxAngle), double(settings.maxAngle)));
     };
     if (loop) {
         // Warm up on repeated authored cycles, including the last-to-first transition.

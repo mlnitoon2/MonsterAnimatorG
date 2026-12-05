@@ -23,8 +23,7 @@ int main(int argc, char** argv) {
             samples[i].pivotX = samples[i].tipX = 80;
         }
         const auto shaken = mag::springOffsets(samples, 24, false, {});
-        if (shaken[0] != 0 || std::abs(shaken[4]) < 0.1f ||
-            std::abs(shaken.back()) > 0.001f) {
+        if (shaken[0] != 0 || std::abs(shaken[4]) < 0.1f || std::abs(shaken.back()) > 0.001f) {
             return 236;
         }
         for (float angle : shaken) {

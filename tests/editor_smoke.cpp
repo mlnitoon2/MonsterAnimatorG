@@ -286,8 +286,20 @@ int smokeTest(HWND w, const fs::path& fixture) {
         return 201;
     }
     const auto beforeBatch = snapshot();
-    // Group transform should rotate and resize both selected sprites, not just the caret.
+    // The interop fixture is a flipbook: only one of its two sprites exists
+    // at each frame. Give the group transform test two simultaneously visible
+    // authored poses, without modifying the shared fixture or later undo tests.
     {
+        auto originalFrame = model.frames.at(frameIndex);
+        for (auto target : selectedSpriteTargets()) {
+            if (!mag::poseAt(model, target, frameIndex)) {
+                std::optional<mag::Pose> pose;
+                for (std::size_t i = 0; i < model.frames.size() && !pose; ++i)
+                    pose = mag::poseAt(model, target, i);
+                if (!pose) return 251;
+                setPreviewPose(target, *pose);
+            }
+        }
         const auto poses = groupSpriteTransform(0.4f, 1.5f, 1.5f);
         if (poses.size() != 2) {
             return 241;
@@ -299,6 +311,7 @@ int smokeTest(HWND w, const fs::path& fixture) {
                 return 242;
             }
         }
+        model.frames.at(frameIndex) = std::move(originalFrame);
     }
     hideSelectedSprites();
     if (mag::poseAt(model, {false, 0}, frameIndex) || mag::poseAt(model, {false, 1}, frameIndex)) {

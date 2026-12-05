@@ -811,9 +811,12 @@ void createUI() {
     refreshRecent();
     button(Recrop, L"Re-crop");
     label(BoundsLabel, L"Bounds X / Y, width / height (pivot-local)");
-    edit(BoundsX, L"0"); edit(BoundsY, L"0");
-    edit(BoundsW, L"1"); edit(BoundsH, L"1");
-    button(BoundsApply, L"Set bounds"); button(BoundsReset, L"Auto bounds");
+    edit(BoundsX, L"0");
+    edit(BoundsY, L"0");
+    edit(BoundsW, L"1");
+    edit(BoundsH, L"1");
+    button(BoundsApply, L"Set bounds");
+    button(BoundsReset, L"Auto bounds");
     button(DefaultPose, L"Default pose");
     button(TrimExisting, L"Trim crop");
     label(LimitLabel, L"Rotation limits (deg)");

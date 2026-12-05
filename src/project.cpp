@@ -205,36 +205,49 @@ std::string uniqueClipName(const Project& p, std::string name) {
     }
 }
 std::uint32_t defaultPoseSource(const Project& p) {
-    for (std::uint32_t i = 0; i < p.clips.size(); ++i)
-        if (p.clips[i].name == defaultPoseName) return i;
-    for (std::uint32_t i = 0; i < p.clips.size(); ++i)
-        if (p.clips[i].name == "idle") return i;
+    for (std::uint32_t i = 0; i < p.clips.size(); ++i) {
+        if (p.clips[i].name == defaultPoseName) {
+            return i;
+        }
+    }
+    for (std::uint32_t i = 0; i < p.clips.size(); ++i) {
+        if (p.clips[i].name == "idle") {
+            return i;
+        }
+    }
     return p.active;
 }
 std::uint32_t ensureDefaultPose(Project& p) {
     auto index = defaultPoseSource(p);
-    if (p.clips.at(index).name == defaultPoseName) return index;
+    if (p.clips.at(index).name == defaultPoseName) {
+        return index;
+    }
     check(p.clips.size() < maxClips, "No room for default pose");
     auto c = p.clips.at(index);
     c.name = defaultPoseName;
     auto& a = c.animation;
     // Restore authored frame zero before snapshotting, so baked constraints are not doubled.
-    for (std::uint32_t i = 0; i < a.boneKeys.size(); ++i)
+    for (std::uint32_t i = 0; i < a.boneKeys.size(); ++i) {
         bakeTrack(a, {true, i}, a.boneKeys[i]);
-    for (std::uint32_t i = 0; i < a.spriteKeys.size(); ++i)
+    }
+    for (std::uint32_t i = 0; i < a.spriteKeys.size(); ++i) {
         bakeTrack(a, {false, i}, a.spriteKeys[i]);
+    }
     a.frames.resize(1);
     a.loop = false;
     a.boneKeys.clear();
     a.spriteKeys.clear();
-    for (std::uint32_t i = 0; i < a.bones.size(); ++i)
+    for (std::uint32_t i = 0; i < a.bones.size(); ++i) {
         a.boneKeys.push_back({{0, poseAt(a, {true, i}, 0)}});
-    for (std::uint32_t i = 0; i < a.sprites.size(); ++i)
+    }
+    for (std::uint32_t i = 0; i < a.sprites.size(); ++i) {
         a.spriteKeys.push_back({{0, poseAt(a, {false, i}, 0)}});
+    }
     for (auto it = c.ik.begin(); it != c.ik.end();) {
         auto key = it->second.find(0);
-        if (key == it->second.end() || !key->second) it = c.ik.erase(it);
-        else {
+        if (key == it->second.end() || !key->second) {
+            it = c.ik.erase(it);
+        } else {
             auto pose = key->second;
             it->second = KeyTrack{{0, pose}};
             ++it;
@@ -244,7 +257,9 @@ std::uint32_t ensureDefaultPose(Project& p) {
         mesh = sampleMesh(mesh, 0);
         mesh.deformationKeys.clear();
     }
-    for (auto& control : c.smart) control.keys = {{0, smartValue(control, 0)}};
+    for (auto& control : c.smart) {
+        control.keys = {{0, smartValue(control, 0)}};
+    }
     p.clips.push_back(std::move(c));
     return static_cast<std::uint32_t>(p.clips.size() - 1);
 }
@@ -749,7 +764,9 @@ Project decodeProject(std::span<const std::uint8_t> b) {
         for (unsigned i = 0; i < count; ++i) {
             auto name = bounds.str();
             SpriteBounds rect{};
-            for (auto& v : rect) v = std::bit_cast<float>(bounds.u32());
+            for (auto& v : rect) {
+                v = std::bit_cast<float>(bounds.u32());
+            }
             check(!p.spriteBounds.contains(name), "Duplicate sprite bounds");
             p.spriteBounds.emplace(std::move(name), rect);
         }

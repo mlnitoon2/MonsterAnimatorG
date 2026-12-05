@@ -170,10 +170,13 @@ void toggleDefaultPose() {
     if (project.clips.at(project.active).name == mag::defaultPoseName) {
         auto it = std::find_if(project.clips.begin(), project.clips.end(),
                                [&](const auto& c) { return c.name == previous; });
-        if (it == project.clips.end() || it->name == mag::defaultPoseName)
+        if (it == project.clips.end() || it->name == mag::defaultPoseName) {
             it = std::find_if(project.clips.begin(), project.clips.end(),
                               [](const auto& c) { return c.name != mag::defaultPoseName; });
-        if (it != project.clips.end()) switchClip(static_cast<std::uint32_t>(it - project.clips.begin()));
+        }
+        if (it != project.clips.end()) {
+            switchClip(static_cast<std::uint32_t>(it - project.clips.begin()));
+        }
         return;
     }
     previous = project.clips.at(project.active).name;
@@ -197,7 +200,8 @@ void addClip(bool duplicate) {
     project = savedProject();
     project.clips[project.active].sharedRig = true;
     auto c = project.clips[project.active];
-    c.name = mag::uniqueClipName(project, duplicate && c.name != mag::defaultPoseName ? c.name + "_copy" : "clip");
+    c.name = mag::uniqueClipName(
+        project, duplicate && c.name != mag::defaultPoseName ? c.name + "_copy" : "clip");
     if (!duplicate) {
         auto pose = c.animation.frames.at(frameIndex);
         auto frames = std::max(2u, c.animation.fps * 2);
@@ -240,7 +244,8 @@ void addClip(bool duplicate) {
 }
 void renameClip() {
     auto name = utf8(textOf(ClipName));
-    if (name == mag::defaultPoseName || project.clips[project.active].name == mag::defaultPoseName) {
+    if (name == mag::defaultPoseName ||
+        project.clips[project.active].name == mag::defaultPoseName) {
         throw std::runtime_error("Default pose cannot be renamed.");
     }
     if (name.empty() || name.size() > 1024) {
@@ -267,7 +272,8 @@ void renameClip() {
 }
 void removeClip() {
     if (project.clips.at(project.active).name == mag::defaultPoseName ||
-        std::count_if(project.clips.begin(), project.clips.end(), [](const auto& c) { return c.name != mag::defaultPoseName; }) < 2) {
+        std::count_if(project.clips.begin(), project.clips.end(),
+                      [](const auto& c) { return c.name != mag::defaultPoseName; }) < 2) {
         return;
     }
     if (MessageBoxW(mainWindow, L"Delete the selected clip?", L"Remove clip",
@@ -288,7 +294,9 @@ void appendClips() {
     }
     auto incoming = mag::importProject(path);
     std::erase_if(incoming.clips, [](const auto& c) { return c.name == mag::defaultPoseName; });
-    if (incoming.clips.empty()) return;
+    if (incoming.clips.empty()) {
+        return;
+    }
     incoming.active = 0;
     const auto removed = repairImportedKeys(incoming);
     if (project.clips.size() + incoming.clips.size() > 128) {
@@ -464,7 +472,9 @@ void applySettings() {
     status(std::to_wstring(count) + L" frames at " + std::to_wstring(fps) + L" FPS.");
 }
 void extendTimeline() {
-    if (project.clips.at(project.active).name == mag::defaultPoseName) return;
+    if (project.clips.at(project.active).name == mag::defaultPoseName) {
+        return;
+    }
     const auto count = std::min<std::size_t>(100000, model.frames.size() + model.fps);
     if (count == model.frames.size()) {
         return;
@@ -500,11 +510,19 @@ void exportBin() {
     auto saved = savedProject();
     mag::syncSharedRig(saved, saved.active);
     if (saved.clips[saved.active].name == mag::defaultPoseName) {
-        auto it = std::find_if(saved.clips.begin(), saved.clips.end(), [](const auto& c) { return c.name == "idle"; });
-        if (it == saved.clips.end()) it = std::find_if(saved.clips.begin(), saved.clips.end(), [](const auto& c) { return c.name != mag::defaultPoseName; });
-        if (it != saved.clips.end()) saved.active = static_cast<std::uint32_t>(it - saved.clips.begin());
+        auto it = std::find_if(saved.clips.begin(), saved.clips.end(),
+                               [](const auto& c) { return c.name == "idle"; });
+        if (it == saved.clips.end()) {
+            it = std::find_if(saved.clips.begin(), saved.clips.end(),
+                              [](const auto& c) { return c.name != mag::defaultPoseName; });
+        }
+        if (it != saved.clips.end()) {
+            saved.active = static_cast<std::uint32_t>(it - saved.clips.begin());
+        }
     }
-    if (saved.clips.size() < 128) mag::ensureDefaultPose(saved);
+    if (saved.clips.size() < 128) {
+        mag::ensureDefaultPose(saved);
+    }
     fs::path destination(path);
     auto temp = destination;
     temp += L".magtmp_" + std::to_wstring(GetCurrentProcessId());
@@ -522,7 +540,9 @@ void exportBin() {
     }
     projectDirectory = destination.parent_path();
     project.textureSources = saved.textureSources;
-    if (project.clips.size() < saved.clips.size()) project.clips.push_back(saved.clips.back());
+    if (project.clips.size() < saved.clips.size()) {
+        project.clips.push_back(saved.clips.back());
+    }
     refreshClips();
     addRecent(path);
     dirty = false;
@@ -605,7 +625,9 @@ INT_PTR CALLBACK maDialog(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
 } // namespace
 
 void exportMA() {
-    if (project.clips.at(project.active).name == mag::defaultPoseName) throw std::runtime_error("Select an animation to export to MA.");
+    if (project.clips.at(project.active).name == mag::defaultPoseName) {
+        throw std::runtime_error("Select an animation to export to MA.");
+    }
     if (model.atlases.empty() || model.sprites.empty()) {
         throw std::runtime_error("Import a spritesheet and create artwork before exporting to MA.");
     }

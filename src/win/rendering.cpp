@@ -96,10 +96,10 @@ static void renderCleanScaled(Graphics& g, const mag::Frame& frame, std::size_t 
         ImageAttributes attr;
         attr.SetColorMatrix(&cm);
         if (auto mesh = meshFor(s)) {
-            drawWeighted(g, frame, entry, mag::sampleMesh(*mesh, sampleIndex), bmp, attr, 0, 0, scale);
+            drawWeighted(g, frame, entry, mag::sampleMesh(*mesh, sampleIndex), bmp, attr, 0, 0,
+                         scale);
         } else {
-            Matrix m(t.a * scale, t.b * scale, t.c * scale, t.d * scale,
-                     t.x * scale, t.y * scale);
+            Matrix m(t.a * scale, t.b * scale, t.c * scale, t.d * scale, t.x * scale, t.y * scale);
             g.SetTransform(&m);
             g.DrawImage(bmp, RectF(-s.pivotX, -s.pivotY, float(s.crop.width), float(s.crop.height)),
                         float(s.crop.x), float(s.crop.y), float(s.crop.width), float(s.crop.height),
@@ -146,29 +146,33 @@ class GifProgress {
         wc.lpszClassName = L"MAG_GifProgress";
         wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
         wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
-        if (!RegisterClassW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
+        if (!RegisterClassW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
             throw std::runtime_error("Could not open export progress.");
+        }
         RECT owner{};
         GetWindowRect(mainWindow, &owner);
-        window = CreateWindowExW(WS_EX_DLGMODALFRAME, wc.lpszClassName, L"Export GIF",
-            WS_POPUP | WS_CAPTION | WS_SYSMENU,
-            (owner.left + owner.right - 360) / 2, (owner.top + owner.bottom - 150) / 2,
-            360, 150, mainWindow, nullptr, instance, this);
-        if (!window) throw std::runtime_error("Could not open export progress.");
-        label = CreateWindowW(L"STATIC", L"Preparing frames...", WS_CHILD | WS_VISIBLE,
-            16, 12, 310, 22, window, nullptr, instance, nullptr);
-        bar = CreateWindowW(PROGRESS_CLASSW, nullptr, WS_CHILD | WS_VISIBLE,
-            16, 40, 310, 18, window, nullptr, instance, nullptr);
-        auto cancel = CreateWindowW(L"BUTTON", L"Cancel", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-            244, 70, 82, 26, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(IDCANCEL)),
-            instance, nullptr);
+        window = CreateWindowExW(
+            WS_EX_DLGMODALFRAME, wc.lpszClassName, L"Export GIF",
+            WS_POPUP | WS_CAPTION | WS_SYSMENU, (owner.left + owner.right - 360) / 2,
+            (owner.top + owner.bottom - 150) / 2, 360, 150, mainWindow, nullptr, instance, this);
+        if (!window) {
+            throw std::runtime_error("Could not open export progress.");
+        }
+        label = CreateWindowW(L"STATIC", L"Preparing frames...", WS_CHILD | WS_VISIBLE, 16, 12, 310,
+                              22, window, nullptr, instance, nullptr);
+        bar = CreateWindowW(PROGRESS_CLASSW, nullptr, WS_CHILD | WS_VISIBLE, 16, 40, 310, 18,
+                            window, nullptr, instance, nullptr);
+        auto cancel = CreateWindowW(
+            L"BUTTON", L"Cancel", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 244, 70, 82, 26, window,
+            reinterpret_cast<HMENU>(static_cast<INT_PTR>(IDCANCEL)), instance, nullptr);
         if (!label || !bar || !cancel) {
             DestroyWindow(window);
             throw std::runtime_error("Could not create export controls.");
         }
         auto font = GetStockObject(DEFAULT_GUI_FONT);
-        for (auto child : {label, cancel})
+        for (auto child : {label, cancel}) {
             SendMessageW(child, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+        }
         SendMessageW(bar, PBM_SETRANGE32, 0, 1000);
         EnableWindow(mainWindow, FALSE);
         ShowWindow(window, SW_SHOW);
@@ -187,7 +191,11 @@ class GifProgress {
         // Do not dispatch editor commands/timers while sampling the live model.
         // Keep the modal progress window and every editor paint responsive.
         while (PeekMessageW(&msg, window, 0, 0, PM_REMOVE)) {
-            if (msg.message == WM_QUIT) { PostQuitMessage(static_cast<int>(msg.wParam)); cancelled = true; break; }
+            if (msg.message == WM_QUIT) {
+                PostQuitMessage(static_cast<int>(msg.wParam));
+                cancelled = true;
+                break;
+            }
             if (msg.message == WM_KEYDOWN && msg.wParam == VK_ESCAPE) {
                 SendMessageW(window, WM_CLOSE, 0, 0);
                 continue;
@@ -196,22 +204,32 @@ class GifProgress {
             DispatchMessageW(&msg);
         }
         while (PeekMessageW(&msg, mainWindow, WM_PAINT, WM_PAINT, PM_REMOVE)) {
-            if (msg.message == WM_QUIT) { PostQuitMessage(static_cast<int>(msg.wParam)); cancelled = true; break; }
+            if (msg.message == WM_QUIT) {
+                PostQuitMessage(static_cast<int>(msg.wParam));
+                cancelled = true;
+                break;
+            }
             DispatchMessageW(&msg);
         }
     }
     bool update(std::size_t done, std::size_t total) {
         pump();
-        if (cancelled) return false;
-        auto message = L"Exporting frame " + std::to_wstring(done) + L" / " + std::to_wstring(total);
+        if (cancelled) {
+            return false;
+        }
+        auto message =
+            L"Exporting frame " + std::to_wstring(done) + L" / " + std::to_wstring(total);
         SetWindowTextW(label, message.c_str());
         SendMessageW(bar, PBM_SETPOS, total ? done * 1000 / total : 1000, 0);
         return true;
     }
     bool wait(std::future<void>& job) {
-        if (!job.valid()) return !cancelled;
-        while (job.wait_for(std::chrono::milliseconds(12)) != std::future_status::ready)
+        if (!job.valid()) {
+            return !cancelled;
+        }
+        while (job.wait_for(std::chrono::milliseconds(12)) != std::future_status::ready) {
             pump();
+        }
         job.get();
         pump();
         return !cancelled;
@@ -219,8 +237,9 @@ class GifProgress {
 };
 
 bool exportFrames(const fs::path& output, bool gif, GifProgress* progress) {
-    if (!model.width || !model.height)
+    if (!model.width || !model.height) {
         throw std::runtime_error("Invalid canvas size.");
+    }
     // GIFs are previews: cap the longest side, keep aspect ratio and source timing.
     // PNG sequence exports remain at the original canvas resolution.
     constexpr unsigned gifMaxSide = 768;
@@ -228,18 +247,29 @@ bool exportFrames(const fs::path& output, bool gif, GifProgress* progress) {
     const float scale = gif && longest > gifMaxSide ? float(gifMaxSide) / longest : 1.0f;
     const unsigned width = std::max(1u, static_cast<unsigned>(std::ceil(model.width * scale)));
     const unsigned height = std::max(1u, static_cast<unsigned>(std::ceil(model.height * scale)));
-    if (std::uint64_t(width) * height > 64000000ull)
-        throw std::runtime_error("Image export exceeds 64 million pixels per frame; reduce canvas.");
-    for (const auto& sheet : sheets)
-        if (!sheet.bitmap) throw std::runtime_error("Load all referenced textures before image export.");
+    if (std::uint64_t(width) * height > 64000000ull) {
+        throw std::runtime_error(
+            "Image export exceeds 64 million pixels per frame; reduce canvas.");
+    }
+    for (const auto& sheet : sheets) {
+        if (!sheet.bitmap) {
+            throw std::runtime_error("Load all referenced textures before image export.");
+        }
+    }
     CLSID png{0x557cf406, 0x1a04, 0x11d3, {0x9a, 0x73, 0x00, 0x00, 0xf8, 0x1e, 0xf3, 0x2e}};
     std::unique_ptr<mag::GifWriter> writer;
-    if (gif) writer = std::make_unique<mag::GifWriter>(output, width, height, model.fps, model.loop);
+    if (gif) {
+        writer = std::make_unique<mag::GifWriter>(output, width, height, model.fps, model.loop);
+    }
     Bitmap bitmap(width, height, PixelFormat32bppARGB);
-    if (bitmap.GetLastStatus() != Ok) throw std::runtime_error("Could not allocate export frame.");
+    if (bitmap.GetLastStatus() != Ok) {
+        throw std::runtime_error("Could not allocate export frame.");
+    }
     std::future<void> pending; // destroyed (and joined) before writer on every exit
     for (std::size_t i = 0; i < model.frames.size(); ++i) {
-        if (progress && !progress->update(i, model.frames.size())) return false;
+        if (progress && !progress->update(i, model.frames.size())) {
+            return false;
+        }
         {
             Graphics g(&bitmap);
             g.Clear(Color(0, 0, 0, 0));
@@ -249,18 +279,23 @@ bool exportFrames(const fs::path& output, bool gif, GifProgress* progress) {
             std::vector<std::uint8_t> pixels(std::size_t(width) * height * 4);
             Rect r(0, 0, width, height);
             BitmapData bits{};
-            if (bitmap.LockBits(&r, ImageLockModeRead, PixelFormat32bppARGB, &bits) != Ok)
+            if (bitmap.LockBits(&r, ImageLockModeRead, PixelFormat32bppARGB, &bits) != Ok) {
                 throw std::runtime_error("Could not access rendered frame.");
-            for (unsigned y = 0; y < height; ++y)
+            }
+            for (unsigned y = 0; y < height; ++y) {
                 std::memcpy(pixels.data() + std::size_t(y) * width * 4,
-                            static_cast<const std::uint8_t*>(bits.Scan0) + std::ptrdiff_t(y) * bits.Stride,
+                            static_cast<const std::uint8_t*>(bits.Scan0) +
+                                std::ptrdiff_t(y) * bits.Stride,
                             std::size_t(width) * 4);
+            }
             bitmap.UnlockBits(&bits);
             if (progress) {
-                if (!progress->wait(pending)) return false;
-                pending = std::async(std::launch::async, [encoder = writer.get(), pixels = std::move(pixels)] {
-                    encoder->add(pixels);
-                });
+                if (!progress->wait(pending)) {
+                    return false;
+                }
+                pending = std::async(
+                    std::launch::async,
+                    [encoder = writer.get(), pixels = std::move(pixels)] { encoder->add(pixels); });
             } else {
                 writer->add(pixels);
             }
@@ -268,9 +303,15 @@ bool exportFrames(const fs::path& output, bool gif, GifProgress* progress) {
             throw std::runtime_error("PNG export failed.");
         }
     }
-    if (progress && !progress->wait(pending)) return false;
-    if (writer) writer->finish();
-    if (progress) progress->update(model.frames.size(), model.frames.size());
+    if (progress && !progress->wait(pending)) {
+        return false;
+    }
+    if (writer) {
+        writer->finish();
+    }
+    if (progress) {
+        progress->update(model.frames.size(), model.frames.size());
+    }
     return true;
 }
 } // namespace
@@ -525,14 +566,22 @@ void draw(HDC dc, HRGN invalid) {
         }
         if (!playing && preview == 0 && inspectorPage == 6 && spriteIndex >= 0) {
             for (const auto& entry : frame.sprites) {
-                if (entry.sprite != static_cast<std::uint32_t>(spriteIndex)) continue;
+                if (entry.sprite != static_cast<std::uint32_t>(spriteIndex)) {
+                    continue;
+                }
                 const auto& s = model.sprites[entry.sprite];
                 auto it = project.spriteBounds.find(s.name);
                 auto b = it == project.spriteBounds.end() ? mag::naturalBounds(s) : it->second;
                 auto t = transform(entry.pose);
-                if (s.bone != mag::noBone) t = compose(world[s.bone], t);
-                Matrix m(t.a * scale, t.b * scale, t.c * scale, t.d * scale, r.X + t.x * scale, r.Y + t.y * scale);
-                PointF pts[] = {{b[0], b[1]}, {b[0] + b[2], b[1]}, {b[0] + b[2], b[1] + b[3]}, {b[0], b[1] + b[3]}};
+                if (s.bone != mag::noBone) {
+                    t = compose(world[s.bone], t);
+                }
+                Matrix m(t.a * scale, t.b * scale, t.c * scale, t.d * scale, r.X + t.x * scale,
+                         r.Y + t.y * scale);
+                PointF pts[] = {{b[0], b[1]},
+                                {b[0] + b[2], b[1]},
+                                {b[0] + b[2], b[1] + b[3]},
+                                {b[0], b[1] + b[3]}};
                 m.TransformPoints(pts, 4);
                 Pen boundsPen(Color(255, 125, 255, 125), 2);
                 boundsPen.SetDashStyle(DashStyleDash);

@@ -406,13 +406,22 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             case BoundsApply:
             case BoundsReset: {
                 auto target = selectedTarget();
-                if (!target || target->bone) break;
+                if (!target || target->bone) {
+                    break;
+                }
                 const auto name = model.sprites[target->index].name;
                 mag::SpriteBounds rect{};
-                if (id == BoundsApply) rect = {fieldFloat(BoundsX, -1000000, 1000000), fieldFloat(BoundsY, -1000000, 1000000), fieldFloat(BoundsW, .01f, 1000000), fieldFloat(BoundsH, .01f, 1000000)};
+                if (id == BoundsApply) {
+                    rect = {fieldFloat(BoundsX, -1000000, 1000000),
+                            fieldFloat(BoundsY, -1000000, 1000000),
+                            fieldFloat(BoundsW, .01f, 1000000), fieldFloat(BoundsH, .01f, 1000000)};
+                }
                 remember();
-                if (id == BoundsReset) project.spriteBounds.erase(name);
-                else project.spriteBounds[name] = rect;
+                if (id == BoundsReset) {
+                    project.spriteBounds.erase(name);
+                } else {
+                    project.spriteBounds[name] = rect;
+                }
                 dirty = true;
                 refreshInspector();
                 repaint();

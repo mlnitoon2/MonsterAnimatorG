@@ -171,8 +171,7 @@ void beginDope(POINT p) {
                   frame <= std::max(dopeFirstFrame, dopeLastFrame);
     if (dialRow(row)) {
         const bool selecting = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
-        dopeMoving = p.x >= dopeView.left + 122 && !selecting &&
-                     (isDialKey(row, frame) || inside);
+        dopeMoving = p.x >= dopeView.left + 122 && !selecting && (isDialKey(row, frame) || inside);
         dopeDelta = 0;
         if (!dopeMoving || !inside) {
             dopeFirstRow = dopeLastRow = row;
@@ -204,8 +203,7 @@ void beginDope(POINT p) {
         }
     }
     bool selecting = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
-    dopeMoving = p.x >= dopeView.left + 122 && !selecting &&
-                 (onKey || inside);
+    dopeMoving = p.x >= dopeView.left + 122 && !selecting && (onKey || inside);
     dopeDelta = 0;
     if (dopeMoving) {
         if (!inside) {

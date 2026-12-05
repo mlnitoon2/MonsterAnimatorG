@@ -294,9 +294,12 @@ int smokeTest(HWND w, const fs::path& fixture) {
         for (auto target : selectedSpriteTargets()) {
             if (!mag::poseAt(model, target, frameIndex)) {
                 std::optional<mag::Pose> pose;
-                for (std::size_t i = 0; i < model.frames.size() && !pose; ++i)
+                for (std::size_t i = 0; i < model.frames.size() && !pose; ++i) {
                     pose = mag::poseAt(model, target, i);
-                if (!pose) return 251;
+                }
+                if (!pose) {
+                    return 251;
+                }
                 setPreviewPose(target, *pose);
             }
         }
@@ -643,18 +646,23 @@ int smokeTest(HWND w, const fs::path& fixture) {
     refreshTimeline();
     const auto moveBefore = model.frames[30].bones;
     auto moveBox = transformBox(previewFrame(30), rigRect());
-    if (!moveBox) return 245;
+    if (!moveBox) {
+        return 245;
+    }
     POINT movePoint{LONG(std::lround(moveBox->center.X)), LONG(std::lround(moveBox->center.Y))};
-    if (!beginDrag(movePoint) || !dragTarget || !dragTarget->bone ||
-        dragTarget->index != 2 || (dragTransform != 0 && dragTransform != 3)) return 246;
+    if (!beginDrag(movePoint) || !dragTarget || !dragTarget->bone || dragTarget->index != 2 ||
+        (dragTransform != 0 && dragTransform != 3)) {
+        return 246;
+    }
     moveDrag({movePoint.x + 22, movePoint.y + 9});
     finishDrag(true);
     ReleaseCapture();
     const auto& moveAfter = model.frames[30].bones;
     if (std::hypot(moveAfter[2].x - moveBefore[2].x, moveAfter[2].y - moveBefore[2].y) < 1 ||
-        moveAfter[2].rotation != moveBefore[2].rotation ||
-        moveAfter[0].x != moveBefore[0].x || moveAfter[0].y != moveBefore[0].y ||
-        moveAfter[0].rotation != moveBefore[0].rotation) return 247;
+        moveAfter[2].rotation != moveBefore[2].rotation || moveAfter[0].x != moveBefore[0].x ||
+        moveAfter[0].y != moveBefore[0].y || moveAfter[0].rotation != moveBefore[0].rotation) {
+        return 247;
+    }
     restoreHistory(false);
     SendDlgItemMessageW(w, GizmoMode, CB_SETCURSEL, 0, 0);
     boneIndex = 0;
@@ -757,23 +765,27 @@ int smokeTest(HWND w, const fs::path& fixture) {
         refreshTimeline();
         SendDlgItemMessageW(w, SelectionFilter, CB_SETCURSEL, 1, 0);
         auto dialBox = transformBox(previewFrame(30), rigRect());
-        if (!dialBox || mag::poseAt(model, {false, 0}, 30)) return 248;
+        if (!dialBox || mag::poseAt(model, {false, 0}, 30)) {
+            return 248;
+        }
         POINT dialPoint{LONG(std::lround(dialBox->center.X)), LONG(std::lround(dialBox->center.Y))};
-        if (!beginDrag(dialPoint) || !dragTarget || dragTarget->bone || dragTarget->index != 0)
+        if (!beginDrag(dialPoint) || !dragTarget || dragTarget->bone || dragTarget->index != 0) {
             return 249;
+        }
         moveDrag({dialPoint.x + 20, dialPoint.y + 5});
         finishDrag(true);
         ReleaseCapture();
         auto authored = mag::poseAt(model, {false, 0}, 30);
         auto evaluated = previewFrame(30);
         auto visible = std::find_if(evaluated.sprites.begin(), evaluated.sprites.end(),
-                                   [](const auto& e) { return e.sprite == 0; });
+                                    [](const auto& e) { return e.sprite == 0; });
         if (!authored || visible == evaluated.sprites.end() ||
             std::hypot(authored->x - reference.x, authored->y - reference.y) < 1 ||
             std::abs(visible->pose.x - authored->x - 12) > 0.01f ||
             std::abs(visible->pose.scaleX - authored->scaleX * 1.25f) > 0.01f ||
-            visible->pose.opacity <= 0 || authored->opacity != 0)
+            visible->pose.opacity <= 0 || authored->opacity != 0) {
             return 250;
+        }
         restoreHistory(false);
         smartControls() = std::move(originalControls);
         spriteKeys[0] = std::move(originalTrack);
@@ -1016,15 +1028,15 @@ int smokeTest(HWND w, const fs::path& fixture) {
         dopeLastFrame = 58;
         frameIndex = 58;
         beginDope({txAt(58), dopeView.top + 57});
-        if (!dopeMoving || dopeFirstRow != 0 || dopeLastRow != 1 ||
-            dopeFirstFrame != 55 || dopeLastFrame != 58) {
+        if (!dopeMoving || dopeFirstRow != 0 || dopeLastRow != 1 || dopeFirstFrame != 55 ||
+            dopeLastFrame != 58) {
             return 243;
         }
         moveDope({txAt(61), dopeView.top + 57});
         finishDope();
         ReleaseCapture();
-        if (!boneKeys[0].contains(61) || !boneKeys[1].contains(58) ||
-            dopeFirstFrame != 58 || dopeLastFrame != 61) {
+        if (!boneKeys[0].contains(61) || !boneKeys[1].contains(58) || dopeFirstFrame != 58 ||
+            dopeLastFrame != 61) {
             return 244;
         }
     }

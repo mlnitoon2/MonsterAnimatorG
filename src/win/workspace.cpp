@@ -162,7 +162,10 @@ void refreshClips() {
     set(ClipName, wide(project.clips.at(project.active).name));
     const bool rest = project.clips.at(project.active).name == mag::defaultPoseName;
     set(DefaultPose, rest ? L"Back to anim" : L"Default pose");
-    EnableWindow(GetDlgItem(mainWindow, RemoveClip), !rest && std::count_if(project.clips.begin(), project.clips.end(), [](const auto& c) { return c.name != mag::defaultPoseName; }) > 1);
+    EnableWindow(
+        GetDlgItem(mainWindow, RemoveClip),
+        !rest && std::count_if(project.clips.begin(), project.clips.end(),
+                               [](const auto& c) { return c.name != mag::defaultPoseName; }) > 1);
     EnableWindow(GetDlgItem(mainWindow, RenameClip), !rest);
     EnableWindow(GetDlgItem(mainWindow, ClipName), !rest);
     EnableWindow(GetDlgItem(mainWindow, FrameCount), !rest);

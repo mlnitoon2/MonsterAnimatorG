@@ -14,7 +14,9 @@ struct Bin {
     std::uint64_t count = 0;
     std::array<std::uint64_t, 3> sum{};
     RGB average{};
-    const RGB& color() const { return average; }
+    const RGB& color() const {
+        return average;
+    }
 };
 unsigned rgb(const std::uint8_t* p) {
     return (unsigned(p[2]) << 16) | (unsigned(p[1]) << 8) | p[0];
@@ -101,8 +103,9 @@ Palette makePalette(std::span<const std::uint8_t> p, unsigned width, unsigned le
     for (unsigned i = 0; i < bins.size(); ++i) {
         if (bins[i].count) {
             auto& bin = bins[i];
-            for (unsigned k = 0; k < 3; ++k)
+            for (unsigned k = 0; k < 3; ++k) {
                 bin.average[k] = static_cast<unsigned>(bin.sum[k] / bin.count);
+            }
             ids.push_back(i);
         }
     }
@@ -314,8 +317,9 @@ void GifWriter::add(std::span<const std::uint8_t> p) {
             }
             const unsigned key = static_cast<unsigned>(prefix) * 256 + c;
             unsigned slot = (key * 2654435761u) >> 19;
-            while (dictionary[slot] && keys[slot] != key)
+            while (dictionary[slot] && keys[slot] != key) {
                 slot = (slot + 1) & (hashSize - 1);
+            }
             if (dictionary[slot]) {
                 prefix = dictionary[slot];
                 continue;

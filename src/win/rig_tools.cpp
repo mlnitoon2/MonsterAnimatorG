@@ -149,7 +149,24 @@ struct SpringDialogOptions {
     float frequency = 4, damping = 0.35f, limit = 40, length = 40, direction = -90;
 };
 constexpr int springFrequency = 410, springDamping = 411, springLimit = 412, springLength = 413,
-              springDirection = 414;
+              springDirection = 414, springPreset = 415;
+struct SpringPreset {
+    const wchar_t* name;
+    float frequency, damping, limit;
+};
+constexpr SpringPreset springPresets[] = {
+    {L"Balanced / custom", 4.0f, 0.35f, 40},
+    {L"Leaf (light and floppy)", 4.0f, 0.25f, 45},
+    {L"Antenna (quick wobble)", 6.5f, 0.20f, 35},
+    {L"Ear (soft flap)", 3.5f, 0.40f, 50},
+    {L"Tail (slow sway)", 2.2f, 0.35f, 55},
+    {L"Hair / tuft", 5.0f, 0.30f, 40},
+    {L"Feather", 5.5f, 0.22f, 45},
+    {L"Tentacle / vine", 2.8f, 0.25f, 65},
+    {L"Loose limb", 2.5f, 0.48f, 55},
+    {L"Dangling accessory", 3.0f, 0.18f, 70},
+    {L"Heavy / stiff part", 7.0f, 0.75f, 15},
+};
 INT_PTR CALLBACK springDialog(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == WM_INITDIALOG) {
         SetWindowLongPtrW(w, DWLP_USER, lp);
@@ -173,16 +190,34 @@ INT_PTR CALLBACK springDialog(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         };
         control(L"STATIC", L"Add follow-through to the selected bone using its animated motion.", 0,
                 8, 6, 240, 22, -1);
-        field(L"Stiffness (frequency, Hz)", springFrequency, options->frequency, 32);
-        field(L"Damping (lower = more bounce)", springDamping, options->damping, 50);
-        field(L"Maximum swing (degrees)", springLimit, options->limit, 68);
-        field(L"Virtual tip length (pixels)", springLength, options->length, 86);
-        field(L"Tip direction (0 right, -90 up)", springDirection, options->direction, 104);
+        control(L"STATIC", L"Motion preset", 0, 8, 33, 65, 12, -1);
+        control(L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL,
+                78, 30, 170, 150, springPreset);
+        for (const auto& preset : springPresets) {
+            SendDlgItemMessageW(w, springPreset, CB_ADDSTRING, 0,
+                                reinterpret_cast<LPARAM>(preset.name));
+        }
+        SendDlgItemMessageW(w, springPreset, CB_SETCURSEL, 0, 0);
+        field(L"Stiffness (frequency, Hz)", springFrequency, options->frequency, 54);
+        field(L"Damping (lower = more bounce)", springDamping, options->damping, 72);
+        field(L"Maximum swing (degrees)", springLimit, options->limit, 90);
+        field(L"Virtual tip length (pixels)", springLength, options->length, 108);
+        field(L"Tip direction (0 right, -90 up)", springDirection, options->direction, 126);
         control(L"STATIC",
                 L"Bakes editable rotation keys across this clip. Undo to try new settings.", 0, 8,
-                125, 240, 24, -1);
-        control(L"BUTTON", L"Bake physics", WS_TABSTOP | BS_DEFPUSHBUTTON, 108, 152, 74, 17, IDOK);
-        control(L"BUTTON", L"Cancel", WS_TABSTOP | BS_PUSHBUTTON, 188, 152, 60, 17, IDCANCEL);
+                147, 240, 24, -1);
+        control(L"BUTTON", L"Bake physics", WS_TABSTOP | BS_DEFPUSHBUTTON, 108, 174, 74, 17, IDOK);
+        control(L"BUTTON", L"Cancel", WS_TABSTOP | BS_PUSHBUTTON, 188, 174, 60, 17, IDCANCEL);
+        return TRUE;
+    }
+    if (msg == WM_COMMAND && LOWORD(wp) == springPreset && HIWORD(wp) == CBN_SELCHANGE) {
+        const auto selected = SendDlgItemMessageW(w, springPreset, CB_GETCURSEL, 0, 0);
+        if (selected >= 0 && selected < static_cast<LRESULT>(std::size(springPresets))) {
+            const auto& preset = springPresets[selected];
+            SetDlgItemTextW(w, springFrequency, decimal(preset.frequency).c_str());
+            SetDlgItemTextW(w, springDamping, decimal(preset.damping).c_str());
+            SetDlgItemTextW(w, springLimit, decimal(preset.limit).c_str());
+        }
         return TRUE;
     }
     if (msg == WM_COMMAND && LOWORD(wp) == IDOK) {
@@ -267,7 +302,7 @@ void bakeSpringPhysics() {
     } t{};
     t.dialog.style = WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_MODALFRAME | DS_CENTER;
     t.dialog.cx = 256;
-    t.dialog.cy = 178;
+    t.dialog.cy = 200;
     const auto choice = DialogBoxIndirectParamW(GetModuleHandleW(nullptr), &t.dialog, mainWindow,
                                                 springDialog, reinterpret_cast<LPARAM>(&options));
     if (choice != IDOK) {

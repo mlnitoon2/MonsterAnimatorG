@@ -211,3 +211,5 @@ You can change shortcuts under **Edit → Keyboard shortcuts**.
 | An exported MA animation looks different | Check the asset ID, bounds, and any complex bends or squash/stretch. |
 
 **Most importantly: save often, start with a simple rig, and animate in small steps.** A few well-placed keyframes can make a character feel more alive than dozens of unnecessary ones.
+
+Spring physics has a **Motion preset** dropdown with Leaf, Antenna, Ear, Tail, Hair / tuft, Feather, Tentacle / vine, Loose limb, Dangling accessory and Heavy / stiff part options. Presets fill stiffness, damping and maximum swing while preserving the rig's virtual tip length and direction. All values remain editable.

@@ -1,6 +1,8 @@
 #include "editor_internal.hpp"
 
 namespace magwin {
+// Store a stable source name for direct key/range copies across animation clips.
+static std::string singleClipboardName;
 static void writeKeyWithoutHistory(mag::Target target, std::optional<mag::Pose> pose) {
     auto& keys = track(target);
     // Both adjacent segments must use the spline, not just the newly written key.
@@ -169,14 +171,11 @@ void copyRange() {
     if (first == last && copied.contains(0)) {
         clipboardSpriteSize = spriteVisualSize(*target, first - 1, copied.at(0));
     }
-    // Keep the source track name so a clip switch can resolve it without a selection.
-    clipboardSingleRow = true;
-    dopeClipboard.push_back({*target, std::move(copied),
-                             target->bone ? model.bones[target->index].name
-                                          : model.sprites[target->index].name,
-                             {}, {}, clipboardSpriteSize});
-    clipboardSpriteSize.reset();
-    refreshInspector();
+    keyClipboard = std::move(copied);
+    clipboardBone = target->bone;
+    singleClipboardName = target->bone ? model.bones[target->index].name
+                                      : model.sprites[target->index].name;
+    EnableWindow(GetDlgItem(mainWindow, PasteKeys), TRUE);
     status(L"Range copied.");
 }
 void swapSprite() {
@@ -310,22 +309,29 @@ void copySelection(bool all) {
     if (!all && copied.contains(0)) {
         clipboardSpriteSize = spriteVisualSize(*target, frameIndex, copied.at(0));
     }
-    const auto count = copied.size();
-    clipboardSingleRow = true;
-    dopeClipboard.push_back({*target, std::move(copied),
-                             target->bone ? model.bones[target->index].name
-                                          : model.sprites[target->index].name,
-                             {}, {}, clipboardSpriteSize});
-    clipboardSpriteSize.reset();
-    refreshInspector();
-    status(L"Copied " + std::to_wstring(count) + L" keys.");
+    clipboardBone = target->bone;
+    singleClipboardName = target->bone ? model.bones[target->index].name
+                                      : model.sprites[target->index].name;
+    keyClipboard = std::move(copied);
+    EnableWindow(GetDlgItem(mainWindow, PasteKeys), TRUE);
+    status(L"Copied " + std::to_wstring(keyClipboard.size()) + L" keys.");
 }
 void pasteSelection() {
     if (!dopeClipboard.empty()) {
         pasteDope();
         return;
     }
-    const auto target = selectedTarget();
+    auto target = selectedTarget();
+    if (!keyClipboard.empty() && (!target || target->bone != clipboardBone)) {
+        const auto count = clipboardBone ? model.bones.size() : model.sprites.size();
+        for (std::uint32_t i = 0; i < count; ++i) {
+            if ((clipboardBone ? model.bones[i].name : model.sprites[i].name) ==
+                singleClipboardName) {
+                target = mag::Target{clipboardBone, i};
+                break;
+            }
+        }
+    }
     if (!target || keyClipboard.empty() || clipboardBone != target->bone) {
         status(L"Select a compatible bone or sprite track to paste.");
         return;
@@ -335,7 +341,7 @@ void pasteSelection() {
         status(L"Extend timeline first.");
         return;
     }
-    auto targets = selectedSpriteTargets();
+    auto targets = clipboardBone ? std::vector<mag::Target>{} : selectedSpriteTargets();
     if (targets.empty()) {
         targets.push_back(*target);
     }

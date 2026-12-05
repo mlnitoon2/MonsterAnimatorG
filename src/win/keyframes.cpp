@@ -245,7 +245,7 @@ void applyGroup() {
 }
 void copySelection(bool all) {
     if (!all && timelineContext && dopeFirstRow >= 0 && dopeLastRow >= 0) {
-        copyDope();
+        copyDope(true);
         return;
     }
     // A new copy always replaces both clipboard representations, even when empty.

@@ -605,6 +605,27 @@ int main(int argc, char** argv) {
         std::abs(far.middle.rotation) > 0.001f) {
         return 36;
     }
+    {
+        // Stretchable arms follow a distant target without scaling the upper segment.
+        mag::Animation stretch;
+        stretch.bones = {{"upper", mag::noBone}, {"lower", 0}, {"grip [Stretch IK]", 1}};
+        stretch.frames = {{{mag::Pose{}, mag::Pose{2, -10}, mag::Pose{-1, -10}}, {}}};
+        for (const auto target : {mag::Pose{8, -35}, mag::Pose{4, -15}}) {
+            for (bool reverse : {false, true}) {
+                auto pin = target;
+                pin.opacity = reverse ? 1.0f : 0.0f;
+                auto solved = mag::constrainedFrame(stretch, 0, {{2, {{0, pin}}}});
+                auto end = mag::footTarget(stretch, solved, 2);
+                if (std::hypot(end.x - target.x, end.y - target.y) > 0.002f ||
+                    solved.bones[0].scaleX != 1 || solved.bones[0].scaleY != 1 ||
+                    solved.bones[1].scaleX != 1 ||
+                    (target.y < -20 ? solved.bones[1].scaleY <= 1
+                                    : solved.bones[1].scaleY != 1)) {
+                    return 231;
+                }
+            }
+        }
+    }
     // Marked chains solve all joints, but the master and end-joint rotation stay authored.
     {
         mag::Animation neck;

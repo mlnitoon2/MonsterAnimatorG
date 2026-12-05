@@ -831,6 +831,21 @@ static IKResult solveFrame(const Animation& a, const Frame& f, std::uint32_t tip
     double l1 = std::hypot(ax, ay), l2 = std::hypot(bx, by);
     check(l1 > 1e-5 && l2 > 1e-5, "IK bones must have nonzero lengths");
     double distance = std::hypot(x, y);
+    // Opt-in stretch for two-link arm chains. Keep the upper joint (and sleeve)
+    // at its authored scale; extend the lower joint along its dominant axis.
+    if (a.bones[tip].name.ends_with(" [Stretch IK]") && distance > l1 + l2) {
+        const double needed = distance - l1;
+        if (std::abs(by) >= std::abs(bx)) {
+            q.scaleY *= static_cast<float>(std::sqrt(std::max(0.0, needed * needed - bx * bx)) /
+                                           std::abs(by));
+            by = e.y * q.scaleY * p.scaleX;
+        } else {
+            q.scaleX *= static_cast<float>(std::sqrt(std::max(0.0, needed * needed - by * by)) /
+                                           std::abs(bx));
+            bx = e.x * q.scaleX * p.scaleX;
+        }
+        l2 = std::hypot(bx, by);
+    }
     double clamped = std::clamp(distance, std::abs(l1 - l2), l1 + l2);
     double bend =
         std::acos(std::clamp((clamped * clamped - l1 * l1 - l2 * l2) / (2 * l1 * l2), -1.0, 1.0));

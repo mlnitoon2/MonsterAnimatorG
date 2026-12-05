@@ -108,7 +108,9 @@ void layout(int w, int h) {
                                                  : L"CANVAS / Add independent bones")
                   : ikMode ? L"CANVAS / Place IK target"
                   : rigOffsets() ? L"RIG OFFSETS / Adjust joints and artwork"
-                                 : L"POSE / Drag limb to rotate; root to move");
+                  : SendDlgItemMessageW(mainWindow, GizmoMode, CB_GETCURSEL, 0, 0) == 4
+                      ? L"MOVE / Drag any joint or sprite; Shift locks axis"
+                      : L"POSE / Rotate limbs; choose Move to translate joints");
     set(ShowSheet, showSheet ? L"Hide sheet" : L"Show sheet");
     int sy = top + 26 + sheetHeight + (showSheet ? 8 : 0), bw = (browser - 8) / 3;
     p(SceneTextures, bx, sy, bw, 26);
@@ -846,7 +848,7 @@ void createUI() {
     SendDlgItemMessageW(mainWindow, SquashSlider, TBM_SETRANGE, TRUE, MAKELPARAM(80, 125));
     SendDlgItemMessageW(mainWindow, SquashSlider, TBM_SETPOS, TRUE, 100);
     add(GizmoMode, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP);
-    for (auto n : {L"Pose", L"Rotate", L"Scale", L"Rig offsets"}) {
+    for (auto n : {L"Pose", L"Rotate", L"Scale", L"Rig offsets", L"Move"}) {
         SendDlgItemMessageW(mainWindow, GizmoMode, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(n));
     }
     SendDlgItemMessageW(mainWindow, GizmoMode, CB_SETCURSEL, 0, 0);

@@ -1040,6 +1040,37 @@ int smokeTest(HWND w, const fs::path& fixture) {
             return 244;
         }
     }
+    // Select non-adjacent diamonds on different tracks, preserving an
+    // unselected key between them and the selected keys' relative timing.
+    {
+        clearTimelineSelection();
+        auto pose0 = model.frames[0].bones[0];
+        auto pose1 = model.frames[0].bones[1];
+        boneKeys[0][10] = pose0;
+        boneKeys[0][14] = pose0;
+        boneKeys[0][20] = pose0;
+        boneKeys[1][24] = pose1;
+        boneKeys[0].curves[10] = {mag::Ease::Hold};
+        mag::bakeTrack(model, {true, 0}, boneKeys[0]);
+        mag::bakeTrack(model, {true, 1}, boneKeys[1]);
+        const int y0 = dopeView.top + 57, y1 = y0 + 21;
+        for (const auto p : {POINT{txAt(10), y0}, POINT{txAt(20), y0}, POINT{txAt(24), y1}}) {
+            beginDope(p, true);
+            finishDope();
+            ReleaseCapture();
+        }
+        beginDope({txAt(20), y0});
+        if (!dopeMoving) return 252;
+        moveDope({txAt(22), y0});
+        finishDope();
+        ReleaseCapture();
+        if (boneKeys[0].contains(10) || boneKeys[0].contains(20) ||
+            boneKeys[1].contains(24) || !boneKeys[0].contains(12) ||
+            !boneKeys[0].contains(14) || !boneKeys[0].contains(22) ||
+            !boneKeys[1].contains(26) || boneKeys[0].curve(12).ease != mag::Ease::Hold)
+            return 253;
+        clearTimelineSelection();
+    }
     // Long clips do not automatically compress the entire timeline to fit.
     dopeSpan = 0;
     model.frames.resize(600, model.frames.back());

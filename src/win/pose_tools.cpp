@@ -6,9 +6,73 @@ struct BatchDrag {
     mag::Target target;
     mag::Pose original, preview;
     Affine parent;
+    mag::Pose shown;
+    bool wasHidden = false;
 };
 std::vector<BatchDrag> batchDrag;
 PointF batchCenter, batchStart, batchHandle, batchAnchor;
+PointF moveStart;
+int moveLock = 0;
+std::optional<mag::Target> pendingShiftToggle;
+bool movedSinceDown = false;
+mag::Pose dragShown;
+bool dragWasHidden = false;
+
+// A visibility dial may create a sprite absent from the authored frame. Use
+// the same reference pose that applySmart uses, with zero base opacity so the
+// sprite remains hidden when its reveal dial is neutral.
+std::optional<mag::Pose> editablePose(mag::Target target, const mag::Pose& shown) {
+    if (auto base = mag::poseAt(model, target, frameIndex)) return base;
+    if (target.bone) return {};
+    for (const auto& control : smartControls()) {
+        for (const auto& effect : control.effects) {
+            if (!effect.bone && effect.target == model.sprites[target.index].name &&
+                (effect.visibility == 1 || effect.visibility == 3)) {
+                auto base = effect.reference;
+                base.opacity = 0;
+                return base;
+            }
+        }
+    }
+    return {};
+}
+// Convert the manipulation of the evaluated pose back to authored channels.
+// Smart actions add translation/rotation and multiply scale; do not bake them
+// a second time into the key.
+mag::Pose authoredPose(const mag::Pose& base, const mag::Pose& shown, const mag::Pose& desired) {
+    auto p = base;
+    p.x += desired.x - shown.x;
+    p.y += desired.y - shown.y;
+    p.rotation += desired.rotation - shown.rotation;
+    if (std::abs(shown.scaleX) > 1e-6f) p.scaleX *= desired.scaleX / shown.scaleX;
+    if (std::abs(shown.scaleY) > 1e-6f) p.scaleY *= desired.scaleY / shown.scaleY;
+    return p;
+}
+void restoreDragPose(mag::Target target, const mag::Pose& base, bool wasHidden) {
+    if (wasHidden && !target.bone) {
+        std::erase_if(model.frames[frameIndex].sprites, [&](const auto& e) { return e.sprite == target.index; });
+    } else {
+        setPreviewPose(target, base);
+    }
+}
+void toggleArtwork(mag::Target picked) {
+    auto list = GetDlgItem(mainWindow, SpriteList);
+    const auto row = static_cast<int>(model.sprites.size()) - 1 - static_cast<int>(picked.index);
+    if (renameBone) SendMessageW(list, LB_SETSEL, FALSE, -1);
+    renameBone = false;
+    const bool wasSelected = SendMessageW(list, LB_GETSEL, row, 0) > 0;
+    SendMessageW(list, LB_SETSEL, !wasSelected, row);
+    SendMessageW(list, LB_SETCARETINDEX, row, FALSE);
+    const auto primary = selection(SpriteList);
+    spriteIndex = primary < 0 ? -1 : static_cast<int>(model.sprites.size()) - 1 - primary;
+    if (spriteIndex >= 0) {
+        atlasIndex = model.sprites[spriteIndex].atlas;
+        set(NameField, wide(model.sprites[spriteIndex].name));
+    } else set(NameField, L"");
+    if (scenePage != 1) { scenePage = 1; relayout(); }
+    refreshLists();
+    refreshTimeline();
+}
 
 struct GroupBounds {
     float left, top, right, bottom;
@@ -51,23 +115,16 @@ std::vector<BatchDrag> groupEntries(const mag::Frame& frame,
     auto joints = worldBones(frame);
     std::vector<BatchDrag> entries;
     for (auto target : targets) {
-        auto original = mag::poseAt(model, target, frameIndex);
-        if (!original) {
-            continue;
-        }
-        const auto& s = model.sprites[target.index];
-        Affine parent = s.bone == mag::noBone ? Affine{} : joints[s.bone];
-        // Include translation-only preview offsets (e.g. a ground-follow sprite).
-        auto shown = std::find_if(frame.sprites.begin(), frame.sprites.end(),
-                                  [&](const auto& e) { return e.sprite == target.index; });
-        if (shown != frame.sprites.end()) {
-            auto displayed = parent.apply(shown->pose.x, shown->pose.y);
-            auto authored = parent.apply(original->x, original->y);
-            parent.x += displayed.X - authored.X;
-            parent.y += displayed.Y - authored.Y;
-        }
+        const auto shown = std::find_if(frame.sprites.begin(), frame.sprites.end(),
+                                       [&](const auto& e) { return e.sprite == target.index; });
+        if (shown == frame.sprites.end()) continue;
+        const bool hidden = !mag::poseAt(model, target, frameIndex);
+        auto original = editablePose(target, shown->pose);
+        if (!original) continue;
+        const auto& sprite = model.sprites[target.index];
+        Affine parent = sprite.bone == mag::noBone ? Affine{} : joints[sprite.bone];
         if (std::abs(parent.a * parent.d - parent.b * parent.c) > 1e-6f) {
-            entries.push_back({target, *original, *original, parent});
+            entries.push_back({target, *original, *original, parent, shown->pose, hidden});
         }
     }
     return entries;
@@ -79,15 +136,15 @@ mag::Pose groupPose(const BatchDrag& e, PointF pivot, float angle, float sx, flo
     }
     const float co = std::cos(angle), si = std::sin(angle);
     const Affine g{co * sx, si * sx, -si * sy, co * sy, 0, 0};
-    auto world = compose(e.parent, transform(e.original));
+    auto world = compose(e.parent, transform(e.shown));
     const auto offset = g.apply(world.x - pivot.X, world.y - pivot.Y);
     auto local = e.parent.inverse(pivot.X + offset.X + translation.X,
                                   pivot.Y + offset.Y + translation.Y);
-    auto result = e.original;
+    auto result = e.shown;
     result.x = local.X;
     result.y = local.Y;
     if (angle == 0 && sx == 1 && sy == 1) {
-        return result;
+        return authoredPose(e.original, e.shown, result);
     }
     // Convert transformed world axes back into each sprite's parent coordinates.
     // Pose has no shear channel; preserve X orientation and signed area for a
@@ -96,16 +153,16 @@ mag::Pose groupPose(const BatchDrag& e, PointF pivot, float angle, float sx, flo
     const auto ox = e.parent.inverse(e.parent.x + x.X, e.parent.y + x.Y);
     const auto oy = e.parent.inverse(e.parent.x + y.X, e.parent.y + y.Y);
     const float length = std::hypot(ox.X, ox.Y);
-    const float sign = std::copysign(1.0f, e.original.scaleX);
+    const float sign = std::copysign(1.0f, e.shown.scaleX);
     if (length > 1e-6f) {
         const float a = std::atan2(ox.Y * sign, ox.X * sign);
         result.rotation += std::remainder(a - result.rotation, 2 * pi);
         result.scaleX = sign * std::clamp(length, 0.001f, 1000.0f);
         const float signedY = (ox.X * oy.Y - ox.Y * oy.X) / (sign * length);
         result.scaleY = std::copysign(std::clamp(std::abs(signedY), 0.001f, 1000.0f),
-                                      e.original.scaleY);
+                                      e.shown.scaleY);
     }
-    return result;
+    return authoredPose(e.original, e.shown, result);
 }
 } // namespace
 
@@ -142,9 +199,12 @@ void setPreviewPose(mag::Target target, const mag::Pose& p) {
         for (auto& entry : f.sprites) {
             if (entry.sprite == target.index) {
                 entry.pose = p;
-                break;
+                return;
             }
         }
+        auto where = std::find_if(f.sprites.begin(), f.sprites.end(),
+                                  [&](const auto& e) { return e.sprite > target.index; });
+        f.sprites.insert(where, {target.index, p});
     }
 }
 bool opaqueAt(const mag::Sprite& s, float u, float v) {
@@ -453,8 +513,15 @@ bool beginDrag(POINT point) {
     std::optional<mag::Target> target;
     int handleMode = 0;
     const bool editOffsets = rigOffsets();
-    const bool spriteModifier =
-        (GetKeyState(VK_CONTROL) & 0x8000) && !renameBone && spriteIndex >= 0 && filter != 2;
+    const auto mode = SendDlgItemMessageW(mainWindow, GizmoMode, CB_GETCURSEL, 0, 0);
+    const bool moveBone = editOffsets || mode == 4;
+    const bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+    const bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+    const bool spriteModifier = (ctrl || shift) && !renameBone && spriteIndex >= 0 && filter != 2;
+    pendingShiftToggle.reset();
+    movedSinceDown = false;
+    moveStart = v;
+    moveLock = 0;
     bool jointHit = false;
     auto box = transformBox(frame, r);
     int hit = -1;
@@ -495,7 +562,7 @@ bool beginDrag(POINT point) {
             }
         }
         // Clicking a visible limb segment also selects its rotating parent.
-        if (!target && !editOffsets) {
+        if (!target && !moveBone) {
             float best = 7.0f;
             for (std::uint32_t i = 0; i < world.size(); ++i) {
                 auto parent = model.bones[i].parent;
@@ -565,34 +632,18 @@ bool beginDrag(POINT point) {
         return false;
     }
     const auto picked = *target;
-    // Ctrl-click toggles artwork, without changing bone/resize modifier behavior.
+    // Ctrl-click and Shift-click toggle sprites. On an already-selected sprite,
+    // defer Shift's toggle until mouse-up so Shift-drag can constrain movement.
     auto list = GetDlgItem(mainWindow, SpriteList);
-    const bool toggleSprite = !picked.bone && handleMode == 0 && (GetKeyState(VK_CONTROL) & 0x8000);
-    if (toggleSprite) {
-        const auto row =
-            static_cast<int>(model.sprites.size()) - 1 - static_cast<int>(picked.index);
-        if (renameBone) {
-            SendMessageW(list, LB_SETSEL, FALSE, -1);
+    const bool artworkClick = !picked.bone && (handleMode == 0 || handleMode == 3);
+    if (artworkClick && (ctrl || shift)) {
+        const auto row = static_cast<int>(model.sprites.size()) - 1 - static_cast<int>(picked.index);
+        const bool selected = !renameBone && SendMessageW(list, LB_GETSEL, row, 0) > 0;
+        if (ctrl || !selected) {
+            toggleArtwork(picked);
+            return true;
         }
-        renameBone = false;
-        const bool wasSelected = SendMessageW(list, LB_GETSEL, row, 0) > 0;
-        SendMessageW(list, LB_SETSEL, !wasSelected, row);
-        SendMessageW(list, LB_SETCARETINDEX, row, FALSE);
-        const auto primary = selection(SpriteList);
-        spriteIndex = primary < 0 ? -1 : static_cast<int>(model.sprites.size()) - 1 - primary;
-        if (spriteIndex >= 0) {
-            atlasIndex = model.sprites[spriteIndex].atlas;
-            set(NameField, wide(model.sprites[spriteIndex].name));
-        } else {
-            set(NameField, L"");
-        }
-        if (scenePage != 1) {
-            scenePage = 1;
-            relayout();
-        }
-        refreshLists();
-        refreshTimeline();
-        return true;
+        pendingShiftToggle = picked;
     }
     const auto previousBatch = selectedSpriteTargets();
     const bool keepBatch =
@@ -607,7 +658,7 @@ bool beginDrag(POINT point) {
     }
     const bool localRotation = (GetKeyState(VK_CONTROL) & 0x8000) ||
                                SendDlgItemMessageW(mainWindow, GizmoMode, CB_GETCURSEL, 0, 0) == 1;
-    if (!editOffsets) {
+    if (!moveBone) {
         // Keep selection on the actual joint. A torso endpoint is a lever for
         // its incoming body segment; knees and terminal joints rotate locally.
         // Ctrl explicitly requests local joint rotation even at a torso endpoint.
@@ -634,43 +685,38 @@ bool beginDrag(POINT point) {
         // Artwork retains its own animated local transform, even when bound to a bone.
         // The inverse parent transform below makes canvas movement parent-relative.
     }
-    auto pose = mag::poseAt(model, *target, frameIndex);
-    if (!pose) {
-        return false;
+    if (target->bone) {
+        dragShown = frame.bones[target->index];
+    } else {
+        auto shown = std::find_if(frame.sprites.begin(), frame.sprites.end(),
+                                  [&](const auto& e) { return e.sprite == target->index; });
+        if (shown == frame.sprites.end()) return false;
+        dragShown = shown->pose;
     }
-    auto parent =
-        target->bone ? model.bones[target->index].parent : model.sprites[target->index].bone;
+    dragWasHidden = !mag::poseAt(model, *target, frameIndex);
+    auto pose = editablePose(*target, dragShown);
+    if (!pose) return false;
+    auto parent = target->bone ? model.bones[target->index].parent : model.sprites[target->index].bone;
     dragParent = parent == mag::noBone ? Affine{} : world[parent];
-    if (!target->bone && parent == mag::noBone) {
-        for (const auto& p : frame.sprites) {
-            if (p.sprite == target->index) {
-                dragParent.x = p.pose.x - pose->x;
-                dragParent.y = p.pose.y - pose->y;
-                break;
-            }
-        }
-    }
     dragLocal = dragParent.inverse(v.X, v.Y);
     dragOriginal = dragPreview = *pose;
     dragAxisX = dragAxisY = 0;
     dragAngleSum = 0;
-    dragLastAngle = std::atan2(dragLocal.Y - pose->y, dragLocal.X - pose->x);
+    dragLastAngle = std::atan2(dragLocal.Y - dragShown.y, dragLocal.X - dragShown.x);
     if (handleMode == 4) {
         dragHandleLocal = box->localHandles[hit];
         const auto opposite = box->localHandles[(hit + 4) % 8];
         dragCenterLocal = PointF((dragHandleLocal.X + opposite.X) * 0.5f,
                                  (dragHandleLocal.Y + opposite.Y) * 0.5f);
-        dragAnchorLocal = target->bone && !editOffsets ? PointF(0, 0) : opposite;
+        dragAnchorLocal = target->bone && !moveBone ? PointF(0, 0) : opposite;
         dragAxisX = hit != 1 && hit != 5;
         dragAxisY = hit != 3 && hit != 7;
     }
-    auto mode = SendDlgItemMessageW(mainWindow, GizmoMode, CB_GETCURSEL, 0, 0);
-    dragTransform = handleMode                           ? handleMode
-                    : (GetKeyState(VK_SHIFT) & 0x8000)   ? 1
-                    : (GetKeyState(VK_CONTROL) & 0x8000) ? 2
-                    : editOffsets                        ? 0
-                                  : static_cast<int>(std::clamp<LRESULT>(mode, 0, 2));
-    if (!editOffsets && target->bone && !smartTranslationDriver(target->index) &&
+    dragTransform = handleMode ? handleMode
+                    : moveBone ? 0
+                    : ctrl ? 2
+                    : static_cast<int>(std::clamp<LRESULT>(mode, 0, 2));
+    if (!moveBone && target->bone && !smartTranslationDriver(target->index) &&
         model.bones[target->index].parent != mag::noBone &&
         (dragTransform == 0 || dragTransform == 3)) {
         dragTransform = 1;
@@ -718,6 +764,19 @@ void moveDrag(POINT point) {
         return;
     }
     auto v = canvasPoint(point);
+    const auto zoom = rigRect().Width / model.width;
+    const float dx = v.X - moveStart.X, dy = v.Y - moveStart.Y;
+    if (std::hypot(dx, dy) * zoom >= 3.0f) movedSinceDown = true;
+    if (pendingShiftToggle && !movedSinceDown) return;
+    if (dragTransform == 0 || dragTransform == 3) {
+        if (GetKeyState(VK_SHIFT) & 0x8000) {
+            if (!moveLock && std::hypot(dx, dy) * zoom >= 3.0f)
+                moveLock = std::abs(dx) >= std::abs(dy) ? 1 : 2;
+            if (moveLock == 1) v.Y = moveStart.Y;
+            else if (moveLock == 2) v.X = moveStart.X;
+            else v = moveStart;
+        } else moveLock = 0;
+    }
     auto local = dragParent.inverse(v.X, v.Y);
     if (!batchDrag.empty()) {
         float angle = 0, sx = 1, sy = 1;
@@ -763,42 +822,43 @@ void moveDrag(POINT point) {
         repaint();
         return;
     }
-    dragPreview = dragOriginal;
+    auto desired = dragShown;
     if (dragTransform == 5) {
         const auto r = rigRect();
         const float pixels = (local.X - dragLocal.X) * r.Width / model.width;
-        dragPreview.rotation += pixels * 0.025f;
+        desired.rotation += pixels * 0.025f;
         if (GetKeyState(VK_SHIFT) & 0x8000) {
-            dragPreview.rotation = std::round(dragPreview.rotation / (pi / 12)) * (pi / 12);
+            desired.rotation = std::round(desired.rotation / (pi / 12)) * (pi / 12);
         }
     } else if (dragTransform == 1) {
-        auto angle = std::atan2(local.Y - dragOriginal.y, local.X - dragOriginal.x);
-        if (std::hypot(local.X - dragOriginal.x, local.Y - dragOriginal.y) < 0.001f) {
+        auto angle = std::atan2(local.Y - dragShown.y, local.X - dragShown.x);
+        if (std::hypot(local.X - dragShown.x, local.Y - dragShown.y) < 0.001f) {
             return;
         }
         dragAngleSum += std::remainder(angle - dragLastAngle, 2 * pi);
         dragLastAngle = angle;
-        dragPreview.rotation += dragAngleSum;
+        desired.rotation += dragAngleSum;
         if (GetKeyState(VK_SHIFT) & 0x8000) {
-            dragPreview.rotation = std::round(dragPreview.rotation / (pi / 12)) * (pi / 12);
+            desired.rotation = std::round(desired.rotation / (pi / 12)) * (pi / 12);
         }
     } else if (dragTransform == 4) {
         // Ctrl anchors the resize at the box center, not the sprite's possibly
         // off-center pivot. Evaluate modifiers every move so they can change mid-drag.
         const auto anchor = (GetKeyState(VK_CONTROL) & 0x8000) ? dragCenterLocal : dragAnchorLocal;
-        dragPreview = resizePose(dragOriginal, dragHandleLocal, anchor, dragAxisX, dragAxisY,
+        desired = resizePose(dragShown, dragHandleLocal, anchor, dragAxisX, dragAxisY,
                                  {local.X - dragLocal.X, local.Y - dragLocal.Y},
                                  (GetKeyState(VK_SHIFT) & 0x8000) != 0);
     } else if (dragTransform == 2) {
-        auto a = std::hypot(dragLocal.X - dragOriginal.x, dragLocal.Y - dragOriginal.y);
-        auto b = std::hypot(local.X - dragOriginal.x, local.Y - dragOriginal.y);
+        auto a = std::hypot(dragLocal.X - dragShown.x, dragLocal.Y - dragShown.y);
+        auto b = std::hypot(local.X - dragShown.x, local.Y - dragShown.y);
         auto factor = std::clamp(b / std::max(a, 1.0f), 0.01f, 100.0f);
-        dragPreview.scaleX *= factor;
-        dragPreview.scaleY *= factor;
+        desired.scaleX *= factor;
+        desired.scaleY *= factor;
     } else {
-        dragPreview.x += local.X - dragLocal.X;
-        dragPreview.y += local.Y - dragLocal.Y;
+        desired.x += local.X - dragLocal.X;
+        desired.y += local.Y - dragLocal.Y;
     }
+    dragPreview = authoredPose(dragOriginal, dragShown, desired);
     setPreviewPose(*dragTarget, dragPreview);
     repaint();
 }
@@ -808,10 +868,19 @@ void finishDrag(bool commit) {
     }
     auto target = *dragTarget;
     dragTarget.reset();
+    if (pendingShiftToggle && !movedSinceDown) {
+        auto picked = *pendingShiftToggle;
+        pendingShiftToggle.reset();
+        batchDrag.clear();
+        if (commit) toggleArtwork(picked);
+        repaint();
+        return;
+    }
+    pendingShiftToggle.reset();
     if (!batchDrag.empty()) {
         std::vector<std::pair<mag::Target, mag::Pose>> poses;
         for (const auto& entry : batchDrag) {
-            setPreviewPose(entry.target, entry.original);
+            restoreDragPose(entry.target, entry.original, entry.wasHidden);
             if (commit &&
                 (entry.preview.x != entry.original.x || entry.preview.y != entry.original.y ||
                  entry.preview.rotation != entry.original.rotation ||
@@ -825,7 +894,7 @@ void finishDrag(bool commit) {
         repaint();
         return;
     }
-    setPreviewPose(target, dragOriginal);
+    restoreDragPose(target, dragOriginal, dragWasHidden);
     if (commit &&
         (dragOriginal.x != dragPreview.x || dragOriginal.y != dragPreview.y ||
          dragOriginal.rotation != dragPreview.rotation ||

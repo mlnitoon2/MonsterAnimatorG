@@ -623,6 +623,27 @@ int smokeTest(HWND w, const fs::path& fixture) {
         return 139;
     }
     restoreHistory(false);
+    // Explicit Move mode translates a child joint rather than rotating its parent.
+    SendDlgItemMessageW(w, GizmoMode, CB_SETCURSEL, 4, 0);
+    boneIndex = 2;
+    renameBone = true;
+    refreshTimeline();
+    const auto moveBefore = model.frames[30].bones;
+    auto moveBox = transformBox(previewFrame(30), rigRect());
+    if (!moveBox) return 245;
+    POINT movePoint{LONG(std::lround(moveBox->center.X)), LONG(std::lround(moveBox->center.Y))};
+    if (!beginDrag(movePoint) || !dragTarget || !dragTarget->bone ||
+        dragTarget->index != 2 || (dragTransform != 0 && dragTransform != 3)) return 246;
+    moveDrag({movePoint.x + 22, movePoint.y + 9});
+    finishDrag(true);
+    ReleaseCapture();
+    const auto& moveAfter = model.frames[30].bones;
+    if (std::hypot(moveAfter[2].x - moveBefore[2].x, moveAfter[2].y - moveBefore[2].y) < 1 ||
+        moveAfter[2].rotation != moveBefore[2].rotation ||
+        moveAfter[0].x != moveBefore[0].x || moveAfter[0].y != moveBefore[0].y ||
+        moveAfter[0].rotation != moveBefore[0].rotation) return 247;
+    restoreHistory(false);
+    SendDlgItemMessageW(w, GizmoMode, CB_SETCURSEL, 0, 0);
     boneIndex = 0;
     renameBone = true;
     refreshTimeline();
@@ -697,6 +718,54 @@ int smokeTest(HWND w, const fs::path& fixture) {
     }
     restoreHistory(false);
     restoreHistory(false);
+    // A sprite created by a dial may not have an authored pose at the frame.
+    // Drag its evaluated artwork, keep the dial active, and retain neutral hiding.
+    {
+        auto originalTrack = spriteKeys[0];
+        auto originalControls = smartControls();
+        const auto reference = mag::poseAt(model, {false, 0}, 30).value();
+        spriteKeys[0].clear();
+        spriteKeys[0][0] = std::nullopt;
+        mag::bakeTrack(model, {false, 0}, spriteKeys[0]);
+        mag::SmartControl reveal;
+        reveal.name = "test reveal";
+        reveal.keys = {{0, 0}, {30, 1}};
+        mag::SmartEffect effect;
+        effect.target = model.sprites[0].name;
+        effect.reference = reference;
+        effect.delta.x = 12;
+        effect.delta.scaleX = 1.25f;
+        effect.visibility = 1;
+        reveal.effects.push_back(effect);
+        smartControls().push_back(reveal);
+        spriteIndex = 0;
+        renameBone = false;
+        refreshLists();
+        refreshTimeline();
+        SendDlgItemMessageW(w, SelectionFilter, CB_SETCURSEL, 1, 0);
+        auto dialBox = transformBox(previewFrame(30), rigRect());
+        if (!dialBox || mag::poseAt(model, {false, 0}, 30)) return 248;
+        POINT dialPoint{LONG(std::lround(dialBox->center.X)), LONG(std::lround(dialBox->center.Y))};
+        if (!beginDrag(dialPoint) || !dragTarget || dragTarget->bone || dragTarget->index != 0)
+            return 249;
+        moveDrag({dialPoint.x + 20, dialPoint.y + 5});
+        finishDrag(true);
+        ReleaseCapture();
+        auto authored = mag::poseAt(model, {false, 0}, 30);
+        auto evaluated = previewFrame(30);
+        auto visible = std::find_if(evaluated.sprites.begin(), evaluated.sprites.end(),
+                                   [](const auto& e) { return e.sprite == 0; });
+        if (!authored || visible == evaluated.sprites.end() ||
+            std::hypot(authored->x - reference.x, authored->y - reference.y) < 1 ||
+            std::abs(visible->pose.x - authored->x - 12) > 0.01f ||
+            std::abs(visible->pose.scaleX - authored->scaleX * 1.25f) > 0.01f ||
+            visible->pose.opacity <= 0 || authored->opacity != 0)
+            return 250;
+        restoreHistory(false);
+        smartControls() = std::move(originalControls);
+        spriteKeys[0] = std::move(originalTrack);
+        mag::bakeTrack(model, {false, 0}, spriteKeys[0]);
+    }
     spriteIndex = 0;
     renameBone = false;
     refreshLists();

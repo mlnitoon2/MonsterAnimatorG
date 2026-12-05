@@ -200,7 +200,7 @@ void clearObjectSelection() {
     refreshTimeline();
     status(L"Selection cleared.");
 }
-void beginDope(POINT p) {
+void beginDope(POINT p, bool additive) {
     enterPoseMode();
     timelineContext = true;
     dopeAllDrag = false;
@@ -212,7 +212,7 @@ void beginDope(POINT p) {
     const bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
     const bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
     if (dopeRows() && p.x >= dopeView.left + 122 && (aggregateRow || validRow) &&
-        (ctrl || shift)) {
+        (ctrl || shift || additive)) {
         // Modifier-click toggles individual diamonds (or an entire All column).
         // Modifier-drag adds a marquee without discarding earlier selections.
         gestureBase = hasExplicitSelection() ? explicitKeys :

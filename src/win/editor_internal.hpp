@@ -651,7 +651,7 @@ void syncTimelineScroll(bool follow);
 int dopeFrame(POINT p);
 void clearTimelineSelection();
 void clearObjectSelection();
-void beginDope(POINT p);
+void beginDope(POINT p, bool additive = false);
 void moveDope(POINT p);
 void finishDope();
 void deleteTimelineKeys();

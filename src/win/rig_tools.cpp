@@ -191,8 +191,8 @@ INT_PTR CALLBACK springDialog(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         control(L"STATIC", L"Add follow-through to the selected bone using its animated motion.", 0,
                 8, 6, 240, 22, -1);
         control(L"STATIC", L"Motion preset", 0, 8, 33, 65, 12, -1);
-        control(L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL,
-                78, 30, 170, 150, springPreset);
+        control(L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL, 78, 30, 170, 150,
+                springPreset);
         for (const auto& preset : springPresets) {
             SendDlgItemMessageW(w, springPreset, CB_ADDSTRING, 0,
                                 reinterpret_cast<LPARAM>(preset.name));

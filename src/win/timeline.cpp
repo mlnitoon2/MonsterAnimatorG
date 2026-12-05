@@ -243,6 +243,10 @@ void beginDope(POINT p, bool additive) {
             // Drag any selected diamond, including a diamond in the All row,
             // without expanding the selection to intervening unselected keys.
             frameIndex = dopeFrame(p);
+            // A click on an already selected key is a new single selection;
+            // preserve the group only when the gesture actually moves it.
+            pendingSingleRow = aggregateRow ? -2 : dopeRow(p);
+            pendingSingleFrame = frameIndex;
             showFrame();
             dopeMoving = dopeDrag = true;
             dopeAllDrag = aggregateRow;
@@ -452,6 +456,7 @@ void finishDope() {
     dopeDelta = 0;
     if (!moving || !delta) {
         if (moving && pendingSingleFrame >= 0) {
+            resetExplicitSelection();
             dopeFirstRow = pendingSingleRow == -2 ? 0 : pendingSingleRow;
             dopeLastRow = pendingSingleRow == -2 ? dopeRows() - 1 : pendingSingleRow;
             dopeFirstFrame = dopeLastFrame = pendingSingleFrame;
@@ -684,7 +689,7 @@ void deleteTimelineKeys() {
     status(L"Deleted " + std::to_wstring(removed) + L" selected key(s)." +
            (retained ? std::wstring(L" Base keys retained.") : std::wstring{}));
 }
-void copyDope() {
+void copyDope(bool singleFrame) {
     if (!timelineContext || dopeFirstRow < 0 || dopeLastRow < 0) {
         clearTimelineSelection();
         copySelection(false);
@@ -694,8 +699,10 @@ void copyDope() {
     int first = std::min(dopeFirstFrame, dopeLastFrame),
         last = std::max(dopeFirstFrame, dopeLastFrame);
     // Never copy an old highlighted frame after the playhead has moved.
-    const bool sparse = hasExplicitSelection();
-    if (!sparse && (frameIndex < first || frameIndex > last)) {
+    const bool sparse = !singleFrame && hasExplicitSelection();
+    // Copy Key is always the playhead's pose, never a previous range.
+    // Copy Range is the only command that copies multiple time positions.
+    if (singleFrame || (!sparse && (frameIndex < first || frameIndex > last))) {
         first = last = frameIndex;
     }
     for (int row = std::max(0, std::min(dopeFirstRow, dopeLastRow));
@@ -791,8 +798,9 @@ void copyDope() {
     keyClipboard.clear();
     clipboardSpriteSize.reset();
     refreshInspector();
-    status(L"Copied keys and IK targets across " + std::to_wstring(dopeClipboard.size()) +
-           L" tracks.");
+    status((singleFrame ? std::wstring(L"Copied one frame across ") :
+                         std::wstring(L"Copied selected range across ")) +
+           std::to_wstring(dopeClipboard.size()) + L" tracks.");
 }
 void pasteDope() {
     if (dopeClipboard.empty()) {

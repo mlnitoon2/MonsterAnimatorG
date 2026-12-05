@@ -173,8 +173,8 @@ void copyRange() {
     }
     keyClipboard = std::move(copied);
     clipboardBone = target->bone;
-    singleClipboardName = target->bone ? model.bones[target->index].name
-                                      : model.sprites[target->index].name;
+    singleClipboardName =
+        target->bone ? model.bones[target->index].name : model.sprites[target->index].name;
     EnableWindow(GetDlgItem(mainWindow, PasteKeys), TRUE);
     status(L"Range copied.");
 }
@@ -310,8 +310,8 @@ void copySelection(bool all) {
         clipboardSpriteSize = spriteVisualSize(*target, frameIndex, copied.at(0));
     }
     clipboardBone = target->bone;
-    singleClipboardName = target->bone ? model.bones[target->index].name
-                                      : model.sprites[target->index].name;
+    singleClipboardName =
+        target->bone ? model.bones[target->index].name : model.sprites[target->index].name;
     keyClipboard = std::move(copied);
     EnableWindow(GetDlgItem(mainWindow, PasteKeys), TRUE);
     status(L"Copied " + std::to_wstring(keyClipboard.size()) + L" keys.");

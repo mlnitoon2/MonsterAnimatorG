@@ -211,7 +211,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             // The clip dropdown can keep focus after switching animations. Allow the
             // configured paste shortcut there without stealing normal text editing.
             const auto pressed = hot(static_cast<unsigned>(msg.wParam), mods);
-            const bool clipPaste = !textEditing && GetDlgCtrlID(GetFocus()) == ClipSelect &&
+            const bool clipPaste =
+                !textEditing && GetDlgCtrlID(GetFocus()) == ClipSelect &&
                 std::any_of(std::begin(shortcuts), std::end(shortcuts), [&](const auto& k) {
                     return k.command == PasteKeys && k.key && k.key == pressed;
                 });

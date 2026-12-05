@@ -13,9 +13,8 @@ using RGB = std::array<unsigned, 3>;
 struct Bin {
     std::uint64_t count = 0;
     std::array<std::uint64_t, 3> sum{};
-    RGB color() const {
-        return {unsigned(sum[0] / count), unsigned(sum[1] / count), unsigned(sum[2] / count)};
-    }
+    RGB average{};
+    const RGB& color() const { return average; }
 };
 unsigned rgb(const std::uint8_t* p) {
     return (unsigned(p[2]) << 16) | (unsigned(p[1]) << 8) | p[0];
@@ -101,6 +100,9 @@ Palette makePalette(std::span<const std::uint8_t> p, unsigned width, unsigned le
     std::vector<unsigned> ids;
     for (unsigned i = 0; i < bins.size(); ++i) {
         if (bins[i].count) {
+            auto& bin = bins[i];
+            for (unsigned k = 0; k < 3; ++k)
+                bin.average[k] = static_cast<unsigned>(bin.sum[k] / bin.count);
             ids.push_back(i);
         }
     }
@@ -285,7 +287,11 @@ void GifWriter::add(std::span<const std::uint8_t> p) {
     };
     const unsigned clear = 1u << minBits, end = clear + 1;
     unsigned next = end + 1;
-    std::vector<std::uint16_t> dictionary(4096 * 256);
+    // A compact open-addressed dictionary fits in cache rather than allocating
+    // a 2 MiB direct table for every frame. At most 4094 codes are live.
+    constexpr unsigned hashSize = 8192;
+    std::array<unsigned, hashSize> keys{};
+    std::array<std::uint16_t, hashSize> dictionary{};
     std::vector<unsigned> touched;
     touched.reserve(4096);
     auto reset = [&] {
@@ -306,7 +312,10 @@ void GifWriter::add(std::span<const std::uint8_t> p) {
                 prefix = static_cast<int>(c);
                 continue;
             }
-            auto slot = static_cast<unsigned>(prefix) * 256 + c;
+            const unsigned key = static_cast<unsigned>(prefix) * 256 + c;
+            unsigned slot = (key * 2654435761u) >> 19;
+            while (dictionary[slot] && keys[slot] != key)
+                slot = (slot + 1) & (hashSize - 1);
             if (dictionary[slot]) {
                 prefix = dictionary[slot];
                 continue;
@@ -316,6 +325,7 @@ void GifWriter::add(std::span<const std::uint8_t> p) {
                 ++codeWidth;
             }
             if (next < 4096) {
+                keys[slot] = key;
                 dictionary[slot] = static_cast<std::uint16_t>(next++);
                 touched.push_back(slot);
             } else {

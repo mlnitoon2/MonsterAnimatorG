@@ -242,8 +242,7 @@ int smokeTest(HWND w, const fs::path& fixture) {
     Color expected, actual;
     for (unsigned y = 0; y < model.height; ++y) {
         for (unsigned x = 0; x < model.width; ++x) {
-            if (rendered.GetPixel(x, y, &expected) != Ok ||
-                single.GetPixel(x, y, &actual) != Ok ||
+            if (rendered.GetPixel(x, y, &expected) != Ok || single.GetPixel(x, y, &actual) != Ok ||
                 actual.GetA() != expected.GetA() ||
                 (actual.GetA() != 0 && actual.GetValue() != expected.GetValue())) {
                 return 74;

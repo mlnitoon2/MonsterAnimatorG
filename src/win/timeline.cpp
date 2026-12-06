@@ -863,8 +863,8 @@ void copyDope(bool /*singleFrame*/) {
     keyClipboard.clear();
     clipboardSpriteSize.reset();
     refreshInspector();
-    status(std::wstring(L"Copied selected keys across ") +
-           std::to_wstring(dopeClipboard.size()) + L" tracks.");
+    status(std::wstring(L"Copied selected keys across ") + std::to_wstring(dopeClipboard.size()) +
+           L" tracks.");
 }
 void pasteDope() {
     if (dopeClipboard.empty()) {
@@ -889,7 +889,8 @@ void pasteDope() {
         if (!e.dialKeys.empty()) {
             auto dest = std::find_if(newSmart.begin(), newSmart.end(),
                                      [&](const auto& c) { return c.name == e.name; });
-            if (clipboardSingleRow && timelineContext && dopeFirstRow == dopeLastRow && dialRow(dopeFirstRow)) {
+            if (clipboardSingleRow && timelineContext && dopeFirstRow == dopeLastRow &&
+                dialRow(dopeFirstRow)) {
                 auto selected = newSmart.begin() + (dopeFirstRow - transformRows());
                 if (mag::isGlobalSquash(*selected) == (e.name == mag::globalSquashName)) {
                     dest = selected;

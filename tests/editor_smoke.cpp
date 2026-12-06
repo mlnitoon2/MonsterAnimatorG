@@ -966,8 +966,7 @@ int smokeTest(HWND w, const fs::path& fixture) {
         expected[45] = original.at(30);
         expected.curves[45] = original.curve(30);
         if (boneKeys[0].size() != expected.size() || !boneKeys[0].contains(35) ||
-            !boneKeys[0].contains(45) ||
-            boneKeys[0].curve(35).ease != original.curve(20).ease ||
+            !boneKeys[0].contains(45) || boneKeys[0].curve(35).ease != original.curve(20).ease ||
             boneKeys[0].curve(45).ease != original.curve(30).ease) {
             return 256;
         }
@@ -1140,8 +1139,8 @@ int smokeTest(HWND w, const fs::path& fixture) {
         const bool gap = boneKeys[0].contains(70);
         frameIndex = 66;
         SendMessageW(w, WM_COMMAND, MAKEWPARAM(PasteKeys, BN_CLICKED), 0);
-        if (!boneKeys[0].contains(66) || !boneKeys[0].contains(76) ||
-            !boneKeys[1].contains(80) || boneKeys[0].curve(66).ease != mag::Ease::Hold ||
+        if (!boneKeys[0].contains(66) || !boneKeys[0].contains(76) || !boneKeys[1].contains(80) ||
+            boneKeys[0].curve(66).ease != mag::Ease::Hold ||
             boneKeys[0].contains(80) != unrelated0 || boneKeys[1].contains(66) != unrelated1 ||
             boneKeys[0].contains(70) != gap) {
             return 262;

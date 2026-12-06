@@ -249,7 +249,7 @@ void applyGroup() {
 }
 void copySelection(bool all) {
     if (!all && timelineContext && dopeFirstRow >= 0 && dopeLastRow >= 0) {
-        copyDope(true);
+        copyDope();
         return;
     }
     // A new copy always replaces both clipboard representations, even when empty.
@@ -341,16 +341,11 @@ void pasteSelection() {
         status(L"Extend timeline first.");
         return;
     }
-    auto targets = clipboardBone ? std::vector<mag::Target>{} : selectedSpriteTargets();
-    if (targets.empty()) {
-        targets.push_back(*target);
-    }
+    // A single-track clipboard must never fan out to a scene multi-selection.
     remember();
-    for (auto t : targets) {
-        auto copied = keyClipboard;
-        preserveSpriteSize(t, frameIndex, copied, clipboardSpriteSize);
-        mag::pasteKeys(model, t, track(t), copied, frameIndex);
-    }
+    auto copied = keyClipboard;
+    preserveSpriteSize(*target, frameIndex, copied, clipboardSpriteSize);
+    mag::pasteKeys(model, *target, track(*target), copied, frameIndex);
     clearTimelineSelection();
     dirty = true;
     refreshTimeline();

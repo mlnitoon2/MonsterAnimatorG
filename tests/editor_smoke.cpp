@@ -918,7 +918,9 @@ int smokeTest(HWND w, const fs::path& fixture) {
     if (dopeLastRow != dopeRows() - 1 || dopeLastFrame != 83) {
         return 159;
     }
-    // Copy a range across multiple tracks using the standard clipboard path.
+    // Copy authored keys across multiple tracks using the standard clipboard path.
+    frameIndex = 20;
+    writeKey({true, 1}, mag::poseAt(model, {true, 1}, 20));
     dopeFirstRow = 0;
     dopeLastRow = 1;
     dopeFirstFrame = dopeLastFrame = 20;
@@ -934,8 +936,7 @@ int smokeTest(HWND w, const fs::path& fixture) {
         boneKeys[0].curve(55).ease != boneKeys[0].curve(20).ease) {
         return 182;
     }
-    // A stale multi-frame range must never turn the Copy Key command into
-    // Copy Range, even when the playhead remains inside that range.
+    // The standard Copy Key command must preserve a selected multi-frame range.
     {
         const mag::Target root{true, 0};
         renameBone = true;
@@ -951,8 +952,9 @@ int smokeTest(HWND w, const fs::path& fixture) {
             return 254;
         }
         SendMessageW(w, WM_COMMAND, MAKEWPARAM(CopyKey, BN_CLICKED), 0);
-        if (dopeClipboard.size() != 1 || dopeClipboard[0].keys.size() != 1 ||
-            !dopeClipboard[0].keys.contains(0) || !keyClipboard.empty()) {
+        if (dopeClipboard.size() != 1 || dopeClipboard[0].keys.size() != 2 ||
+            !dopeClipboard[0].keys.contains(0) || !dopeClipboard[0].keys.contains(10) ||
+            !keyClipboard.empty()) {
             return 255;
         }
         const auto original = boneKeys[0];
@@ -961,9 +963,12 @@ int smokeTest(HWND w, const fs::path& fixture) {
         auto expected = original;
         expected[35] = original.at(20);
         expected.curves[35] = original.curve(20);
+        expected[45] = original.at(30);
+        expected.curves[45] = original.curve(30);
         if (boneKeys[0].size() != expected.size() || !boneKeys[0].contains(35) ||
-            boneKeys[0].contains(45) != original.contains(45) ||
-            boneKeys[0].curve(35).ease != original.curve(20).ease) {
+            !boneKeys[0].contains(45) ||
+            boneKeys[0].curve(35).ease != original.curve(20).ease ||
+            boneKeys[0].curve(45).ease != original.curve(30).ease) {
             return 256;
         }
         restoreHistory(false);
@@ -1110,6 +1115,13 @@ int smokeTest(HWND w, const fs::path& fixture) {
             finishDope();
             ReleaseCapture();
         }
+        SendMessageW(w, WM_COMMAND, MAKEWPARAM(CopyKey, BN_CLICKED), 0);
+        if (dopeClipboard.size() != 2 || dopeClipboard[0].keys.size() != 2 ||
+            !dopeClipboard[0].keys.contains(0) || !dopeClipboard[0].keys.contains(10) ||
+            dopeClipboard[0].keys.contains(4) || dopeClipboard[1].keys.size() != 1 ||
+            !dopeClipboard[1].keys.contains(14)) {
+            return 261;
+        }
         beginDope({txAt(20), y0});
         if (!dopeMoving) {
             return 252;
@@ -1122,6 +1134,19 @@ int smokeTest(HWND w, const fs::path& fixture) {
             !boneKeys[1].contains(26) || boneKeys[0].curve(12).ease != mag::Ease::Hold) {
             return 253;
         }
+        clearTimelineSelection();
+        const bool unrelated0 = boneKeys[0].contains(80);
+        const bool unrelated1 = boneKeys[1].contains(66);
+        const bool gap = boneKeys[0].contains(70);
+        frameIndex = 66;
+        SendMessageW(w, WM_COMMAND, MAKEWPARAM(PasteKeys, BN_CLICKED), 0);
+        if (!boneKeys[0].contains(66) || !boneKeys[0].contains(76) ||
+            !boneKeys[1].contains(80) || boneKeys[0].curve(66).ease != mag::Ease::Hold ||
+            boneKeys[0].contains(80) != unrelated0 || boneKeys[1].contains(66) != unrelated1 ||
+            boneKeys[0].contains(70) != gap) {
+            return 262;
+        }
+        restoreHistory(false);
         clearTimelineSelection();
     }
     // Long clips do not automatically compress the entire timeline to fit.

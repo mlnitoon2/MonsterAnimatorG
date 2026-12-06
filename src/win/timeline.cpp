@@ -744,7 +744,7 @@ void deleteTimelineKeys() {
     status(L"Deleted " + std::to_wstring(removed) + L" selected key(s)." +
            (retained ? std::wstring(L" Base keys retained.") : std::wstring{}));
 }
-void copyDope(bool singleFrame) {
+void copyDope(bool /*singleFrame*/) {
     if (!timelineContext || dopeFirstRow < 0 || dopeLastRow < 0) {
         clearTimelineSelection();
         copySelection(false);
@@ -753,13 +753,18 @@ void copyDope(bool singleFrame) {
     std::vector<DopeEntry> copied;
     int first = std::min(dopeFirstFrame, dopeLastFrame),
         last = std::max(dopeFirstFrame, dopeLastFrame);
-    // Never copy an old highlighted frame after the playhead has moved.
-    const bool sparse = !singleFrame && hasExplicitSelection();
-    // Copy Key is always the playhead's pose, never a previous range.
-    // Copy Range is the only command that copies multiple time positions.
-    if (singleFrame || (!sparse && (frameIndex < first || frameIndex > last))) {
+    // Ctrl+C and Copy Range share the same selection-aware clipboard.
+    const bool sparse = hasExplicitSelection();
+    // A stale single-cell highlight can follow a separately moved playhead.
+    // Never collapse an actual multi-key selection to one time position.
+    if (!sparse && first == last && dopeFirstRow == dopeLastRow &&
+        (frameIndex < first || frameIndex > last)) {
         first = last = frameIndex;
     }
+    // Sampling a pose is useful on an empty individual track cell, but
+    // a multi-track/aggregate selection must copy authored keys only.
+    const bool samplePose = !sparse && first == last && dopeFirstRow == dopeLastRow &&
+                            keysIn(dopeFirstRow, dopeLastRow, first, last).empty();
     for (int row = std::max(0, std::min(dopeFirstRow, dopeLastRow));
          row <= std::max(dopeFirstRow, dopeLastRow) && row < dopeRows(); ++row) {
         if (dialRow(row)) {
@@ -775,7 +780,7 @@ void copyDope(bool singleFrame) {
                     entry.dialKeys[it->first - first] = it->second;
                 }
             }
-            if (!sparse && first == last && entry.dialKeys.empty()) {
+            if (samplePose && entry.dialKeys.empty()) {
                 entry.dialKeys[0] = mag::smartValue(c, first);
             }
             if (!entry.dialKeys.empty()) {
@@ -804,7 +809,7 @@ void copyDope(bool singleFrame) {
             const auto& source = ikTracks.at(t.index);
             ik = mag::copyKeys(source, first, last);
             filter(ik);
-            if (!sparse && first == last && ik.empty()) {
+            if (samplePose && ik.empty()) {
                 ik[0] = sampledFoot(source, first);
                 auto prev = source.upper_bound(first);
                 ik.curves[0] = prev == source.begin() ? mag::Curve{mag::Ease::SmoothBezier}
@@ -824,13 +829,12 @@ void copyDope(bool singleFrame) {
                         deform[it->first - first] = it->second;
                     }
                 }
-                if (!sparse && first == last && deform.empty()) {
+                if (samplePose && deform.empty()) {
                     deform[0] = mag::sampleMesh(m, first).vertices;
                 }
             }
         }
-        // Auxiliary mesh or IK keys must not suppress the evaluated transform.
-        if (!sparse && keys.empty() && first == last) {
+        if (samplePose && keys.empty()) {
             keys[0] = mag::poseAt(model, t, first);
             auto prev = track(t).upper_bound(first);
             keys.curves[0] = prev == track(t).begin() ? mag::Curve{mag::Ease::SmoothBezier}
@@ -859,8 +863,7 @@ void copyDope(bool singleFrame) {
     keyClipboard.clear();
     clipboardSpriteSize.reset();
     refreshInspector();
-    status((singleFrame ? std::wstring(L"Copied one frame across ")
-                        : std::wstring(L"Copied selected range across ")) +
+    status(std::wstring(L"Copied selected keys across ") +
            std::to_wstring(dopeClipboard.size()) + L" tracks.");
 }
 void pasteDope() {
@@ -873,13 +876,20 @@ void pasteDope() {
     auto newMeshes = meshes;
     auto newSmart = smartControls();
     std::vector<mag::Target> changed;
-    const auto selected = selectedTarget();
+    // Only an explicitly chosen destination timeline row can retarget a
+    // single-track clipboard. Scrubbing the playhead must not use a stale
+    // scene selection, and multi-track entries always keep their identities.
+    std::optional<mag::Target> selected;
+    if (timelineContext && dopeFirstRow >= 0 && dopeFirstRow == dopeLastRow &&
+        dopeFirstRow < transformRows()) {
+        selected = rowTarget(dopeFirstRow);
+    }
     const auto remaining = model.frames.size() - static_cast<std::size_t>(frameIndex);
     for (const auto& e : dopeClipboard) {
         if (!e.dialKeys.empty()) {
             auto dest = std::find_if(newSmart.begin(), newSmart.end(),
                                      [&](const auto& c) { return c.name == e.name; });
-            if (clipboardSingleRow && dopeFirstRow == dopeLastRow && dialRow(dopeFirstRow)) {
+            if (clipboardSingleRow && timelineContext && dopeFirstRow == dopeLastRow && dialRow(dopeFirstRow)) {
                 auto selected = newSmart.begin() + (dopeFirstRow - transformRows());
                 if (mag::isGlobalSquash(*selected) == (e.name == mag::globalSquashName)) {
                     dest = selected;

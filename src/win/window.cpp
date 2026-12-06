@@ -507,6 +507,9 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             case ExportMA:
                 exportMA();
                 break;
+            case ExportFrame:
+                exportFrame();
+                break;
             case ExportPNG:
                 exportImages(false);
                 break;

@@ -316,6 +316,41 @@ bool exportFrames(const fs::path& output, bool gif, GifProgress* progress) {
 }
 } // namespace
 
+void exportFrameTo(const fs::path& output, std::size_t sampleIndex) {
+    if (sampleIndex >= model.frames.size() || !model.width || !model.height ||
+        std::uint64_t(model.width) * model.height > 64000000ull) {
+        throw std::runtime_error("Invalid frame or canvas size.");
+    }
+    for (const auto& sheet : sheets) {
+        if (!sheet.bitmap) {
+            throw std::runtime_error("Load all referenced textures before image export.");
+        }
+    }
+    Bitmap bitmap(model.width, model.height, PixelFormat32bppARGB);
+    if (bitmap.GetLastStatus() != Ok) {
+        throw std::runtime_error("Could not allocate export frame.");
+    }
+    {
+        Graphics g(&bitmap);
+        if (g.Clear(Color(0, 0, 0, 0)) != Ok) {
+            throw std::runtime_error("Could not clear export frame.");
+        }
+        renderClean(g, previewFrame(sampleIndex), sampleIndex);
+    }
+    const CLSID png{0x557cf406, 0x1a04, 0x11d3, {0x9a, 0x73, 0x00, 0x00, 0xf8, 0x1e, 0xf3, 0x2e}};
+    if (bitmap.Save(output.c_str(), &png) != Ok) {
+        throw std::runtime_error("PNG export failed.");
+    }
+}
+void exportFrame() {
+    pausePlayback();
+    wchar_t path[32768]{};
+    if (!pick(path, L"PNG image (*.png)\0*.png\0\0", L"png", true)) {
+        return;
+    }
+    exportFrameTo(fs::path(path), static_cast<std::size_t>(frameIndex));
+    status(L"Transparent frame exported.");
+}
 void exportImagesTo(const fs::path& output, bool gif) {
     exportFrames(output, gif, nullptr);
     status(gif ? L"Animated GIF exported." : L"Transparent PNG sequence exported.");

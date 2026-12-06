@@ -233,6 +233,23 @@ int smokeTest(HWND w, const fs::path& fixture) {
     if (rendered.GetPixel(0, 0, &pixel) != Ok || pixel.GetA() == 0) {
         return 73;
     }
+    exportFrameTo(folder / L"single.png", 0);
+    Bitmap single((folder / L"single.png").c_str());
+    if (single.GetLastStatus() != Ok || single.GetWidth() != model.width ||
+        single.GetHeight() != model.height) {
+        return 74;
+    }
+    Color expected, actual;
+    for (unsigned y = 0; y < model.height; ++y) {
+        for (unsigned x = 0; x < model.width; ++x) {
+            if (rendered.GetPixel(x, y, &expected) != Ok ||
+                single.GetPixel(x, y, &actual) != Ok ||
+                actual.GetA() != expected.GetA() ||
+                (actual.GetA() != 0 && actual.GetValue() != expected.GetValue())) {
+                return 74;
+            }
+        }
+    }
     exportImagesTo(folder / L"preview.png", false);
     exportImagesTo(folder / L"preview.gif", true);
     Bitmap exported((folder / L"preview_00001.png").c_str());

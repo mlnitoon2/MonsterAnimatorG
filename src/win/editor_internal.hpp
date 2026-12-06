@@ -178,6 +178,7 @@ enum Id {
     Retarget,
     RecentSelect,
     OpenRecent,
+    ExportFrame,
     ExportPNG,
     ExportGIF,
     MeshEdit,
@@ -670,6 +671,8 @@ void drawWeighted(Graphics& g, const mag::Frame& frame, const mag::SpritePose& e
                   float y, float scale);
 void renderClean(Graphics& g, const mag::Frame& frame, std::size_t sampleIndex = 0);
 fs::path sequenceFile(const fs::path& output, std::size_t frame);
+void exportFrameTo(const fs::path& output, std::size_t sampleIndex);
+void exportFrame();
 void exportImagesTo(const fs::path& output, bool gif);
 void exportImages(bool gif);
 void drawMeshOverlay(Graphics& g, const mag::Frame& frame, RectF r, float scale);

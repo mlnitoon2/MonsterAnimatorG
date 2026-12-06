@@ -167,6 +167,7 @@ Use **New clip** to start another animation and **Clone clip** to reuse an exist
 | Save BIN | Your editable project. Keep this as your main working file. |
 | Export to MA | Transfer the current animation into Roblox Monster Animator. |
 | Export animated GIF | Share a quick animation preview. |
+| Export Frame | Save only the current frame as a transparent PNG at the stage resolution. |
 | Export PNG sequence | Export individual transparent frames for editing or compositing elsewhere. |
 
 For **Export to MA**, enter the Roblox image asset ID for your spritesheet. The export is copied to your clipboard, ready to import into Monster Animator.

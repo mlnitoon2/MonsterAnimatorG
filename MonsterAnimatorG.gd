@@ -98,8 +98,12 @@ var bpm := 120.0
 var _fade_source: Dictionary = {}
 var _fade_duration := 0.0
 var _fade_elapsed := 0.0
+static var _bin_cache: Dictionary = {}
+const CLIP_FIELDS := [
+	"builddate", "creationdate", "loop", "fps", "canvas_size", "atlases",
+	"atlas_paths", "bones", "sprites", "meshes", "frames"
+]
 var _clip_data: Array[Dictionary] = []
-var _default_pose_entry: Dictionary = {}
 var _asset_root := "res://"
 var builddate: int
 var creationdate: int
@@ -160,19 +164,31 @@ static func _valid_asset_path(path: String) -> bool:
 static func _texture(path: String) -> Texture2D:
 	if ResourceLoader.exists(path, "Texture2D"):
 		return load(path) as Texture2D
-	var image := Image.load_from_file(path)
-	if image == null or image.is_empty():
-		return null
-	return ImageTexture.create_from_image(image)
+	return Main.load_texture(path)
 
 ## Load a packed file; use play() for automatically attaching and starting playback.
 func load_bin(bin_path: String, asset_root: String = "res://", clip_name: String = "") -> bool:
+	var modified := FileAccess.get_modified_time(bin_path)
+	var cached: Dictionary = _bin_cache.get(bin_path, {})
+	if cached.get("modified") == modified and cached["root"] == asset_root:
+		var index: int = cached["active"] if clip_name.is_empty() else cached["names"].find(clip_name)
+		if index < 0:
+			return _fail("unknown clip: " + clip_name)
+		return _select_entry(cached["entries"], cached["names"], index, asset_root)
+
 	var file := FileAccess.open(bin_path, FileAccess.READ)
 	if file == null:
 		return _fail("could not open " + bin_path)
 	if file.get_length() < 16 or file.get_length() > 256 * 1024 * 1024:
 		return _fail("invalid file size")
-	return load_bytes(file.get_buffer(file.get_length()), asset_root, clip_name)
+	var data := file.get_buffer(file.get_length())
+	if not load_bytes(data, asset_root, clip_name):
+		return false
+	_bin_cache[bin_path] = {
+		"modified": modified, "root": asset_root, "active": data.decode_u32(8),
+		"entries": _clip_data, "names": clip_names
+	}
+	return true
 
 func load_bytes(data: PackedByteArray, asset_root: String = "res://", clip_name: String = "") -> bool:
 	if data.size() < 20 or data.size() > 256 * 1024 * 1024:
@@ -319,48 +335,41 @@ func load_bytes(data: PackedByteArray, asset_root: String = "res://", clip_name:
 		if not m.valid or m.remaining() != 0:
 			return _fail("invalid metadata length")
 	# SRC1 is editor-only. Never use absolute source paths to load game textures.
-	if r.remaining() >= 4 and r.bytes.decode_u32(r.offset) == 0x31435253:
-		r.u32()
+	if r.remaining() > 0:
+		if r.u32() != 0x31435253:
+			return _fail("unknown project metadata")
 		var sources := r.blob(17 * 1024 * 1024)
 		if not r.valid or sources.size() < 4 or sources.decode_u32(0) > 16 * 1024 * 1024 or total + sources.decode_u32(0) > 256 * 1024 * 1024:
 			return _fail("invalid editor source metadata")
-	# BND1 contains editor-only per-sprite export bounds.
-	if r.remaining() >= 4 and r.bytes.decode_u32(r.offset) == 0x31444e42:
-		r.u32()
-		var bounds := r.blob(16 * 1024 * 1024)
-		if not r.valid or bounds.size() < 4 or bounds.decode_u32(0) > MAX_PAYLOAD:
-			return _fail("invalid sprite bounds metadata")
 	if not r.valid or r.remaining() != 0:
 		return _fail("trailing clip data")
 	var index := active if clip_name.is_empty() else names.find(clip_name)
 	if index < 0:
 		return _fail("unknown clip: " + clip_name)
-	# A default pose is a one-frame, non-playing entry; never choose it implicitly.
-	if clip_name.is_empty() and names[index] == "@mag/default-pose":
-		index = names.find("idle")
-		if index < 0:
-			for j in range(names.size()):
-				if names[j] != "@mag/default-pose":
-					index = j
-					break
-		if index < 0:
-			return _fail("no animation clip")
+	return _select_entry(entries, names, index, asset_root)
+
+func _select_entry(entries: Array[Dictionary], names: PackedStringArray, index: int, asset_root: String) -> bool:
 	var entry := entries[index]
 	if not _load_entry(entry, asset_root):
 		return false
-	_default_pose_entry = {}
-	var rest_index := names.find("@mag/default-pose")
-	if rest_index >= 0:
-		_default_pose_entry = entries[rest_index]
-		entries.remove_at(rest_index)
-		names.remove_at(rest_index)
 	_clip_data = entries
 	clip_names = names
-	current_clip = entry["name"]
+	current_clip = names[index]
 	bpm = entry["bpm"]
 	_fade_source.clear()
 	_asset_root = asset_root
 	return true
+
+## Decode this island's tracks during setup, before the song starts.
+func prepare_tracks(island_type: int) -> void:
+	var prefix := "%d_" % island_type
+	var changed := false
+	for i in range(clip_names.size()):
+		if clip_names[i].begins_with(prefix) and not _clip_data[i].has("decoded"):
+			_load_entry(_clip_data[i], _asset_root)
+			changed = true
+	if changed:
+		_load_entry(_clip_data[clip_names.find(current_clip)], _asset_root)
 
 ## Switch named animations without recreating the player or Panel.
 func play_clip(name: String, restart_if_same: bool = true, blend_seconds: float = 0.0) -> bool:
@@ -385,34 +394,19 @@ func play_clip(name: String, restart_if_same: bool = true, blend_seconds: float 
 	restart()
 	return true
 
-## Show the independent default pose, falling back to idle frame zero for old files.
-func show_default_pose() -> bool:
-	if not _default_pose_entry.is_empty():
-		if not _load_entry(_default_pose_entry, _asset_root):
-			return false
-		current_clip = "@mag/default-pose"
-		bpm = _default_pose_entry["bpm"]
-	else:
-		if clip_names.is_empty():
-			return false
-		var name := "idle" if clip_names.has("idle") else clip_names[0]
-		if not play_clip(name):
-			return false
-	_fade_source.clear()
-	_fade_duration = 0.0
-	_fade_elapsed = 0.0
-	_clock = 0.0
-	playing = false
-	set_process(false)
-	current_frame = 0
-	queue_redraw()
-	return true
-
 ## Crossfade from the last displayed outgoing pose into the incoming animation.
 func blend_to(name: String, seconds: float = 0.2) -> bool:
 	return play_clip(name, true, seconds)
 
 func _load_entry(entry: Dictionary, asset_root: String) -> bool:
+	# Share immutable decoded samples. Playback clocks and blend state stay local.
+	if entry.has("decoded"):
+		pause()
+		for field in CLIP_FIELDS:
+			set(field, entry["decoded"][field])
+		seek(0)
+		_fit()
+		return true
 	if not _load_entry_frames(entry, asset_root):
 		return false
 	var resolved := {}
@@ -429,8 +423,13 @@ func _load_entry(entry: Dictionary, asset_root: String) -> bool:
 			return _fail("mesh parent mismatch")
 		m["first_id"] = first
 		m["second_id"] = second
+		m["samples"] = {}
 		resolved[sprite_id] = m
 	meshes = resolved
+	var decoded := {}
+	for field in CLIP_FIELDS:
+		decoded[field] = get(field)
+	entry["decoded"] = decoded
 	return true
 
 func _named_index(items: Array, target_name: String) -> int:
@@ -758,6 +757,12 @@ func _draw_sample(frame: Dictionary, rig_bones: Array, rig_sprites: Array, rig_a
 					draw_set_transform_matrix(adjustment * (ta if part == 0 else tb))
 					draw_texture_rect_region(texture, Rect2(offset * crop.size - pivot, region.size), region, Color(1,1,1,alpha), false, true)
 				continue
+			# Each deformation is identical across instances at the same clip frame.
+			var samples: Dictionary = m["samples"]
+			draw_set_transform_matrix(adjustment)
+			if samples.has(sample_index):
+				draw_mesh(samples[sample_index], texture, Transform2D.IDENTITY, Color(1, 1, 1, alpha))
+				continue
 			var points := PackedVector2Array()
 			var uvs := PackedVector2Array()
 			var offsets_a: Array = []
@@ -796,14 +801,19 @@ func _draw_sample(frame: Dictionary, rig_bones: Array, rig_sprites: Array, rig_a
 					var local_point := (uv + offset) * crop.size - pivot
 					points.append((ta * local_point).lerp(tb * local_point, vertex.z))
 					uvs.append((crop.position + uv * crop.size) / texture.get_size())
-			draw_set_transform_matrix(adjustment)
+			var indices := PackedInt32Array()
 			for i in range(n):
-				for ids in [[i*2,i*2+1,i*2+2],[i*2+1,i*2+3,i*2+2]]:
-					var triangle := PackedVector2Array([points[ids[0]],points[ids[1]],points[ids[2]]])
-					if absf((triangle[1] - triangle[0]).cross(triangle[2] - triangle[0])) < 0.0000001:
-						continue # A scale tween can cross zero during a flip.
-					var coords := PackedVector2Array([uvs[ids[0]],uvs[ids[1]],uvs[ids[2]]])
-					draw_polygon(triangle, PackedColorArray([Color(1,1,1,alpha)]), coords, texture)
+				var v := i * 2
+				indices.append_array([v, v+1, v+2, v+1, v+3, v+2])
+			var arrays := []
+			arrays.resize(Mesh.ARRAY_MAX)
+			arrays[Mesh.ARRAY_VERTEX] = points
+			arrays[Mesh.ARRAY_TEX_UV] = uvs
+			arrays[Mesh.ARRAY_INDEX] = indices
+			var mesh := ArrayMesh.new()
+			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+			samples[sample_index] = mesh
+			draw_mesh(mesh, texture, Transform2D.IDENTITY, Color(1, 1, 1, alpha))
 			continue
 		draw_set_transform_matrix(adjustment * t)
 		draw_texture_rect_region(rig_atlases[sprite["atlas"]], Rect2(-pivot, crop.size),

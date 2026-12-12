@@ -318,10 +318,31 @@ void editSpringPhysics() {
     }
     remember();
     clearSmartPreview();
-    std::erase_if(bindings, [&](const auto& b) { return b.bone == name; });
-    if (choice == IDOK) {
-        bindings.push_back({name, options.frequency, options.damping, options.limit * radians,
+    auto updateBinding = [&](std::vector<mag::SpringBinding>& list) {
+        std::erase_if(list, [&](const auto& b) { return b.bone == name; });
+        if (choice == IDOK) {
+            list.push_back({name, options.frequency, options.damping, options.limit * radians,
                             options.length, options.direction * radians});
+        }
+    };
+    updateBinding(bindings);
+    const auto& active = project.clips.at(project.active);
+    // The default pose and linked clips of the same skeleton share rig constraints.
+    for (auto& clip : project.clips) {
+        if (&clip == &active ||
+            (!(active.sharedRig && clip.sharedRig) && active.name != mag::defaultPoseName &&
+             clip.name != mag::defaultPoseName) ||
+            clip.animation.bones.size() != model.bones.size()) {
+            continue;
+        }
+        bool sameRig = true;
+        for (std::size_t j = 0; j < model.bones.size(); ++j) {
+            sameRig = sameRig && model.bones[j].name == clip.animation.bones[j].name &&
+                      model.bones[j].parent == clip.animation.bones[j].parent;
+        }
+        if (sameRig) {
+            updateBinding(clip.springs);
+        }
     }
     dirty = true;
     refreshTimeline();

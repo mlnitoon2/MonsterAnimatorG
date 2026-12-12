@@ -156,9 +156,9 @@ class GifProgress {
         RECT owner{};
         GetWindowRect(mainWindow, &owner);
         window = CreateWindowExW(
-            WS_EX_DLGMODALFRAME, wc.lpszClassName, title,
-            WS_POPUP | WS_CAPTION | WS_SYSMENU, (owner.left + owner.right - 360) / 2,
-            (owner.top + owner.bottom - 150) / 2, 360, 150, mainWindow, nullptr, instance, this);
+            WS_EX_DLGMODALFRAME, wc.lpszClassName, title, WS_POPUP | WS_CAPTION | WS_SYSMENU,
+            (owner.left + owner.right - 360) / 2, (owner.top + owner.bottom - 150) / 2, 360, 150,
+            mainWindow, nullptr, instance, this);
         if (!window) {
             throw std::runtime_error("Could not open export progress.");
         }
@@ -354,8 +354,7 @@ bool exportVideo(const fs::path& output, GifProgress* progress) {
     const unsigned width = dimension(model.width), height = dimension(model.height);
     const unsigned fps = model.fps;
     const auto bitrate = static_cast<UINT32>(std::clamp(
-        std::uint64_t(width) * height * fps / 20, std::uint64_t(96000),
-        std::uint64_t(1000000)));
+        std::uint64_t(width) * height * fps / 20, std::uint64_t(96000), std::uint64_t(1000000)));
 
     VideoFoundation media;
     using Microsoft::WRL::ComPtr;
@@ -419,12 +418,12 @@ bool exportVideo(const fs::path& output, GifProgress* progress) {
             for (unsigned x = 0; x < width; x += 2) {
                 int r = 0, g = 0, b = 0;
                 for (unsigned dy = 0; dy < 2; ++dy) {
-                    const auto* row = static_cast<const BYTE*>(bits.Scan0) +
-                                      std::ptrdiff_t(y + dy) * bits.Stride;
+                    const auto* row =
+                        static_cast<const BYTE*>(bits.Scan0) + std::ptrdiff_t(y + dy) * bits.Stride;
                     for (unsigned dx = 0; dx < 2; ++dx) {
                         const auto* p = row + (x + dx) * 4;
-                        nv12[(y + dy) * width + x + dx] =
-                            static_cast<BYTE>(16 + (66 * p[2] + 129 * p[1] + 25 * p[0] + 128) / 256);
+                        nv12[(y + dy) * width + x + dx] = static_cast<BYTE>(
+                            16 + (66 * p[2] + 129 * p[1] + 25 * p[0] + 128) / 256);
                         r += p[2];
                         g += p[1];
                         b += p[0];

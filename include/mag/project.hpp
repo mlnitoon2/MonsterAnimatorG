@@ -57,6 +57,12 @@ inline float globalSquashValue(float percent) {
 inline float globalSquashPercent(float value) {
     return 80.0f + 45.0f * value;
 }
+// Persistent, non-destructive spring constraint; angles are radians and length is stage pixels.
+struct SpringBinding {
+    std::string bone;
+    float frequency = 4, damping = 0.35f, maxAngle = 0.65f, length = 40, direction = -1.5707963f;
+};
+using SpringTracks = std::vector<std::pair<std::uint32_t, std::vector<float>>>;
 struct Clip {
     std::string name;
     Animation animation;
@@ -68,6 +74,7 @@ struct Clip {
     std::vector<MeshBinding> meshes;
     std::vector<FollowBinding> follows;
     std::vector<SmartControl> smart;
+    std::vector<SpringBinding> springs;
 };
 inline constexpr char defaultPoseName[] = "@mag/default-pose";
 using SpriteBounds = std::array<float, 4>; // x, y, width, height relative to sprite pivot
@@ -112,6 +119,12 @@ Frame constrainedFrame(const Animation& a, std::size_t frame,
 void applyGlobalSquash(const Animation& a, Frame& f, const std::vector<SmartControl>& controls,
                        std::size_t frame, const std::vector<FollowBinding>& follows = {},
                        int previewControl = -1, float previewValue = 0);
+bool validSpring(const Animation& a, const SpringBinding& binding);
+SpringTracks evaluateSprings(const Animation& a, const std::map<std::uint32_t, KeyTrack>& ik,
+                             const std::vector<SmartControl>& smart,
+                             const std::vector<FollowBinding>& follows,
+                             const std::vector<SpringBinding>& springs);
+void applySprings(Frame& frame, std::size_t index, const SpringTracks& tracks);
 void bakeIK(Animation& a, const std::map<std::uint32_t, KeyTrack>& ik);
 void trimIKTrack(KeyTrack& keys, std::size_t count);
 void syncSharedRig(Project& p, std::uint32_t source);

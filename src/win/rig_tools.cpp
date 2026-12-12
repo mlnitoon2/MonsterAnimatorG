@@ -204,9 +204,10 @@ INT_PTR CALLBACK springDialog(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         field(L"Virtual tip length (pixels)", springLength, options->length, 108);
         field(L"Tip direction (0 right, -90 up)", springDirection, options->direction, 126);
         control(L"STATIC",
-                L"Bakes editable rotation keys across this clip. Undo to try new settings.", 0, 8,
+                L"Live constraint; original animation keys are preserved.", 0, 8,
                 147, 240, 24, -1);
-        control(L"BUTTON", L"Bake physics", WS_TABSTOP | BS_DEFPUSHBUTTON, 108, 174, 74, 17, IDOK);
+        control(L"BUTTON", L"Apply", WS_TABSTOP | BS_DEFPUSHBUTTON, 108, 174, 74, 17, IDOK);
+        control(L"BUTTON", L"Remove", WS_TABSTOP, 25, 174, 74, 17, IDNO);
         control(L"BUTTON", L"Cancel", WS_TABSTOP | BS_PUSHBUTTON, 188, 174, 60, 17, IDCANCEL);
         return TRUE;
     }
@@ -250,6 +251,10 @@ INT_PTR CALLBACK springDialog(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         }
         return TRUE;
     }
+    if (msg == WM_COMMAND && LOWORD(wp) == IDNO) {
+        EndDialog(w, IDNO);
+        return TRUE;
+    }
     if (msg == WM_CLOSE || (msg == WM_COMMAND && LOWORD(wp) == IDCANCEL)) {
         EndDialog(w, IDCANCEL);
         return TRUE;
@@ -258,19 +263,15 @@ INT_PTR CALLBACK springDialog(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
 }
 } // namespace
 
-void bakeSpringPhysics() {
+void editSpringPhysics() {
     const auto target = selectedTarget();
     if (!target || !target->bone || model.bones.at(target->index).parent == mag::noBone) {
         status(L"Select a child bone for the spring (for example, a leaf or antenna).");
         return;
     }
-    if (model.frames.size() < 2) {
-        status(L"Animate the character before baking physics.");
-        return;
-    }
     const auto bone = target->index;
-    const auto parent = model.bones[bone].parent;
-    // IK can overwrite a baked rotation. Do not silently alter an active chain.
+    const auto name = model.bones[bone].name;
+    // Springs are evaluated after IK; don't allow them to move a pinned chain.
     for (const auto& [tip, keys] : ikTracks) {
         if (keys.empty()) {
             continue;
@@ -296,6 +297,13 @@ void bakeSpringPhysics() {
             }
         }
     }
+    auto& bindings = project.clips.at(project.active).springs;
+    if (auto it = std::find_if(bindings.begin(), bindings.end(),
+                               [&](const auto& b) { return b.bone == name; });
+        it != bindings.end()) {
+        options = {it->frequency, it->damping, it->maxAngle / radians,
+                   it->length, it->direction / radians};
+    }
     struct alignas(4) Template {
         DLGTEMPLATE dialog;
         WORD menu = 0, windowClass = 0, title = 0;
@@ -305,42 +313,21 @@ void bakeSpringPhysics() {
     t.dialog.cy = 200;
     const auto choice = DialogBoxIndirectParamW(GetModuleHandleW(nullptr), &t.dialog, mainWindow,
                                                 springDialog, reinterpret_cast<LPARAM>(&options));
-    if (choice != IDOK) {
+    if (choice != IDOK && choice != IDNO) {
         return;
-    }
-    clearSmartPreview();
-    std::vector<mag::SpringSample> samples;
-    samples.reserve(model.frames.size());
-    for (std::size_t i = 0; i < model.frames.size(); ++i) {
-        const auto evaluated = smartPreviewFrame(i);
-        const auto world = worldBones(evaluated);
-        const auto& b = world[bone];
-        const auto& p = world[parent];
-        const auto tip = b.apply(options.length * std::cos(options.direction * radians),
-                                 options.length * std::sin(options.direction * radians));
-        samples.push_back({b.x, b.y, tip.X, tip.Y, p.a, p.b, p.c, p.d});
-    }
-    const auto offsets =
-        mag::springOffsets(samples, model.fps, model.loop,
-                           {options.frequency, options.damping, options.limit * radians});
-    if (std::none_of(offsets.begin(), offsets.end(),
-                     [](float offset) { return std::abs(offset) > 0.00001f; })) {
-        status(L"No spring motion detected. Animate the parent or change the tip direction.");
-        return;
-    }
-    mag::KeyTrack keys;
-    for (std::size_t i = 0; i < model.frames.size(); ++i) {
-        auto pose = model.frames[i].bones[bone];
-        pose.rotation += offsets[i];
-        keys[i] = pose;
-        keys.curves[i] = {mag::Ease::Linear};
     }
     remember();
-    boneKeys.at(bone) = std::move(keys);
-    mag::bakeTrack(model, {true, bone}, boneKeys[bone]);
+    clearSmartPreview();
+    std::erase_if(bindings, [&](const auto& b) { return b.bone == name; });
+    if (choice == IDOK) {
+        bindings.push_back({name, options.frequency, options.damping, options.limit * radians,
+                            options.length, options.direction * radians});
+    }
     dirty = true;
     refreshTimeline();
-    status(L"Spring physics baked. Play the clip to see the motion, or Undo to adjust it.");
+    refreshHistory();
+    status(choice == IDOK ? L"Spring constraint saved. Motion updates with animation."
+                          : L"Spring constraint removed.");
 }
 bool autoConnectBones() {
     return IsDlgButtonChecked(mainWindow, BoneAutoConnect) == BST_CHECKED;
@@ -713,6 +700,11 @@ void renameSelected() {
             }
             if (m.parent == old) {
                 m.parent = value;
+            }
+        }
+        for (auto& spring : project.clips.at(project.active).springs) {
+            if (spring.bone == old) {
+                spring.bone = value;
             }
         }
         model.bones[boneIndex].name = value;

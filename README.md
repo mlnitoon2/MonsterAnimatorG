@@ -216,4 +216,6 @@ You can change shortcuts under **Edit → Keyboard shortcuts**.
 
 **Most importantly: save often, start with a simple rig, and animate in small steps.** A few well-placed keyframes can make a character feel more alive than dozens of unnecessary ones.
 
+Spring physics is a persistent, non-destructive bone constraint. Open **Rig → Spring physics** to add, edit or remove it, including in the one-frame default pose. Preview and Godot playback evaluate derived motion without overwriting authored keys; BIN saves the settings, and MA export samples the resulting motion. Older MAGX v10 files without constraints still open; files with SPR1 require the updated editor/runtime.
+
 Spring physics has a **Motion preset** dropdown with Leaf, Antenna, Ear, Tail, Hair / tuft, Feather, Tentacle / vine, Loose limb, Dangling accessory and Heavy / stiff part options. Presets fill stiffness, damping and maximum swing while preserving the rig's virtual tip length and direction. All values remain editable.

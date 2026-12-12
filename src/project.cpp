@@ -486,6 +486,23 @@ std::vector<std::uint8_t> encodeProject(const Project& p, bool fast) {
             meta.u32(0x31544d53); // SMT1: editor-only smart bone data
             meta.blob(smart.data);
         }
+        if (!c.springs.empty()) {
+            check(c.springs.size() <= c.animation.bones.size());
+            meta.u32(0x31525053); // SPR1
+            meta.u32(static_cast<std::uint32_t>(c.springs.size()));
+            std::vector<std::string> seen;
+            for (const auto& spring : c.springs) {
+                check(validSpring(c.animation, spring) &&
+                          std::find(seen.begin(), seen.end(), spring.bone) == seen.end(),
+                      "Invalid spring constraint");
+                seen.push_back(spring.bone);
+                meta.str(spring.bone);
+                for (float v : {spring.frequency, spring.damping, spring.maxAngle,
+                                spring.length, spring.direction}) {
+                    meta.u32(std::bit_cast<std::uint32_t>(v));
+                }
+            }
+        }
         rawTotal += meta.data.size();
         check(rawTotal <= maxProject);
         w.blob(compressBlock(meta.data, fast));
@@ -674,7 +691,7 @@ Project decodeProject(std::span<const std::uint8_t> b) {
                 clip.follows.push_back(std::move(f));
             }
         }
-        if (reader.pos != metadata.size()) {
+        if (metadata.size() - reader.pos >= 4 && le(metadata, reader.pos, 4) == 0x31544d53) {
             check(reader.u32() == 0x31544d53, "Unknown clip metadata");
             Reader smart{reader.blob(maxPayload)};
             auto n = smart.u32();
@@ -732,6 +749,24 @@ Project decodeProject(std::span<const std::uint8_t> b) {
                 }
             }
             check(smart.pos == smart.data.size());
+        }
+        if (metadata.size() - reader.pos >= 4 && le(metadata, reader.pos, 4) == 0x31525053) {
+            reader.u32();
+            auto n = reader.u32();
+            check(n > 0 && n <= clip.animation.bones.size());
+            for (unsigned j = 0; j < n; ++j) {
+                SpringBinding spring;
+                spring.bone = reader.str();
+                for (auto* v : {&spring.frequency, &spring.damping, &spring.maxAngle,
+                                &spring.length, &spring.direction}) {
+                    *v = std::bit_cast<float>(reader.u32());
+                }
+                check(validSpring(clip.animation, spring) &&
+                          std::none_of(clip.springs.begin(), clip.springs.end(),
+                                       [&](const auto& x) { return x.bone == spring.bone; }),
+                      "Invalid spring constraint");
+                clip.springs.push_back(std::move(spring));
+            }
         }
         check(reader.pos == metadata.size());
         p.clips.push_back(std::move(clip));
@@ -1226,6 +1261,73 @@ Frame constrainedFrame(const Animation& a, std::size_t frame,
     applyGlobalSquash(a, f, smart, frame, follows, previewControl, previewValue);
     return f;
 }
+bool validSpring(const Animation& a, const SpringBinding& b) {
+    auto it = std::find_if(a.bones.begin(), a.bones.end(),
+                           [&](const auto& bone) { return bone.name == b.bone; });
+    return it != a.bones.end() && it->parent != noBone &&
+           std::count_if(a.bones.begin(), a.bones.end(),
+                         [&](const auto& bone) { return bone.name == b.bone; }) == 1 &&
+           std::isfinite(b.frequency) && b.frequency >= 0.5f && b.frequency <= 12 &&
+           std::isfinite(b.damping) && b.damping >= 0.05f && b.damping <= 2 &&
+           std::isfinite(b.maxAngle) && b.maxAngle >= 0 && b.maxAngle <= 1.570797f &&
+           std::isfinite(b.length) && b.length >= 1 && b.length <= 8192 &&
+           std::isfinite(b.direction) && std::abs(b.direction) <= 6.283186f;
+}
+SpringTracks evaluateSprings(const Animation& a, const std::map<std::uint32_t, KeyTrack>& ik,
+                             const std::vector<SmartControl>& smart,
+                             const std::vector<FollowBinding>& follows,
+                             const std::vector<SpringBinding>& springs) {
+    SpringTracks result;
+    if (springs.empty() || a.frames.size() < 2) {
+        return result;
+    }
+    std::vector<std::pair<std::uint32_t, const SpringBinding*>> ordered;
+    for (const auto& binding : springs) {
+        if (!validSpring(a, binding)) {
+            continue;
+        }
+        auto it = std::find_if(a.bones.begin(), a.bones.end(),
+                               [&](const auto& b) { return b.name == binding.bone; });
+        ordered.emplace_back(static_cast<std::uint32_t>(it - a.bones.begin()), &binding);
+    }
+    std::sort(ordered.begin(), ordered.end(),
+              [](const auto& x, const auto& y) { return x.first < y.first; });
+    // Evaluate authored pose, smart controls and IK first. Cache only bone poses.
+    std::vector<Frame> samples;
+    samples.reserve(a.frames.size());
+    for (std::size_t f = 0; f < a.frames.size(); ++f) {
+        auto pose = constrainedFrame(a, f, ik, smart, -1, 0, follows);
+        samples.push_back({std::move(pose.bones), {}});
+    }
+    for (const auto& [id, binding] : ordered) {
+        std::vector<SpringSample> input;
+        input.reserve(samples.size());
+        const auto parent = a.bones[id].parent;
+        const double x = binding->length * std::cos(binding->direction);
+        const double y = binding->length * std::sin(binding->direction);
+        for (const auto& frame : samples) {
+            const auto b = world(a, frame, id), p = world(a, frame, parent);
+            input.push_back({float(b.x), float(b.y), float(b.a * x + b.c * y + b.x),
+                             float(b.b * x + b.d * y + b.y), float(p.a), float(p.b),
+                             float(p.c), float(p.d)});
+        }
+        auto offsets = springOffsets(input, a.fps, a.loop,
+                                     {binding->frequency, binding->damping, binding->maxAngle});
+        // A spring child sees its parent's evaluated motion.
+        for (std::size_t f = 0; f < samples.size(); ++f) {
+            samples[f].bones[id].rotation += offsets[f];
+        }
+        result.emplace_back(id, std::move(offsets));
+    }
+    return result;
+}
+void applySprings(Frame& frame, std::size_t index, const SpringTracks& tracks) {
+    for (const auto& [bone, offsets] : tracks) {
+        if (bone < frame.bones.size() && index < offsets.size()) {
+            frame.bones[bone].rotation += offsets[index];
+        }
+    }
+}
 void trimIKTrack(KeyTrack& keys, std::size_t count) {
     check(count > 0, "Invalid timeline trim");
     auto next = keys.lower_bound(count);
@@ -1269,6 +1371,7 @@ void syncSharedRig(Project& p, std::uint32_t source) {
             continue;
         }
         auto& clip = p.clips[index];
+        clip.springs = src.springs;
         const auto& previous = clip.animation;
         bool identical = previous.width == rig.width && previous.height == rig.height &&
                          previous.atlases.size() == rig.atlases.size() &&
@@ -2047,6 +2150,9 @@ void bakeFollows(Animation& a, const std::vector<FollowBinding>& follows) {
 }
 void pruneMeshes(Clip& clip) {
     pruneSmart(clip);
+    std::erase_if(clip.springs, [&](const auto& spring) {
+        return !validSpring(clip.animation, spring);
+    });
     std::erase_if(clip.meshes, [&](const auto& m) { return !validMesh(clip.animation, m); });
     std::erase_if(clip.follows, [&](const auto& f) {
         return !validFollow(clip.animation, f) ||

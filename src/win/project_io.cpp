@@ -4,6 +4,7 @@
 
 namespace magwin {
 void activateClip(std::uint32_t index, bool keepWorkspace) {
+    invalidateSpringPreview();
     pausePlayback();
     clearSmartPreview();
     // Reference audio is session-wide; switching clips must not decode it again.

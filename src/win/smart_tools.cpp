@@ -631,12 +631,26 @@ void smartSlider(UINT code, UINT position) {
         smartKey();
     }
 }
+namespace {
+mag::SpringTracks springPreviewTracks;
+bool springPreviewValid = false;
+}
+void invalidateSpringPreview() {
+    springPreviewValid = false;
+    springPreviewTracks.clear();
+}
 mag::Frame smartPreviewFrame(std::size_t frame) {
     const auto& controls = smartControls();
     const int preview = !playing && static_cast<int>(frame) == previewAt ? previewIndex : -1;
     try {
         auto f = mag::constrainedFrame(model, frame, ikTracks, controls, preview, previewAmount,
                                        follows);
+        if (!springPreviewValid) {
+            springPreviewTracks = mag::evaluateSprings(model, ikTracks, controls, follows,
+                                                       project.clips.at(project.active).springs);
+            springPreviewValid = true;
+        }
+        mag::applySprings(f, frame, springPreviewTracks);
         mag::applyFollows(model, f, follows);
         return f;
     } catch (const std::exception&) {

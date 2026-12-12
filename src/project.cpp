@@ -497,8 +497,8 @@ std::vector<std::uint8_t> encodeProject(const Project& p, bool fast) {
                       "Invalid spring constraint");
                 seen.push_back(spring.bone);
                 meta.str(spring.bone);
-                for (float v : {spring.frequency, spring.damping, spring.maxAngle,
-                                spring.length, spring.direction}) {
+                for (float v : {spring.frequency, spring.damping, spring.maxAngle, spring.length,
+                                spring.direction}) {
                     meta.u32(std::bit_cast<std::uint32_t>(v));
                 }
             }
@@ -1308,8 +1308,8 @@ SpringTracks evaluateSprings(const Animation& a, const std::map<std::uint32_t, K
         for (const auto& frame : samples) {
             const auto b = world(a, frame, id), p = world(a, frame, parent);
             input.push_back({float(b.x), float(b.y), float(b.a * x + b.c * y + b.x),
-                             float(b.b * x + b.d * y + b.y), float(p.a), float(p.b),
-                             float(p.c), float(p.d)});
+                             float(b.b * x + b.d * y + b.y), float(p.a), float(p.b), float(p.c),
+                             float(p.d)});
         }
         auto offsets = springOffsets(input, a.fps, a.loop,
                                      {binding->frequency, binding->damping, binding->maxAngle});
@@ -2150,9 +2150,8 @@ void bakeFollows(Animation& a, const std::vector<FollowBinding>& follows) {
 }
 void pruneMeshes(Clip& clip) {
     pruneSmart(clip);
-    std::erase_if(clip.springs, [&](const auto& spring) {
-        return !validSpring(clip.animation, spring);
-    });
+    std::erase_if(clip.springs,
+                  [&](const auto& spring) { return !validSpring(clip.animation, spring); });
     std::erase_if(clip.meshes, [&](const auto& m) { return !validMesh(clip.animation, m); });
     std::erase_if(clip.follows, [&](const auto& f) {
         return !validFollow(clip.animation, f) ||

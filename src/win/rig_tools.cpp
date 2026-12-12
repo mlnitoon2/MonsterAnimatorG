@@ -203,9 +203,8 @@ INT_PTR CALLBACK springDialog(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         field(L"Maximum swing (degrees)", springLimit, options->limit, 90);
         field(L"Virtual tip length (pixels)", springLength, options->length, 108);
         field(L"Tip direction (0 right, -90 up)", springDirection, options->direction, 126);
-        control(L"STATIC",
-                L"Live constraint; original animation keys are preserved.", 0, 8,
-                147, 240, 24, -1);
+        control(L"STATIC", L"Live constraint; original animation keys are preserved.", 0, 8, 147,
+                240, 24, -1);
         control(L"BUTTON", L"Apply", WS_TABSTOP | BS_DEFPUSHBUTTON, 108, 174, 74, 17, IDOK);
         control(L"BUTTON", L"Remove", WS_TABSTOP, 25, 174, 74, 17, IDNO);
         control(L"BUTTON", L"Cancel", WS_TABSTOP | BS_PUSHBUTTON, 188, 174, 60, 17, IDCANCEL);
@@ -301,8 +300,8 @@ void editSpringPhysics() {
     if (auto it = std::find_if(bindings.begin(), bindings.end(),
                                [&](const auto& b) { return b.bone == name; });
         it != bindings.end()) {
-        options = {it->frequency, it->damping, it->maxAngle / radians,
-                   it->length, it->direction / radians};
+        options = {it->frequency, it->damping, it->maxAngle / radians, it->length,
+                   it->direction / radians};
     }
     struct alignas(4) Template {
         DLGTEMPLATE dialog;

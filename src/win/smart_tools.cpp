@@ -634,7 +634,7 @@ void smartSlider(UINT code, UINT position) {
 namespace {
 mag::SpringTracks springPreviewTracks;
 bool springPreviewValid = false;
-}
+} // namespace
 void invalidateSpringPreview() {
     springPreviewValid = false;
     springPreviewTracks.clear();

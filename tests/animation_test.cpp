@@ -52,7 +52,8 @@ int main(int argc, char** argv) {
         if (roundtrip.springs.size() != 1 || roundtrip.springs[0].bone != "spring") {
             return 239;
         }
-        const auto tracks = mag::evaluateSprings(roundtrip.animation, {}, {}, {}, roundtrip.springs);
+        const auto tracks =
+            mag::evaluateSprings(roundtrip.animation, {}, {}, {}, roundtrip.springs);
         auto pose = roundtrip.animation.frames[4];
         mag::applySprings(pose, 4, tracks);
         if (std::abs(pose.bones[1].rotation) < 0.1f ||

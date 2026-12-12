@@ -331,6 +331,9 @@ void shutdownAudio() {
 bool audioImportPending() {
     return activeAudioJob != nullptr;
 }
+fs::path preparedAudioPath() {
+    return decodedAudioPath;
+}
 void pollAudioImport() {
     std::unique_ptr<AudioJob> completed;
     for (auto it = audioJobs.begin(); it != audioJobs.end();) {

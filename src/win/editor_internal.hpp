@@ -493,6 +493,7 @@ void closeAudio();
 void shutdownAudio();
 void pollAudioImport();
 bool audioImportPending();
+fs::path preparedAudioPath();
 void playAudio();
 void refreshInspector();
 std::vector<mag::SmartControl>& smartControls();

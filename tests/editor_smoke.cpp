@@ -1,4 +1,8 @@
 #include "../src/win/editor_internal.hpp"
+#include <mfapi.h>
+#include <mfidl.h>
+#include <mfreadwrite.h>
+#include <wrl/client.h>
 
 namespace magwin {
 int smokeTest(HWND w, const fs::path& fixture) {
@@ -172,6 +176,37 @@ int smokeTest(HWND w, const fs::path& fixture) {
                 return 214;
             }
             switchClip(activeClip);
+        }
+        // Exercise the actual MP4 audio exporter with the imported low-rate MP3.
+        const auto mp4 = folder / L"preview_audio.mp4";
+        exportMp4To(mp4);
+        if (FAILED(MFStartup(MF_VERSION))) {
+            return 239;
+        }
+        bool hasAudio = false;
+        {
+            Microsoft::WRL::ComPtr<IMFSourceReader> reader;
+            Microsoft::WRL::ComPtr<IMFMediaType> type;
+            Microsoft::WRL::ComPtr<IMFSample> sample;
+            GUID codec{};
+            DWORD flags = 0;
+            if (SUCCEEDED(MFCreateSourceReaderFromURL(mp4.c_str(), nullptr, reader.GetAddressOf())) &&
+                SUCCEEDED(reader->GetNativeMediaType(MF_SOURCE_READER_FIRST_AUDIO_STREAM, 0,
+                                                     type.GetAddressOf())) &&
+                SUCCEEDED(type->GetGUID(MF_MT_SUBTYPE, &codec)) && codec == MFAudioFormat_AAC) {
+                for (int i = 0; i < 16 && !sample; ++i) {
+                    if (FAILED(reader->ReadSample(MF_SOURCE_READER_FIRST_AUDIO_STREAM, 0, nullptr,
+                                                  &flags, nullptr, sample.GetAddressOf())) ||
+                        (flags & MF_SOURCE_READERF_ENDOFSTREAM)) {
+                        break;
+                    }
+                }
+                hasAudio = sample.Get() != nullptr;
+            }
+        }
+        MFShutdown();
+        if (!hasAudio || fs::file_size(mp4) > 1024 * 1024) {
+            return 239;
         }
         // Clearing while a replacement import is pending must not restore stale audio.
         importDropped(mp3);

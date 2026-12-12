@@ -333,6 +333,142 @@ struct VideoFoundation {
     }
 };
 
+
+// The imported audio is already normalized to a conventional 44-byte PCM16
+// WAV by playback.cpp. Reuse that file (including decoded MP3 and OGG).
+class VideoAudio {
+    std::vector<std::int16_t> pcm;
+    unsigned sourceRate = 0, sourceChannels = 0;
+    unsigned rate = 48000, channels = 2;
+    std::uint64_t written = 0;
+    DWORD stream = 0;
+
+    int sourceSample(std::uint64_t frame, unsigned channel) const {
+        if (frame >= pcm.size() / sourceChannels) {
+            return 0;
+        }
+        if (sourceChannels <= 2) {
+            return pcm[frame * sourceChannels + channel];
+        }
+        // AAC export is mono/stereo; fold additional channels into stereo.
+        int sum = 0, count = 0;
+        for (unsigned c = channel; c < sourceChannels; c += 2) {
+            sum += pcm[frame * sourceChannels + c];
+            ++count;
+        }
+        return sum / count;
+    }
+
+  public:
+    explicit VideoAudio(const fs::path& path) {
+        if (path.empty()) {
+            return;
+        }
+        std::ifstream in(path, std::ios::binary);
+        unsigned char header[44]{};
+        if (!in.read(reinterpret_cast<char*>(header), sizeof(header))) {
+            throw std::runtime_error("Could not read imported audio for MP4.");
+        }
+        auto read = [&](unsigned offset, unsigned count) {
+            std::uint32_t value = 0;
+            for (unsigned i = 0; i < count; ++i) {
+                value |= std::uint32_t(header[offset + i]) << (i * 8);
+            }
+            return value;
+        };
+        sourceChannels = read(22, 2);
+        sourceRate = read(24, 4);
+        const auto bytes = read(40, 4);
+        if (std::memcmp(header, "RIFF", 4) || std::memcmp(header + 8, "WAVEfmt ", 8) ||
+            std::memcmp(header + 36, "data", 4) || read(16, 4) != 16 || read(20, 2) != 1 ||
+            read(34, 2) != 16 || sourceChannels < 1 || sourceChannels > 8 ||
+            sourceRate < 1000 || sourceRate > 384000 || !bytes ||
+            bytes > 128u * 1024u * 1024u - 44u || bytes % (sourceChannels * 2)) {
+            throw std::runtime_error("Invalid prepared audio for MP4.");
+        }
+        pcm.resize(bytes / 2);
+        if (!in.read(reinterpret_cast<char*>(pcm.data()), bytes)) {
+            throw std::runtime_error("Imported audio is incomplete.");
+        }
+        channels = std::min(sourceChannels, 2u);
+        rate = sourceRate % 11025 == 0 ? 44100 : 48000;
+    }
+
+    void configure(IMFSinkWriter* writer) {
+        if (pcm.empty()) {
+            return;
+        }
+        using Microsoft::WRL::ComPtr;
+        auto type = [&](const GUID& subtype) {
+            ComPtr<IMFMediaType> result;
+            checkVideo(MFCreateMediaType(result.GetAddressOf()), "Could not create audio format.");
+            checkVideo(result->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Audio), "Could not set audio type.");
+            checkVideo(result->SetGUID(MF_MT_SUBTYPE, subtype), "Could not set audio codec.");
+            checkVideo(result->SetUINT32(MF_MT_AUDIO_NUM_CHANNELS, channels), "Could not set channels.");
+            checkVideo(result->SetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND, rate), "Could not set audio rate.");
+            checkVideo(result->SetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE, 16), "Could not set audio depth.");
+            return result;
+        };
+        auto aac = type(MFAudioFormat_AAC);
+        checkVideo(aac->SetUINT32(MF_MT_AUDIO_AVG_BYTES_PER_SECOND, 12000),
+                   "Could not set AAC bitrate.");
+        checkVideo(aac->SetUINT32(MF_MT_AAC_PAYLOAD_TYPE, 0), "Could not set AAC payload.");
+        checkVideo(writer->AddStream(aac.Get(), &stream), "Windows AAC encoder is unavailable.");
+        auto input = type(MFAudioFormat_PCM);
+        checkVideo(input->SetUINT32(MF_MT_AUDIO_BLOCK_ALIGNMENT, channels * 2),
+                   "Could not set audio alignment.");
+        checkVideo(input->SetUINT32(MF_MT_AUDIO_AVG_BYTES_PER_SECOND, rate * channels * 2),
+                   "Could not set PCM bitrate.");
+        checkVideo(input->SetUINT32(MF_MT_ALL_SAMPLES_INDEPENDENT, TRUE),
+                   "Could not set PCM sample format.");
+        checkVideo(writer->SetInputMediaType(stream, input.Get(), nullptr),
+                   "Windows AAC encoder rejected the audio format.");
+    }
+
+    void writeThrough(IMFSinkWriter* writer, std::size_t videoFrames, unsigned fps) {
+        if (pcm.empty()) {
+            return;
+        }
+        using Microsoft::WRL::ComPtr;
+        // Derive both tracks from the same frame clock. Trim longer audio and
+        // fill the remainder of a short recording with silence.
+        const auto target = std::uint64_t(videoFrames) * rate / fps;
+        while (written < target) {
+            const auto count = static_cast<DWORD>(
+                std::min<std::uint64_t>(target - written, 4096));
+            const DWORD bytes = count * channels * 2;
+            ComPtr<IMFMediaBuffer> buffer;
+            checkVideo(MFCreateMemoryBuffer(bytes, buffer.GetAddressOf()),
+                       "Could not allocate audio sample.");
+            BYTE* raw = nullptr;
+            checkVideo(buffer->Lock(&raw, nullptr, nullptr), "Could not lock audio sample.");
+            auto* samples = reinterpret_cast<std::int16_t*>(raw);
+            for (DWORD i = 0; i < count; ++i) {
+                const auto position = (written + i) * sourceRate;
+                const auto frame = position / rate;
+                const auto fraction = static_cast<int>(position % rate);
+                for (unsigned c = 0; c < channels; ++c) {
+                    const auto a = sourceSample(frame, c);
+                    const auto b = sourceSample(frame + 1, c);
+                    samples[i * channels + c] = static_cast<std::int16_t>(
+                        (std::int64_t(a) * (rate - fraction) + std::int64_t(b) * fraction) / rate);
+                }
+            }
+            checkVideo(buffer->Unlock(), "Could not unlock audio sample.");
+            checkVideo(buffer->SetCurrentLength(bytes), "Could not set audio sample length.");
+            ComPtr<IMFSample> sample;
+            checkVideo(MFCreateSample(sample.GetAddressOf()), "Could not create audio sample.");
+            checkVideo(sample->AddBuffer(buffer.Get()), "Could not attach audio sample.");
+            const auto start = static_cast<LONGLONG>(written * 10000000ull / rate);
+            const auto end = static_cast<LONGLONG>((written + count) * 10000000ull / rate);
+            checkVideo(sample->SetSampleTime(start), "Could not set audio timestamp.");
+            checkVideo(sample->SetSampleDuration(end - start), "Could not set audio duration.");
+            checkVideo(writer->WriteSample(stream, sample.Get()), "Could not encode audio sample.");
+            written += count;
+        }
+    }
+};
+
 // Render a clean, opaque stage and encode one frame at a time. NV12 is the
 // native 4:2:0 input of the Windows H.264 encoder.
 bool exportVideo(const fs::path& output, GifProgress* progress) {
@@ -356,6 +492,10 @@ bool exportVideo(const fs::path& output, GifProgress* progress) {
     const auto bitrate = static_cast<UINT32>(std::clamp(
         std::uint64_t(width) * height * fps / 20, std::uint64_t(96000), std::uint64_t(1000000)));
 
+    if (audioImportPending()) {
+        throw std::runtime_error("Wait for the audio import to finish before exporting MP4.");
+    }
+    VideoAudio audio(preparedAudioPath());
     VideoFoundation media;
     using Microsoft::WRL::ComPtr;
     ComPtr<IMFSinkWriter> writer;
@@ -388,6 +528,7 @@ bool exportVideo(const fs::path& output, GifProgress* progress) {
     checkVideo(raw->SetUINT32(MF_MT_DEFAULT_STRIDE, width), "Could not set video stride.");
     checkVideo(writer->SetInputMediaType(stream, raw.Get(), nullptr),
                "Windows H.264 encoder rejected the video format.");
+    audio.configure(writer.Get());
     checkVideo(writer->BeginWriting(), "Could not start MP4 encoding.");
 
     Bitmap bitmap(width, height, PixelFormat32bppARGB);
@@ -452,6 +593,7 @@ bool exportVideo(const fs::path& output, GifProgress* progress) {
         checkVideo(sample->SetSampleDuration(timestamp(i + 1) - timestamp(i)),
                    "Could not set video frame duration.");
         checkVideo(writer->WriteSample(stream, sample.Get()), "Could not encode video frame.");
+        audio.writeThrough(writer.Get(), i + 1, fps);
     }
     if (progress && !progress->update(model.frames.size(), model.frames.size())) {
         return false;

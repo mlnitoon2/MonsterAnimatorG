@@ -171,7 +171,7 @@ Use **New clip** to start another animation and **Clone clip** to reuse an exist
 | Export Frame | Save only the current frame as a transparent PNG at the stage resolution. |
 | Export PNG sequence | Export individual transparent frames for editing or compositing elsewhere. |
 
-MP4 uses the Windows H.264 encoder (no FFmpeg installation required), keeps the clip's frame rate, limits the longest side to 768 pixels and targets at most 1 Mbps. It exports one pass of the current animation without editor overlays or guide audio, with a white background instead of transparency. Small or odd-sized stages are padded for codec compatibility. Use PNG for transparent output.
+MP4 uses the Windows H.264 encoder (no FFmpeg installation required), keeps the clip's frame rate, limits the longest side to 768 pixels and targets at most 1 Mbps. It exports one pass of the current animation without editor overlays, with a white background instead of transparency. Imported WAV, MP3 or OGG reference audio is included automatically as 96 kbps AAC, synchronized from the start of the animation and trimmed or padded with silence to its duration. Without imported audio, the MP4 remains silent. Small or odd-sized stages are padded for codec compatibility. Use PNG for transparent output.
 
 For **Export to MA**, enter the Roblox image asset ID for your spritesheet. The export is copied to your clipboard, ready to import into Monster Animator.
 

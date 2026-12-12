@@ -1,6 +1,10 @@
 #include "editor_internal.hpp"
 #include <future>
 #include <thread>
+#include <mfapi.h>
+#include <mfidl.h>
+#include <mfreadwrite.h>
+#include <wrl/client.h>
 
 namespace magwin {
 void checker(Graphics& g, const RectF& r) {
@@ -138,7 +142,7 @@ class GifProgress {
     }
 
   public:
-    GifProgress() {
+    explicit GifProgress(const wchar_t* title = L"Export GIF") {
         auto instance = GetModuleHandleW(nullptr);
         WNDCLASSW wc{};
         wc.lpfnWndProc = procedure;
@@ -152,7 +156,7 @@ class GifProgress {
         RECT owner{};
         GetWindowRect(mainWindow, &owner);
         window = CreateWindowExW(
-            WS_EX_DLGMODALFRAME, wc.lpszClassName, L"Export GIF",
+            WS_EX_DLGMODALFRAME, wc.lpszClassName, title,
             WS_POPUP | WS_CAPTION | WS_SYSMENU, (owner.left + owner.right - 360) / 2,
             (owner.top + owner.bottom - 150) / 2, 360, 150, mainWindow, nullptr, instance, this);
         if (!window) {
@@ -314,6 +318,149 @@ bool exportFrames(const fs::path& output, bool gif, GifProgress* progress) {
     }
     return true;
 }
+void checkVideo(HRESULT hr, const char* message) {
+    if (FAILED(hr)) {
+        throw std::runtime_error(message);
+    }
+}
+
+struct VideoFoundation {
+    VideoFoundation() {
+        checkVideo(MFStartup(MF_VERSION), "Windows Media Foundation is unavailable.");
+    }
+    ~VideoFoundation() {
+        MFShutdown();
+    }
+};
+
+// Render a clean, opaque stage and encode one frame at a time. NV12 is the
+// native 4:2:0 input of the Windows H.264 encoder.
+bool exportVideo(const fs::path& output, GifProgress* progress) {
+    if (!model.width || !model.height || !model.fps || model.frames.empty()) {
+        throw std::runtime_error("Invalid animation for MP4 export.");
+    }
+    for (const auto& sheet : sheets) {
+        if (!sheet.bitmap) {
+            throw std::runtime_error("Load all referenced textures before video export.");
+        }
+    }
+    constexpr unsigned maxSide = 768;
+    const auto longest = std::max(model.width, model.height);
+    const float scale = longest > maxSide ? float(maxSide) / longest : 1.0f;
+    // H.264 requires even dimensions; pad very small stages for codec compatibility.
+    const auto dimension = [scale](unsigned n) {
+        return std::max(48u, (static_cast<unsigned>(std::ceil(n * scale)) + 1u) & ~1u);
+    };
+    const unsigned width = dimension(model.width), height = dimension(model.height);
+    const unsigned fps = model.fps;
+    const auto bitrate = static_cast<UINT32>(std::clamp(
+        std::uint64_t(width) * height * fps / 20, std::uint64_t(96000),
+        std::uint64_t(1000000)));
+
+    VideoFoundation media;
+    using Microsoft::WRL::ComPtr;
+    ComPtr<IMFSinkWriter> writer;
+    checkVideo(MFCreateSinkWriterFromURL(output.c_str(), nullptr, nullptr, writer.GetAddressOf()),
+               "Could not create MP4 writer. Check Windows media components.");
+    auto videoType = [&](const GUID& subtype) {
+        ComPtr<IMFMediaType> type;
+        checkVideo(MFCreateMediaType(type.GetAddressOf()), "Could not create video format.");
+        checkVideo(type->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video), "Could not set video type.");
+        checkVideo(type->SetGUID(MF_MT_SUBTYPE, subtype), "Could not set video codec.");
+        checkVideo(MFSetAttributeSize(type.Get(), MF_MT_FRAME_SIZE, width, height),
+                   "Could not set video size.");
+        checkVideo(MFSetAttributeRatio(type.Get(), MF_MT_FRAME_RATE, fps, 1),
+                   "Could not set video frame rate.");
+        checkVideo(MFSetAttributeRatio(type.Get(), MF_MT_PIXEL_ASPECT_RATIO, 1, 1),
+                   "Could not set video aspect ratio.");
+        checkVideo(type->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive),
+                   "Could not set video scan mode.");
+        checkVideo(type->SetUINT32(MF_MT_YUV_MATRIX, MFVideoTransferMatrix_BT601),
+                   "Could not set video color matrix.");
+        checkVideo(type->SetUINT32(MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235),
+                   "Could not set video color range.");
+        return type;
+    };
+    auto encoded = videoType(MFVideoFormat_H264);
+    checkVideo(encoded->SetUINT32(MF_MT_AVG_BITRATE, bitrate), "Could not set video bitrate.");
+    DWORD stream = 0;
+    checkVideo(writer->AddStream(encoded.Get(), &stream), "Windows H.264 encoder is unavailable.");
+    auto raw = videoType(MFVideoFormat_NV12);
+    checkVideo(raw->SetUINT32(MF_MT_DEFAULT_STRIDE, width), "Could not set video stride.");
+    checkVideo(writer->SetInputMediaType(stream, raw.Get(), nullptr),
+               "Windows H.264 encoder rejected the video format.");
+    checkVideo(writer->BeginWriting(), "Could not start MP4 encoding.");
+
+    Bitmap bitmap(width, height, PixelFormat32bppARGB);
+    if (bitmap.GetLastStatus() != Ok) {
+        throw std::runtime_error("Could not allocate video frame.");
+    }
+    const DWORD plane = width * height;
+    std::vector<BYTE> nv12(plane + plane / 2);
+    const auto timestamp = [fps](std::size_t index) {
+        return static_cast<LONGLONG>(index) * 10000000LL / fps;
+    };
+    for (std::size_t i = 0; i < model.frames.size(); ++i) {
+        if (progress && !progress->update(i, model.frames.size())) {
+            return false;
+        }
+        {
+            Graphics g(&bitmap);
+            g.Clear(Color(255, 255, 255, 255));
+            renderCleanScaled(g, previewFrame(i), i, scale);
+        }
+        Rect rect(0, 0, width, height);
+        BitmapData bits{};
+        if (bitmap.LockBits(&rect, ImageLockModeRead, PixelFormat32bppARGB, &bits) != Ok) {
+            throw std::runtime_error("Could not access rendered video frame.");
+        }
+        // Convert BGRA to limited-range BT.601 YUV, averaging chroma over each 2x2 block.
+        for (unsigned y = 0; y < height; y += 2) {
+            for (unsigned x = 0; x < width; x += 2) {
+                int r = 0, g = 0, b = 0;
+                for (unsigned dy = 0; dy < 2; ++dy) {
+                    const auto* row = static_cast<const BYTE*>(bits.Scan0) +
+                                      std::ptrdiff_t(y + dy) * bits.Stride;
+                    for (unsigned dx = 0; dx < 2; ++dx) {
+                        const auto* p = row + (x + dx) * 4;
+                        nv12[(y + dy) * width + x + dx] =
+                            static_cast<BYTE>(16 + (66 * p[2] + 129 * p[1] + 25 * p[0] + 128) / 256);
+                        r += p[2];
+                        g += p[1];
+                        b += p[0];
+                    }
+                }
+                const auto uv = plane + (y / 2) * width + x;
+                nv12[uv] = static_cast<BYTE>((131072 - 38 * r - 74 * g + 112 * b + 512) / 1024);
+                nv12[uv + 1] = static_cast<BYTE>((131072 + 112 * r - 94 * g - 18 * b + 512) / 1024);
+            }
+        }
+        bitmap.UnlockBits(&bits);
+
+        ComPtr<IMFMediaBuffer> buffer;
+        checkVideo(MFCreateMemoryBuffer(static_cast<DWORD>(nv12.size()), buffer.GetAddressOf()),
+                   "Could not allocate video sample.");
+        BYTE* pixels = nullptr;
+        checkVideo(buffer->Lock(&pixels, nullptr, nullptr), "Could not lock video sample.");
+        std::memcpy(pixels, nv12.data(), nv12.size());
+        checkVideo(buffer->Unlock(), "Could not unlock video sample.");
+        checkVideo(buffer->SetCurrentLength(static_cast<DWORD>(nv12.size())),
+                   "Could not set video sample length.");
+        ComPtr<IMFSample> sample;
+        checkVideo(MFCreateSample(sample.GetAddressOf()), "Could not create video sample.");
+        checkVideo(sample->AddBuffer(buffer.Get()), "Could not attach video sample.");
+        checkVideo(sample->SetSampleTime(timestamp(i)), "Could not set video timestamp.");
+        checkVideo(sample->SetSampleDuration(timestamp(i + 1) - timestamp(i)),
+                   "Could not set video frame duration.");
+        checkVideo(writer->WriteSample(stream, sample.Get()), "Could not encode video frame.");
+    }
+    if (progress && !progress->update(model.frames.size(), model.frames.size())) {
+        return false;
+    }
+    checkVideo(writer->Finalize(), "Could not finalize MP4 video.");
+    return true;
+}
+
 } // namespace
 
 void exportFrameTo(const fs::path& output, std::size_t sampleIndex) {
@@ -403,6 +550,45 @@ void exportImages(bool gif) {
         exportImagesTo(output, false);
     }
 }
+
+void exportMp4To(const fs::path& output) {
+    exportVideo(output, nullptr);
+}
+
+void exportMp4() {
+    pausePlayback();
+    wchar_t path[32768]{};
+    if (!pick(path, L"MP4 video (*.mp4)\0*.mp4\0\0", L"mp4", true)) {
+        return;
+    }
+    const fs::path output(path);
+    auto temp = output;
+    temp += L".magtmp_" + std::to_wstring(GetCurrentProcessId()) + L"_" +
+            std::to_wstring(GetTickCount64()) + L".mp4";
+    try {
+        bool completed;
+        {
+            GifProgress progress(L"Export MP4");
+            completed = exportVideo(temp, &progress);
+        }
+        if (!completed) {
+            std::error_code ec;
+            fs::remove(temp, ec);
+            status(L"MP4 export cancelled.");
+            return;
+        }
+        if (!MoveFileExW(temp.c_str(), output.c_str(),
+                         MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+            throw std::runtime_error("Could not replace MP4 output.");
+        }
+        status(L"MP4 video exported.");
+    } catch (...) {
+        std::error_code ec;
+        fs::remove(temp, ec);
+        throw;
+    }
+}
+
 void drawMeshOverlay(Graphics& g, const mag::Frame& frame, RectF r, float scale) {
     int index = selectedMesh();
     if (index < 0 || playing ||

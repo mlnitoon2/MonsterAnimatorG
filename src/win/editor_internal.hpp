@@ -288,7 +288,8 @@ enum Id {
     SquashSlider,
     CheckUpdates,
     CleanBakedKeys,
-    SpringPhysics
+    SpringPhysics,
+    ExportMP4
 };
 struct Sheet {
     std::unique_ptr<Bitmap> bitmap;
@@ -675,6 +676,8 @@ void exportFrameTo(const fs::path& output, std::size_t sampleIndex);
 void exportFrame();
 void exportImagesTo(const fs::path& output, bool gif);
 void exportImages(bool gif);
+void exportMp4To(const fs::path& output);
+void exportMp4();
 void drawMeshOverlay(Graphics& g, const mag::Frame& frame, RectF r, float scale);
 void draw(HDC dc, HRGN invalid = nullptr);
 void layout(int w, int h);

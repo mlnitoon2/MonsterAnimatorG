@@ -251,6 +251,16 @@ int smokeTest(HWND w, const fs::path& fixture) {
     }
     exportImagesTo(folder / L"preview.png", false);
     exportImagesTo(folder / L"preview.gif", true);
+    exportMp4To(folder / L"preview.mp4");
+    {
+        const auto video = folder / L"preview.mp4";
+        std::ifstream input(video, std::ios::binary);
+        char header[8]{};
+        if (!input.read(header, sizeof(header)) || std::memcmp(header + 4, "ftyp", 4) != 0 ||
+            fs::file_size(video) > 1024 * 1024) {
+            return 231;
+        }
+    }
     Bitmap exported((folder / L"preview_00001.png").c_str());
     if (exported.GetLastStatus() != Ok || exported.GetWidth() != model.width) {
         return 74;

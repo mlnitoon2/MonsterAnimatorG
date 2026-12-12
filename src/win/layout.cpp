@@ -14,7 +14,7 @@ void layout(int w, int h) {
             layoutBusy = false;
         }
     } guard;
-    bool visible[SquashSlider - NewFile + 1]{};
+    bool visible[ExportMP4 - NewFile + 1]{};
     bool inspectorContent = false;
     int contentTop = 0, contentBottom = h - 36;
     auto p = [&](int id, int x, int y, int width, int height = 27) {
@@ -26,7 +26,7 @@ void layout(int w, int h) {
             (y < contentTop || y + (height > 100 ? 28 : height) > contentBottom)) {
             return;
         }
-        if (id >= NewFile && id <= SquashSlider) {
+        if (id >= NewFile && id <= ExportMP4) {
             visible[id - NewFile] = true;
         }
         RECT old{};
@@ -257,6 +257,7 @@ void layout(int w, int h) {
         one(ExportMA);
         one(ExportFrame);
         pair(ExportPNG, ExportGIF);
+        one(ExportMP4);
         break;
     case 5: // Setup
         lab(AssetSection);
@@ -383,7 +384,7 @@ void layout(int w, int h) {
     }
     set(DopeToggle, dopeMode ? L"Hide tracks" : L"Show tracks");
     p(Status, margin, h - 27, w - 20, 24);
-    for (int id = NewFile; id <= SquashSlider; ++id) {
+    for (int id = NewFile; id <= ExportMP4; ++id) {
         if (!visible[id - NewFile]) {
             auto child = GetDlgItem(mainWindow, id);
             if (child && (GetWindowLongPtrW(child, GWL_STYLE) & WS_VISIBLE)) {
@@ -422,6 +423,7 @@ void setupMenus() {
                        {ExportFrame, L"Export Frame..."},
                        {ExportPNG, L"Export PNG sequence..."},
                        {ExportGIF, L"Export animated GIF..."},
+                       {ExportMP4, L"Export MP4 video..."},
                        {Recover, L"Recover project"}});
     section(L"&Edit", {{Undo, L"Undo"},
                        {Redo, L"Redo"},
@@ -554,7 +556,8 @@ void setupTooltips() {
         {ExportMA, L"Copy the current clip as Roblox Monster Animator JSON. Bakes IK and follows."},
         {ExportFrame, L"Export the current frame as a transparent PNG."},
         {ExportPNG, L"Export current clip as transparent numbered PNG frames."},
-        {ExportGIF, L"Export current clip as an animated GIF with limited palette."}};
+        {ExportGIF, L"Export current clip as an animated GIF with limited palette."},
+        {ExportMP4, L"Export current clip as a compact H.264 video on a white background."}};
     for (auto [id, text] : tips) {
         auto control = GetDlgItem(mainWindow, id);
         if (!control) {
@@ -813,6 +816,7 @@ void createUI() {
     button(ExportFrame, L"Export Frame");
     button(ExportPNG, L"PNG sequence");
     button(ExportGIF, L"Export GIF");
+    button(ExportMP4, L"Export MP4");
     add(RecentSelect, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL);
     button(OpenRecent, L"Open recent");
     button(LastOpened, L"Last opened");

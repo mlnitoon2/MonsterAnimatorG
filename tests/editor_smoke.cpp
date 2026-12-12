@@ -190,7 +190,8 @@ int smokeTest(HWND w, const fs::path& fixture) {
             Microsoft::WRL::ComPtr<IMFSample> sample;
             GUID codec{};
             DWORD flags = 0;
-            if (SUCCEEDED(MFCreateSourceReaderFromURL(mp4.c_str(), nullptr, reader.GetAddressOf())) &&
+            if (SUCCEEDED(
+                    MFCreateSourceReaderFromURL(mp4.c_str(), nullptr, reader.GetAddressOf())) &&
                 SUCCEEDED(reader->GetNativeMediaType(MF_SOURCE_READER_FIRST_AUDIO_STREAM, 0,
                                                      type.GetAddressOf())) &&
                 SUCCEEDED(type->GetGUID(MF_MT_SUBTYPE, &codec)) && codec == MFAudioFormat_AAC) {

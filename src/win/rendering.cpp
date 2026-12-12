@@ -333,7 +333,6 @@ struct VideoFoundation {
     }
 };
 
-
 // The imported audio is already normalized to a conventional 44-byte PCM16
 // WAV by playback.cpp. Reuse that file (including decoded MP3 and OGG).
 class VideoAudio {
@@ -381,9 +380,9 @@ class VideoAudio {
         const auto bytes = read(40, 4);
         if (std::memcmp(header, "RIFF", 4) || std::memcmp(header + 8, "WAVEfmt ", 8) ||
             std::memcmp(header + 36, "data", 4) || read(16, 4) != 16 || read(20, 2) != 1 ||
-            read(34, 2) != 16 || sourceChannels < 1 || sourceChannels > 8 ||
-            sourceRate < 1000 || sourceRate > 384000 || !bytes ||
-            bytes > 128u * 1024u * 1024u - 44u || bytes % (sourceChannels * 2)) {
+            read(34, 2) != 16 || sourceChannels < 1 || sourceChannels > 8 || sourceRate < 1000 ||
+            sourceRate > 384000 || !bytes || bytes > 128u * 1024u * 1024u - 44u ||
+            bytes % (sourceChannels * 2)) {
             throw std::runtime_error("Invalid prepared audio for MP4.");
         }
         pcm.resize(bytes / 2);
@@ -402,11 +401,15 @@ class VideoAudio {
         auto type = [&](const GUID& subtype) {
             ComPtr<IMFMediaType> result;
             checkVideo(MFCreateMediaType(result.GetAddressOf()), "Could not create audio format.");
-            checkVideo(result->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Audio), "Could not set audio type.");
+            checkVideo(result->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Audio),
+                       "Could not set audio type.");
             checkVideo(result->SetGUID(MF_MT_SUBTYPE, subtype), "Could not set audio codec.");
-            checkVideo(result->SetUINT32(MF_MT_AUDIO_NUM_CHANNELS, channels), "Could not set channels.");
-            checkVideo(result->SetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND, rate), "Could not set audio rate.");
-            checkVideo(result->SetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE, 16), "Could not set audio depth.");
+            checkVideo(result->SetUINT32(MF_MT_AUDIO_NUM_CHANNELS, channels),
+                       "Could not set channels.");
+            checkVideo(result->SetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND, rate),
+                       "Could not set audio rate.");
+            checkVideo(result->SetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE, 16),
+                       "Could not set audio depth.");
             return result;
         };
         auto aac = type(MFAudioFormat_AAC);
@@ -434,8 +437,7 @@ class VideoAudio {
         // fill the remainder of a short recording with silence.
         const auto target = std::uint64_t(videoFrames) * rate / fps;
         while (written < target) {
-            const auto count = static_cast<DWORD>(
-                std::min<std::uint64_t>(target - written, 4096));
+            const auto count = static_cast<DWORD>(std::min<std::uint64_t>(target - written, 4096));
             const DWORD bytes = count * channels * 2;
             ComPtr<IMFMediaBuffer> buffer;
             checkVideo(MFCreateMemoryBuffer(bytes, buffer.GetAddressOf()),

@@ -101,7 +101,7 @@ var _fade_elapsed := 0.0
 static var _bin_cache: Dictionary = {}
 const CLIP_FIELDS := [
 	"builddate", "creationdate", "loop", "fps", "canvas_size", "atlases",
-	"atlas_paths", "bones", "sprites", "meshes", "frames"
+	"atlas_paths", "bones", "sprites", "meshes", "frames", "spring_tracks"
 ]
 var _clip_data: Array[Dictionary] = []
 var _asset_root := "res://"
@@ -113,6 +113,7 @@ var canvas_size := Vector2.ONE
 var bones: Array = []
 var sprites: Array = []
 var meshes: Dictionary = {}
+var spring_tracks: Dictionary = {}
 var frames: Array = []
 var atlases: Array[Texture2D] = []
 var atlas_paths: Array[String] = []
@@ -332,12 +333,31 @@ func load_bytes(data: PackedByteArray, asset_root: String = "res://", clip_name:
 				if sprite_name.is_empty() or bone_name.is_empty() or m.u32() > 1 or not m.valid:
 					return _fail("invalid follow binding")
 		# Smart-bone dials are editor-only; their effects are baked into frames.
-		if m.remaining() > 0:
+		if m.remaining() >= 4 and m.bytes.decode_u32(m.offset) == 0x31544d53:
 			if m.u32() != 0x31544d53:
 				return _fail("unknown clip metadata")
 			var smart := m.blob(MAX_PAYLOAD)
 			if smart.size() < 4 or smart.decode_u32(0) < 1 or smart.decode_u32(0) > 128:
 				return _fail("invalid smart bone metadata")
+		var springs: Dictionary = {}
+		if m.remaining() >= 4 and m.bytes.decode_u32(m.offset) == 0x31525053:
+			m.u32()
+			var spring_count := m.u32()
+			if spring_count < 1 or spring_count > 1024:
+				return _fail("invalid spring count")
+			for j in range(spring_count):
+				var spring_name := m.name_string()
+				var frequency := m.f32()
+				var damping := m.f32()
+				var limit := m.f32()
+				var length := m.f32()
+				var direction := m.f32()
+				if not m.valid or spring_name.is_empty() or springs.has(spring_name) or not is_finite(frequency) or not is_finite(damping) or not is_finite(limit) or not is_finite(length) or not is_finite(direction):
+					return _fail("invalid spring binding")
+				if frequency < 0.5 or frequency > 12.0 or damping < 0.05 or damping > 2.0 or limit < 0.0 or limit > 1.570797 or length < 1.0 or length > 8192.0 or absf(direction) > 6.283186:
+					return _fail("invalid spring settings")
+				springs[spring_name] = [frequency, damping, limit, length, direction]
+		entry["springs"] = springs
 		if not m.valid or m.remaining() != 0:
 			return _fail("invalid metadata length")
 	# SRC1 is editor-only. Never use absolute source paths to load game textures.
@@ -389,7 +409,7 @@ func play_clip(name: String, restart_if_same: bool = true, blend_seconds: float 
 	var entry := _clip_data[index]
 	var previous: Dictionary = {}
 	if blend_seconds > 0.0 and is_finite(blend_seconds) and not frames.is_empty():
-		previous = {"frame":frames[current_frame], "bones":bones, "sprites":sprites, "atlases":atlases, "canvas":canvas_size, "meshes":meshes,"index":current_frame}
+		previous = {"frame":frames[current_frame], "bones":bones, "sprites":sprites, "atlases":atlases, "canvas":canvas_size, "meshes":meshes,"index":current_frame, "springs":spring_tracks}
 	if not _load_entry(entry, _asset_root):
 		return false
 	current_clip = name
@@ -432,11 +452,84 @@ func _load_entry(entry: Dictionary, asset_root: String) -> bool:
 		m["samples"] = {}
 		resolved[sprite_id] = m
 	meshes = resolved
+	if not _prepare_springs(entry.get("springs", {})):
+		return false
 	var decoded := {}
 	for field in CLIP_FIELDS:
 		decoded[field] = get(field)
 	entry["decoded"] = decoded
 	return true
+
+# Derived playback cache only: no source poses or BIN keys are overwritten.
+func _prepare_springs(definitions: Dictionary) -> bool:
+	spring_tracks = {}
+	var resolved: Dictionary = {}
+	for spring_name in definitions:
+		var id := _named_index(bones, spring_name)
+		if id < 0 or bones[id]["parent"] == NO_BONE:
+			return _fail("spring binding has missing or root bone")
+		resolved[id] = definitions[spring_name]
+	if frames.size() < 2:
+		return true
+	var ordered := resolved.keys()
+	ordered.sort()
+	for id in ordered:
+		var settings: Array = resolved[id]
+		var parent: int = bones[id]["parent"]
+		var pivots: Array[Vector2] = []
+		var tips: Array[Vector2] = []
+		var parents: Array[Transform2D] = []
+		var virtual_tip := Vector2.from_angle(settings[4]) * float(settings[3])
+		for f in range(frames.size()):
+			var world: Array[Transform2D] = []
+			for b in range(id + 1):
+				var local: Transform2D = frames[f]["bones"][b][0]
+				if spring_tracks.has(b):
+					local = _spring_rotate(local, spring_tracks[b][f])
+				var p: int = bones[b]["parent"]
+				world.append(local if p == NO_BONE else world[p] * local)
+			pivots.append(world[id].origin)
+			tips.append(world[id] * virtual_tip)
+			parents.append(world[parent])
+		var omega := TAU * float(settings[0])
+		var steps := maxi(1, ceili(240.0 / fps))
+		var dt := 1.0 / fps / steps
+		var divisor := 1.0 + 2.0 * float(settings[1]) * omega * dt + omega * omega * dt * dt
+		var state: Array[Vector2] = [tips[0], Vector2.ZERO]
+		if loop:
+			var cycles := clampi(ceili(3.0 * fps / frames.size()), 2, 24)
+			for pass_index in range(cycles):
+				for f in range(1, tips.size()):
+					_spring_advance(state, tips[f - 1], tips[f], steps, dt, omega, divisor)
+				_spring_advance(state, tips[-1], tips[0], steps, dt, omega, divisor)
+		var offsets := PackedFloat32Array()
+		offsets.resize(frames.size())
+		for f in range(frames.size()):
+			if f > 0:
+				_spring_advance(state, tips[f - 1], tips[f], steps, dt, omega, divisor)
+			if f == 0 and not loop:
+				continue
+			var p := parents[f]
+			if absf(p.determinant()) < 0.00000001:
+				continue
+			var inv := p.affine_inverse()
+			var ideal := inv.basis_xform(tips[f] - pivots[f])
+			var actual := inv.basis_xform(state[0] - pivots[f])
+			var length_squared := ideal.length_squared()
+			if length_squared >= 0.00000001:
+				offsets[f] = clampf(atan2(ideal.cross(actual), maxf(length_squared * 0.25, ideal.dot(actual))), -float(settings[2]), float(settings[2]))
+		spring_tracks[id] = offsets
+	return true
+
+static func _spring_advance(state: Array[Vector2], start: Vector2, finish: Vector2, steps: int, dt: float, omega: float, divisor: float) -> void:
+	for step in range(1, steps + 1):
+		var target := start.lerp(finish, float(step) / steps)
+		state[1] = (state[1] + dt * omega * omega * (target - state[0])) / divisor
+		state[0] += dt * state[1]
+
+static func _spring_rotate(pose: Transform2D, angle: float) -> Transform2D:
+	# Rotate basis in parent space without rotating the bone's translation.
+	return Transform2D(pose.x.rotated(angle), pose.y.rotated(angle), pose.origin)
 
 func _named_index(items: Array, target_name: String) -> int:
 	var found := -1
@@ -717,17 +810,19 @@ func _draw() -> void:
 		var old_size: Vector2 = _fade_source["canvas"]
 		var factor := minf(canvas_size.x / old_size.x, canvas_size.y / old_size.y)
 		var adjustment := Transform2D(0.0, Vector2.ONE * factor, 0.0, (canvas_size - old_size * factor) * 0.5)
-		_draw_sample(_fade_source["frame"], _fade_source["bones"], _fade_source["sprites"], _fade_source["atlases"], 1.0 - amount, adjustment, _fade_source["meshes"], _fade_source["index"])
-	_draw_sample(frames[current_frame], bones, sprites, atlases, amount, Transform2D.IDENTITY, meshes, current_frame)
+		_draw_sample(_fade_source["frame"], _fade_source["bones"], _fade_source["sprites"], _fade_source["atlases"], 1.0 - amount, adjustment, _fade_source["meshes"], _fade_source["index"], _fade_source.get("springs", {}))
+	_draw_sample(frames[current_frame], bones, sprites, atlases, amount, Transform2D.IDENTITY, meshes, current_frame, spring_tracks)
 	draw_set_transform_matrix(Transform2D.IDENTITY)
 
-func _draw_sample(frame: Dictionary, rig_bones: Array, rig_sprites: Array, rig_atlases: Array, weight: float, adjustment: Transform2D, rig_meshes: Dictionary, sample_index: int) -> void:
+func _draw_sample(frame: Dictionary, rig_bones: Array, rig_sprites: Array, rig_atlases: Array, weight: float, adjustment: Transform2D, rig_meshes: Dictionary, sample_index: int, rig_springs: Dictionary = {}) -> void:
 	_world_bones.resize(rig_bones.size())
 	_world_alpha.resize(rig_bones.size())
 	for i in range(rig_bones.size()):
 		var p: Array = frame["bones"][i]
 		var parent: int = rig_bones[i]["parent"]
 		var transform_local: Transform2D = p[0]
+		if rig_springs.has(i):
+			transform_local = _spring_rotate(transform_local, rig_springs[i][sample_index])
 		var alpha: float = p[1]
 		if parent != NO_BONE:
 			transform_local = _world_bones[parent] * transform_local

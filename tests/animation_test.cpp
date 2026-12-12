@@ -36,6 +36,30 @@ int main(int argc, char** argv) {
             return 238;
         }
     }
+    {
+        mag::Clip clip{"springs", {}};
+        auto& a = clip.animation;
+        a.bones = {{"root", mag::noBone}, {"spring", 0}};
+        a.frames.resize(12);
+        for (std::size_t f = 0; f < a.frames.size(); ++f) {
+            a.frames[f].bones = {{f < 4 ? 0.0f : 80.0f, 0}, {0, 0}};
+        }
+        a.loop = false;
+        clip.springs.push_back({"spring", 4, 0.35f, 0.65f, 40, -1.5707963f});
+        mag::Project project{{clip}, 0};
+        auto loaded = mag::decodeProject(mag::encodeProject(project));
+        auto& roundtrip = loaded.clips.front();
+        if (roundtrip.springs.size() != 1 || roundtrip.springs[0].bone != "spring") {
+            return 239;
+        }
+        const auto tracks = mag::evaluateSprings(roundtrip.animation, {}, {}, {}, roundtrip.springs);
+        auto pose = roundtrip.animation.frames[4];
+        mag::applySprings(pose, 4, tracks);
+        if (std::abs(pose.bones[1].rotation) < 0.1f ||
+            roundtrip.animation.frames[4].bones[1].rotation != 0) {
+            return 240;
+        }
+    }
     if (auto result = testMAExport()) {
         return 210 + result;
     }

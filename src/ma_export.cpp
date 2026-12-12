@@ -184,9 +184,11 @@ void visitSamples(const Clip& clip, bool& approximatedShear, Visit&& visit) {
     const auto name = lower(clip.name);
     const bool loop = name == "idle" || name == "mute";
     const auto total = a.frames.size();
+    const auto springs = evaluateSprings(a, clip.ik, clip.smart, clip.follows, clip.springs);
     for (std::size_t i = 0; i <= total; ++i) {
         const auto sample = i == total ? (loop ? 0 : total - 1) : i;
         auto f = constrainedFrame(a, sample, clip.ik, clip.smart, -1, 0, clip.follows);
+        applySprings(f, sample, springs);
         applyFollows(a, f, clip.follows);
         std::vector<Matrix> world;
         std::vector<double> alpha;

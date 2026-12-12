@@ -295,6 +295,7 @@ void showFrame() {
 }
 
 void refreshTimeline() {
+    invalidateSpringPreview();
     frameIndex = std::clamp(frameIndex, 0, static_cast<int>(model.frames.size()) - 1);
     SendDlgItemMessageW(mainWindow, Timeline, TBM_SETRANGEMIN, FALSE, 0);
     SendDlgItemMessageW(mainWindow, Timeline, TBM_SETRANGEMAX, TRUE,

@@ -164,7 +164,13 @@ static func _valid_asset_path(path: String) -> bool:
 static func _texture(path: String) -> Texture2D:
 	if ResourceLoader.exists(path, "Texture2D"):
 		return load(path) as Texture2D
-	return Main.load_texture(path)
+	# Standalone runtime: downloaded textures under user:// are not imported resources.
+	if not FileAccess.file_exists(path):
+		return null
+	var image := Image.load_from_file(path)
+	if image == null or image.is_empty():
+		return null
+	return ImageTexture.create_from_image(image)
 
 ## Load a packed file; use play() for automatically attaching and starting playback.
 func load_bin(bin_path: String, asset_root: String = "res://", clip_name: String = "") -> bool:

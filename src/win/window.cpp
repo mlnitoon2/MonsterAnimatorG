@@ -508,16 +508,11 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 exportMA();
                 break;
             case ExportFrame:
-                exportFrame();
-                break;
             case ExportPNG:
-                exportImages(false);
-                break;
             case ExportGIF:
-                exportImages(true);
-                break;
             case ExportMP4:
-                exportMp4();
+            case ExportMedia:
+                showExportSettings();
                 break;
             case LastOpened:
                 showRecentMenu();

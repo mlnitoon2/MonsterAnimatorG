@@ -240,17 +240,198 @@ class GifProgress {
     }
 };
 
-bool exportFrames(const fs::path& output, bool gif, GifProgress* progress) {
+
+enum class ExportFormat { Mp4, Gif, Frame, Sequence, Bin };
+struct ExportSettings {
+    ExportFormat format = ExportFormat::Mp4;
+    unsigned resolution = 720;
+    unsigned quality = 0; // Compact, balanced, high.
+    bool audio = true;
+    bool loop = true;
+};
+
+struct ExportSize {
+    unsigned width, height;
+    float scale;
+};
+
+// A preset is a bounding box, not a forced aspect ratio. Rotate the box for
+// portrait artwork, and retain the original canvas when Native is selected.
+ExportSize exportSize(unsigned resolution, bool video) {
+    const unsigned w = std::max(1u, model.width), h = std::max(1u, model.height);
+    double scale = 1.0;
+    if (resolution || video) {
+        const unsigned shortSide = resolution ? resolution : 2160;
+        const unsigned longSide = (shortSide * 16 + 8) / 9;
+        const double fit = std::min(double(w >= h ? longSide : shortSide) / w,
+                                    double(w >= h ? shortSide : longSide) / h);
+        scale = resolution ? fit : std::min(1.0, fit);
+    }
+    auto dimension = [&](unsigned n) {
+        const auto value = std::max(1u, static_cast<unsigned>(std::lround(n * scale)));
+        return video ? std::max(48u, (value + 1u) & ~1u) : value;
+    };
+    return {dimension(w), dimension(h), static_cast<float>(scale)};
+}
+
+UINT32 videoBitrate(ExportSize size, unsigned fps, unsigned quality) {
+    constexpr std::uint64_t divisors[] = {20, 10, 5};
+    constexpr std::uint64_t caps[] = {12000000, 24000000, 48000000};
+    quality = std::min(quality, 2u);
+    return static_cast<UINT32>(std::clamp(
+        std::uint64_t(size.width) * size.height * fps / divisors[quality],
+        std::uint64_t(96000), caps[quality]));
+}
+
+constexpr int formatField = 501, resolutionField = 502, qualityField = 503,
+              audioField = 504, loopField = 505, exportDetails = 506,
+              resolutionLabel = 507, qualityLabel = 508;
+constexpr unsigned resolutions[] = {0, 360, 480, 720, 1080, 1440, 2160};
+constexpr const wchar_t* resolutionNames[] = {
+    L"Native canvas", L"360p", L"480p", L"720p (HD)", L"1080p (Full HD)",
+    L"1440p (2K / QHD)", L"2160p (4K / UHD)"};
+constexpr const wchar_t* formatNames[] = {
+    L"MP4 video", L"Animated GIF", L"PNG - current frame",
+    L"PNG - image sequence", L"BIN - editable project"};
+constexpr const wchar_t* qualityNames[] = {L"Compact (small file)", L"Balanced", L"High quality"};
+
+ExportSettings readExportSettings(HWND w) {
+    ExportSettings options;
+    auto index = [&](int id, int maximum) {
+        return static_cast<unsigned>(std::clamp(
+            static_cast<int>(SendDlgItemMessageW(w, id, CB_GETCURSEL, 0, 0)), 0, maximum));
+    };
+    options.format = static_cast<ExportFormat>(index(formatField, 4));
+    options.resolution = resolutions[index(resolutionField, 6)];
+    options.quality = index(qualityField, 2);
+    options.audio = IsDlgButtonChecked(w, audioField) == BST_CHECKED;
+    options.loop = IsDlgButtonChecked(w, loopField) == BST_CHECKED;
+    return options;
+}
+
+void refreshExportDialog(HWND w) {
+    const auto options = readExportSettings(w);
+    const bool video = options.format == ExportFormat::Mp4;
+    const bool gif = options.format == ExportFormat::Gif;
+    const bool bin = options.format == ExportFormat::Bin;
+    for (int id : {resolutionField, resolutionLabel}) {
+        EnableWindow(GetDlgItem(w, id), !bin);
+    }
+    for (int id : {qualityField, qualityLabel}) {
+        EnableWindow(GetDlgItem(w, id), video);
+    }
+    EnableWindow(GetDlgItem(w, audioField), video);
+    EnableWindow(GetDlgItem(w, loopField), gif);
+    std::wstring details;
+    if (bin) {
+        details = L"Save all clips and the editable rig. Media settings do not affect BIN.";
+    } else {
+        const auto size = exportSize(options.resolution, video);
+        details = std::to_wstring(size.width) + L" x " + std::to_wstring(size.height);
+        if (options.format == ExportFormat::Frame) {
+            details += L" | Current frame | Transparent PNG";
+        } else {
+            details += L" | " + std::to_wstring(model.fps) + L" FPS | " +
+                       std::to_wstring(model.frames.size()) + L" frames";
+            if (video) {
+                const auto rate = videoBitrate(size, model.fps, options.quality);
+                const bool hasAudio = options.audio && (!preparedAudioPath().empty() || audioImportPending());
+                const double mb = (rate + (hasAudio ? 96000.0 : 0.0)) *
+                                  model.frames.size() / std::max(1u, model.fps) / 8000000.0;
+                details += L"\r\nEstimated size: " + decimal(static_cast<float>(mb)) +
+                           L" MB | White background";
+                if (options.audio && audioImportPending()) {
+                    details += L"\r\nAudio is still loading.";
+                } else if (options.audio && !hasAudio) {
+                    details += L"\r\nNo imported audio.";
+                }
+            } else {
+                details += L"\r\nTransparent background";
+            }
+        }
+    }
+    SetDlgItemTextW(w, exportDetails, details.c_str());
+}
+
+INT_PTR CALLBACK exportSettingsDialog(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg == WM_INITDIALOG) {
+        SetWindowLongPtrW(w, DWLP_USER, lp);
+        const auto& options = *reinterpret_cast<const ExportSettings*>(lp);
+        SetWindowTextW(w, L"Export");
+        auto control = [&](const wchar_t* cls, const wchar_t* title, DWORD style, int x, int y,
+                           int width, int height, int id) {
+            RECT r{x, y, x + width, y + height};
+            MapDialogRect(w, &r);
+            auto child = CreateWindowExW(0, cls, title, WS_CHILD | WS_VISIBLE | style, r.left,
+                                         r.top, r.right - r.left, r.bottom - r.top, w,
+                                         reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),
+                                         GetModuleHandleW(nullptr), nullptr);
+            SendMessageW(child, WM_SETFONT,
+                         reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)), TRUE);
+        };
+        auto combo = [&](const wchar_t* label, int labelId, int id, int y,
+                         const auto& names, unsigned selected) {
+            control(L"STATIC", label, 0, 8, y + 3, 74, 12, labelId);
+            control(L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL, 85, y,
+                    163, 105, id);
+            for (const auto* name : names) {
+                SendDlgItemMessageW(w, id, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(name));
+            }
+            SendDlgItemMessageW(w, id, CB_SETCURSEL, selected, 0);
+        };
+        combo(L"Format", -1, formatField, 8, formatNames, static_cast<unsigned>(options.format));
+        const auto res = std::find(std::begin(resolutions), std::end(resolutions), options.resolution);
+        combo(L"Resolution", resolutionLabel, resolutionField, 30, resolutionNames,
+              res == std::end(resolutions) ? 3u : static_cast<unsigned>(res - resolutions));
+        combo(L"Video quality", qualityLabel, qualityField, 52, qualityNames, options.quality);
+        control(L"BUTTON", L"Include imported audio (MP4)", WS_TABSTOP | BS_AUTOCHECKBOX,
+                8, 77, 240, 14, audioField);
+        control(L"BUTTON", L"Loop GIF", WS_TABSTOP | BS_AUTOCHECKBOX, 8, 94, 240, 14, loopField);
+        CheckDlgButton(w, audioField, options.audio ? BST_CHECKED : BST_UNCHECKED);
+        CheckDlgButton(w, loopField, options.loop ? BST_CHECKED : BST_UNCHECKED);
+        control(L"STATIC", L"", SS_LEFT, 8, 114, 240, 39, exportDetails);
+        control(L"BUTTON", L"Export...", WS_TABSTOP | BS_DEFPUSHBUTTON, 116, 159, 64, 18, IDOK);
+        control(L"BUTTON", L"Cancel", WS_TABSTOP | BS_PUSHBUTTON, 186, 159, 62, 18, IDCANCEL);
+        refreshExportDialog(w);
+        return TRUE;
+    }
+    if (msg == WM_COMMAND) {
+        const auto id = LOWORD(wp);
+        if (id == IDOK) {
+            *reinterpret_cast<ExportSettings*>(GetWindowLongPtrW(w, DWLP_USER)) =
+                readExportSettings(w);
+            EndDialog(w, IDOK);
+            return TRUE;
+        }
+        if (id == formatField && HIWORD(wp) == CBN_SELCHANGE) {
+            const auto format = readExportSettings(w).format;
+            const unsigned selected = format == ExportFormat::Mp4 ? 3 :
+                                      format == ExportFormat::Gif ? 2 : 0;
+            SendDlgItemMessageW(w, resolutionField, CB_SETCURSEL, selected, 0);
+            refreshExportDialog(w);
+            return TRUE;
+        }
+        if (id == resolutionField || id == qualityField || id == audioField || id == loopField) {
+            refreshExportDialog(w);
+            return TRUE;
+        }
+    }
+    if (msg == WM_CLOSE || (msg == WM_COMMAND && LOWORD(wp) == IDCANCEL)) {
+        EndDialog(w, IDCANCEL);
+        return TRUE;
+    }
+    return FALSE;
+}
+
+bool exportFrames(const fs::path& output, bool gif, GifProgress* progress,
+                  unsigned resolution, bool loop) {
     if (!model.width || !model.height) {
         throw std::runtime_error("Invalid canvas size.");
     }
-    // GIFs are previews: cap the longest side, keep aspect ratio and source timing.
-    // PNG sequence exports remain at the original canvas resolution.
-    constexpr unsigned gifMaxSide = 768;
-    const auto longest = std::max(model.width, model.height);
-    const float scale = gif && longest > gifMaxSide ? float(gifMaxSide) / longest : 1.0f;
-    const unsigned width = std::max(1u, static_cast<unsigned>(std::ceil(model.width * scale)));
-    const unsigned height = std::max(1u, static_cast<unsigned>(std::ceil(model.height * scale)));
+    const auto [width, height, scale] = exportSize(resolution, false);
+    if (gif && (width > 65535 || height > 65535)) {
+        throw std::runtime_error("GIF dimensions exceed the format limit.");
+    }
     if (std::uint64_t(width) * height > 64000000ull) {
         throw std::runtime_error(
             "Image export exceeds 64 million pixels per frame; reduce canvas.");
@@ -263,7 +444,7 @@ bool exportFrames(const fs::path& output, bool gif, GifProgress* progress) {
     CLSID png{0x557cf406, 0x1a04, 0x11d3, {0x9a, 0x73, 0x00, 0x00, 0xf8, 0x1e, 0xf3, 0x2e}};
     std::unique_ptr<mag::GifWriter> writer;
     if (gif) {
-        writer = std::make_unique<mag::GifWriter>(output, width, height, model.fps, model.loop);
+        writer = std::make_unique<mag::GifWriter>(output, width, height, model.fps, loop);
     }
     Bitmap bitmap(width, height, PixelFormat32bppARGB);
     if (bitmap.GetLastStatus() != Ok) {
@@ -473,7 +654,8 @@ class VideoAudio {
 
 // Render a clean, opaque stage and encode one frame at a time. NV12 is the
 // native 4:2:0 input of the Windows H.264 encoder.
-bool exportVideo(const fs::path& output, GifProgress* progress) {
+bool exportVideo(const fs::path& output, GifProgress* progress, unsigned resolution,
+                 unsigned quality, bool includeAudio) {
     if (!model.width || !model.height || !model.fps || model.frames.empty()) {
         throw std::runtime_error("Invalid animation for MP4 export.");
     }
@@ -482,22 +664,15 @@ bool exportVideo(const fs::path& output, GifProgress* progress) {
             throw std::runtime_error("Load all referenced textures before video export.");
         }
     }
-    constexpr unsigned maxSide = 768;
-    const auto longest = std::max(model.width, model.height);
-    const float scale = longest > maxSide ? float(maxSide) / longest : 1.0f;
-    // H.264 requires even dimensions; pad very small stages for codec compatibility.
-    const auto dimension = [scale](unsigned n) {
-        return std::max(48u, (static_cast<unsigned>(std::ceil(n * scale)) + 1u) & ~1u);
-    };
-    const unsigned width = dimension(model.width), height = dimension(model.height);
+    const auto size = exportSize(resolution, true);
+    const auto [width, height, scale] = size;
     const unsigned fps = model.fps;
-    const auto bitrate = static_cast<UINT32>(std::clamp(
-        std::uint64_t(width) * height * fps / 20, std::uint64_t(96000), std::uint64_t(1000000)));
+    const auto bitrate = videoBitrate(size, fps, quality);
 
-    if (audioImportPending()) {
+    if (includeAudio && audioImportPending()) {
         throw std::runtime_error("Wait for the audio import to finish before exporting MP4.");
     }
-    VideoAudio audio(preparedAudioPath());
+    VideoAudio audio(includeAudio ? preparedAudioPath() : fs::path{});
     VideoFoundation media;
     using Microsoft::WRL::ComPtr;
     ComPtr<IMFSinkWriter> writer;
@@ -606,9 +781,10 @@ bool exportVideo(const fs::path& output, GifProgress* progress) {
 
 } // namespace
 
-void exportFrameTo(const fs::path& output, std::size_t sampleIndex) {
+void exportFrameTo(const fs::path& output, std::size_t sampleIndex, unsigned resolution) {
+    const auto [width, height, scale] = exportSize(resolution, false);
     if (sampleIndex >= model.frames.size() || !model.width || !model.height ||
-        std::uint64_t(model.width) * model.height > 64000000ull) {
+        std::uint64_t(width) * height > 64000000ull) {
         throw std::runtime_error("Invalid frame or canvas size.");
     }
     for (const auto& sheet : sheets) {
@@ -616,7 +792,7 @@ void exportFrameTo(const fs::path& output, std::size_t sampleIndex) {
             throw std::runtime_error("Load all referenced textures before image export.");
         }
     }
-    Bitmap bitmap(model.width, model.height, PixelFormat32bppARGB);
+    Bitmap bitmap(width, height, PixelFormat32bppARGB);
     if (bitmap.GetLastStatus() != Ok) {
         throw std::runtime_error("Could not allocate export frame.");
     }
@@ -625,27 +801,28 @@ void exportFrameTo(const fs::path& output, std::size_t sampleIndex) {
         if (g.Clear(Color(0, 0, 0, 0)) != Ok) {
             throw std::runtime_error("Could not clear export frame.");
         }
-        renderClean(g, previewFrame(sampleIndex), sampleIndex);
+        renderCleanScaled(g, previewFrame(sampleIndex), sampleIndex, scale);
     }
     const CLSID png{0x557cf406, 0x1a04, 0x11d3, {0x9a, 0x73, 0x00, 0x00, 0xf8, 0x1e, 0xf3, 0x2e}};
     if (bitmap.Save(output.c_str(), &png) != Ok) {
         throw std::runtime_error("PNG export failed.");
     }
 }
-void exportFrame() {
+static void exportFrame(unsigned resolution) {
     pausePlayback();
     wchar_t path[32768]{};
     if (!pick(path, L"PNG image (*.png)\0*.png\0\0", L"png", true)) {
         return;
     }
-    exportFrameTo(fs::path(path), static_cast<std::size_t>(frameIndex));
+    exportFrameTo(fs::path(path), static_cast<std::size_t>(frameIndex), resolution);
     status(L"Transparent frame exported.");
 }
 void exportImagesTo(const fs::path& output, bool gif) {
-    exportFrames(output, gif, nullptr);
+    exportFrames(output, gif, nullptr, 0, model.loop);
     status(gif ? L"Animated GIF exported." : L"Transparent PNG sequence exported.");
 }
-void exportImages(bool gif) {
+static void exportImages(bool gif, unsigned resolution, bool loop) {
+    pausePlayback();
     wchar_t path[32768]{};
     if (!pick(path,
               gif ? L"Animated GIF (*.gif)\0*.gif\0\0" : L"PNG sequence prefix (*.png)\0*.png\0\0",
@@ -671,7 +848,7 @@ void exportImages(bool gif) {
             bool completed;
             {
                 GifProgress progress;
-                completed = exportFrames(temp, true, &progress);
+                completed = exportFrames(temp, true, &progress, resolution, loop);
             }
             if (!completed) {
                 std::error_code ec;
@@ -690,15 +867,16 @@ void exportImages(bool gif) {
             throw;
         }
     } else {
-        exportImagesTo(output, false);
+        exportFrames(output, false, nullptr, resolution, loop);
+        status(L"Transparent PNG sequence exported.");
     }
 }
 
-void exportMp4To(const fs::path& output) {
-    exportVideo(output, nullptr);
+void exportMp4To(const fs::path& output, unsigned resolution, unsigned quality, bool audio) {
+    exportVideo(output, nullptr, resolution, quality, audio);
 }
 
-void exportMp4() {
+static void exportMp4(const ExportSettings& options) {
     pausePlayback();
     wchar_t path[32768]{};
     if (!pick(path, L"MP4 video (*.mp4)\0*.mp4\0\0", L"mp4", true)) {
@@ -712,7 +890,8 @@ void exportMp4() {
         bool completed;
         {
             GifProgress progress(L"Export MP4");
-            completed = exportVideo(temp, &progress);
+            completed = exportVideo(temp, &progress, options.resolution, options.quality,
+                                        options.audio);
         }
         if (!completed) {
             std::error_code ec;
@@ -729,6 +908,47 @@ void exportMp4() {
         std::error_code ec;
         fs::remove(temp, ec);
         throw;
+    }
+}
+
+
+void showExportSettings() {
+    pausePlayback();
+    static ExportSettings options;
+    options.loop = model.loop;
+    struct alignas(4) Template {
+        DLGTEMPLATE dialog;
+        WORD menu = 0, windowClass = 0, title = 0;
+    } t{};
+    t.dialog.style = WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_MODALFRAME | DS_CENTER;
+    t.dialog.cx = 256;
+    t.dialog.cy = 185;
+    auto next = options;
+    const auto result = DialogBoxIndirectParamW(GetModuleHandleW(nullptr), &t.dialog, mainWindow,
+                                                exportSettingsDialog, reinterpret_cast<LPARAM>(&next));
+    if (result == -1) {
+        throw std::runtime_error("Could not open export settings.");
+    }
+    if (result != IDOK) {
+        return;
+    }
+    options = next;
+    switch (options.format) {
+    case ExportFormat::Mp4:
+        exportMp4(options);
+        break;
+    case ExportFormat::Gif:
+        exportImages(true, options.resolution, options.loop);
+        break;
+    case ExportFormat::Frame:
+        exportFrame(options.resolution);
+        break;
+    case ExportFormat::Sequence:
+        exportImages(false, options.resolution, false);
+        break;
+    case ExportFormat::Bin:
+        exportBin();
+        break;
     }
 }
 

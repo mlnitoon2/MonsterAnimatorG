@@ -289,7 +289,8 @@ enum Id {
     CheckUpdates,
     CleanBakedKeys,
     SpringPhysics,
-    ExportMP4
+    ExportMP4,
+    ExportMedia
 };
 struct Sheet {
     std::unique_ptr<Bitmap> bitmap;
@@ -674,12 +675,11 @@ void drawWeighted(Graphics& g, const mag::Frame& frame, const mag::SpritePose& e
                   float y, float scale);
 void renderClean(Graphics& g, const mag::Frame& frame, std::size_t sampleIndex = 0);
 fs::path sequenceFile(const fs::path& output, std::size_t frame);
-void exportFrameTo(const fs::path& output, std::size_t sampleIndex);
-void exportFrame();
+void exportFrameTo(const fs::path& output, std::size_t sampleIndex, unsigned resolution = 0);
 void exportImagesTo(const fs::path& output, bool gif);
-void exportImages(bool gif);
-void exportMp4To(const fs::path& output);
-void exportMp4();
+void exportMp4To(const fs::path& output, unsigned resolution = 0, unsigned quality = 0,
+                 bool audio = true);
+void showExportSettings();
 void drawMeshOverlay(Graphics& g, const mag::Frame& frame, RectF r, float scale);
 void draw(HDC dc, HRGN invalid = nullptr);
 void layout(int w, int h);

@@ -287,7 +287,17 @@ int smokeTest(HWND w, const fs::path& fixture) {
     }
     exportImagesTo(folder / L"preview.png", false);
     exportImagesTo(folder / L"preview.gif", true);
+    if (!GetDlgItem(w, ExportMedia) || GetDlgItem(w, ExportMP4) ||
+        GetDlgItem(w, ExportGIF) || GetDlgItem(w, ExportPNG) || GetDlgItem(w, ExportFrame)) {
+        return 240;
+    }
     exportMp4To(folder / L"preview.mp4");
+    exportFrameTo(folder / L"scaled.png", 0, 480);
+    Bitmap scaled((folder / L"scaled.png").c_str());
+    if (scaled.GetLastStatus() != Ok ||
+        (scaled.GetWidth() != 853 && scaled.GetHeight() != 480)) {
+        return 241;
+    }
     {
         const auto video = folder / L"preview.mp4";
         std::ifstream input(video, std::ios::binary);

@@ -162,6 +162,8 @@ Use **New clip** to start another animation and **Clone clip** to reuse an exist
 
 ## Saving and exporting
 
+Open **File > Export...** or the **Export...** button in the Clip panel to choose a format and its settings. Save BIN and Export to MA also remain directly available for editing and Roblox workflows.
+
 | Option | Use it for |
 | --- | --- |
 | Save BIN | Your editable project. Keep this as your main working file. |
@@ -171,7 +173,9 @@ Use **New clip** to start another animation and **Clone clip** to reuse an exist
 | Export Frame | Save only the current frame as a transparent PNG at the stage resolution. |
 | Export PNG sequence | Export individual transparent frames for editing or compositing elsewhere. |
 
-MP4 uses the Windows H.264 encoder (no FFmpeg installation required), keeps the clip's frame rate, limits the longest side to 768 pixels and targets at most 1 Mbps. It exports one pass of the current animation without editor overlays, with a white background instead of transparency. Imported WAV, MP3 or OGG reference audio is included automatically as 96 kbps AAC, synchronized from the start of the animation and trimmed or padded with silence to its duration. Without imported audio, the MP4 remains silent. Small or odd-sized stages are padded for codec compatibility. Use PNG for transparent output.
+The Export dialog offers Native, 360p, 480p, 720p, 1080p, 1440p (2K/QHD) and 2160p (4K/UHD) resolution choices for images and video. Presets fit the canvas into the chosen resolution while preserving its aspect ratio, including portrait projects. PNG output stays transparent; GIF has its own loop checkbox.
+
+MP4 uses Windows H.264 encoding, with Compact (default), Balanced and High bitrate targets and an estimated file size. It keeps the clip's original FPS, exports one pass with a white background, and optionally includes imported WAV, MP3 or OGG audio as synchronized 96 kbps AAC. Native video is limited to the 4K bounding box; small or odd-sized videos are padded for codec compatibility. Higher resolutions and frame rates depend on the available Windows encoder. No FFmpeg installation is needed.
 
 For **Export to MA**, enter the Roblox image asset ID for your spritesheet. The export is copied to your clipboard, ready to import into Monster Animator.
 

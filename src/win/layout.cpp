@@ -14,7 +14,7 @@ void layout(int w, int h) {
             layoutBusy = false;
         }
     } guard;
-    bool visible[ExportMP4 - NewFile + 1]{};
+    bool visible[ExportMedia - NewFile + 1]{};
     bool inspectorContent = false;
     int contentTop = 0, contentBottom = h - 36;
     auto p = [&](int id, int x, int y, int width, int height = 27) {
@@ -26,7 +26,7 @@ void layout(int w, int h) {
             (y < contentTop || y + (height > 100 ? 28 : height) > contentBottom)) {
             return;
         }
-        if (id >= NewFile && id <= ExportMP4) {
+        if (id >= NewFile && id <= ExportMedia) {
             visible[id - NewFile] = true;
         }
         RECT old{};
@@ -255,9 +255,7 @@ void layout(int w, int h) {
         one(Loop);
         pair(LinkRig, SyncRig);
         one(ExportMA);
-        one(ExportFrame);
-        pair(ExportPNG, ExportGIF);
-        one(ExportMP4);
+        one(ExportMedia);
         break;
     case 5: // Setup
         lab(AssetSection);
@@ -384,7 +382,7 @@ void layout(int w, int h) {
     }
     set(DopeToggle, dopeMode ? L"Hide tracks" : L"Show tracks");
     p(Status, margin, h - 27, w - 20, 24);
-    for (int id = NewFile; id <= ExportMP4; ++id) {
+    for (int id = NewFile; id <= ExportMedia; ++id) {
         if (!visible[id - NewFile]) {
             auto child = GetDlgItem(mainWindow, id);
             if (child && (GetWindowLongPtrW(child, GWL_STYLE) & WS_VISIBLE)) {
@@ -413,17 +411,14 @@ void setupMenus() {
     section(L"&File", {{NewFile, L"&New project"},
                        {ImportBin, L"&Open BIN..."},
                        {LastOpened, L"Last opened..."},
-                       {ExportBin, L"&Export BIN..."},
+                       {ExportBin, L"&Save BIN..."},
                        {ExportMA, L"Export to MA..."},
                        {0, L""},
                        {ImportSheet, L"Import &PNG..."},
                        {ImportClips, L"Add BIN clips..."},
                        {AudioImport, L"Import audio..."},
                        {0, L""},
-                       {ExportFrame, L"Export Frame..."},
-                       {ExportPNG, L"Export PNG sequence..."},
-                       {ExportGIF, L"Export animated GIF..."},
-                       {ExportMP4, L"Export MP4 video..."},
+                       {ExportMedia, L"&Export..."},
                        {Recover, L"Recover project"}});
     section(L"&Edit", {{Undo, L"Undo"},
                        {Redo, L"Redo"},
@@ -554,10 +549,7 @@ void setupTooltips() {
         {LimitApply, L"Bake rotation limits into authored keys (not live constraints)."},
         {Recover, L"Open the latest autosaved recovery BIN."},
         {ExportMA, L"Copy the current clip as Roblox Monster Animator JSON. Bakes IK and follows."},
-        {ExportFrame, L"Export the current frame as a transparent PNG."},
-        {ExportPNG, L"Export current clip as transparent numbered PNG frames."},
-        {ExportGIF, L"Export current clip as an animated GIF with limited palette."},
-        {ExportMP4, L"Export current clip as a compact H.264 video on a white background."}};
+        {ExportMedia, L"Export MP4, GIF, PNG, PNG sequence or BIN with format settings."}};
     for (auto [id, text] : tips) {
         auto control = GetDlgItem(mainWindow, id);
         if (!control) {
@@ -813,10 +805,7 @@ void createUI() {
     button(MirrorClip, L"Mirror clip");
     button(Retarget, L"Retarget BIN");
     button(ExportMA, L"Export to MA");
-    button(ExportFrame, L"Export Frame");
-    button(ExportPNG, L"PNG sequence");
-    button(ExportGIF, L"Export GIF");
-    button(ExportMP4, L"Export MP4");
+    button(ExportMedia, L"Export...");
     add(RecentSelect, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL);
     button(OpenRecent, L"Open recent");
     button(LastOpened, L"Last opened");

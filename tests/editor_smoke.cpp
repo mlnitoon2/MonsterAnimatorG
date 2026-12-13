@@ -294,9 +294,35 @@ int smokeTest(HWND w, const fs::path& fixture) {
     exportMp4To(folder / L"preview.mp4");
     exportFrameTo(folder / L"scaled.png", 0, 480);
     Bitmap scaled((folder / L"scaled.png").c_str());
-    if (scaled.GetLastStatus() != Ok ||
-        (scaled.GetWidth() != 853 && scaled.GetHeight() != 480)) {
+    const double scale = std::min(double(model.width >= model.height ? 853 : 480) / model.width,
+                                  double(model.width >= model.height ? 480 : 853) / model.height);
+    const auto expectedWidth = std::max(1u, static_cast<unsigned>(std::lround(model.width * scale)));
+    const auto expectedHeight = std::max(1u, static_cast<unsigned>(std::lround(model.height * scale)));
+    if (scaled.GetLastStatus() != Ok || scaled.GetWidth() != expectedWidth ||
+        scaled.GetHeight() != expectedHeight) {
         return 241;
+    }
+    const auto hd = folder / L"preset480.mp4";
+    exportMp4To(hd, 480, 1, false);
+    if (FAILED(MFStartup(MF_VERSION))) {
+        return 242;
+    }
+    bool correctSize = false;
+    {
+        Microsoft::WRL::ComPtr<IMFSourceReader> reader;
+        Microsoft::WRL::ComPtr<IMFMediaType> type;
+        UINT32 width = 0, height = 0;
+        if (SUCCEEDED(MFCreateSourceReaderFromURL(hd.c_str(), nullptr, reader.GetAddressOf())) &&
+            SUCCEEDED(reader->GetNativeMediaType(MF_SOURCE_READER_FIRST_VIDEO_STREAM, 0,
+                                                 type.GetAddressOf())) &&
+            SUCCEEDED(MFGetAttributeSize(type.Get(), MF_MT_FRAME_SIZE, &width, &height))) {
+            correctSize = width == std::max(48u, (expectedWidth + 1u) & ~1u) &&
+                          height == std::max(48u, (expectedHeight + 1u) & ~1u);
+        }
+    }
+    MFShutdown();
+    if (!correctSize) {
+        return 242;
     }
     {
         const auto video = folder / L"preview.mp4";

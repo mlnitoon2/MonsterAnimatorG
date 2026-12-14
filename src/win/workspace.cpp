@@ -74,6 +74,7 @@ void savePreferences() {
     put(L"playback_k_v1", L"1");
     put(L"timeline_height", std::to_wstring(timelineHeight));
     put(L"sheet_visible", showSheet ? L"1" : L"0");
+    put(L"last_bin", currentBinPath.wstring());
     for (const auto& k : shortcuts) {
         put((L"shortcut_" + std::to_wstring(k.command)).c_str(), std::to_wstring(k.key));
     }
@@ -152,6 +153,13 @@ void loadPreferences() {
             recentProjects.push_back(p);
         }
     }
+    // Older builds saved recent files but did not track the active document.
+    const auto last = get(L"last_bin", L"<unset>");
+    if (last == L"<unset>") {
+        currentBinPath = recentProjects.empty() ? fs::path{} : fs::path(recentProjects.front());
+    } else {
+        currentBinPath = fs::path(last);
+    }
 }
 void refreshClips() {
     std::vector<std::wstring> names;
@@ -181,6 +189,7 @@ void refreshClips() {
 void reset() {
     clearSmartPreview();
     projectDirectory.clear();
+    currentBinPath.clear();
     localTextures.clear();
     lastRecovery.clear();
     dopeStart = dopeSpan = 0;
@@ -269,6 +278,7 @@ void recoverProject() {
     localTextures.clear();
     sheets.clear();
     projectDirectory.clear();
+    currentBinPath.clear();
     project = std::move(p);
     activateClip(project.active);
     dirty = true;

@@ -386,7 +386,7 @@ extern std::vector<DopeEntry> dopeClipboard;
 extern bool clipboardSingleRow;
 extern std::vector<std::uint32_t> groupVariants;
 extern std::vector<Sheet> sheets;
-extern fs::path projectDirectory;
+extern fs::path projectDirectory, currentBinPath;
 extern std::map<std::string, fs::path> localTextures, knownTextures;
 extern int atlasIndex, spriteIndex, boneIndex, frameIndex;
 extern bool boneMode, placeMode, dragging, dirty;

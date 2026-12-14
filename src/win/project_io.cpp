@@ -366,17 +366,19 @@ void openProjectPath(const fs::path& path) {
     }
     auto next = mag::importProject(path);
     const auto removed = repairImportedKeys(next);
-    addRecent(path);
+    const auto absolutePath = fs::absolute(path).lexically_normal();
     clearHistory();
     closeAudio();
     audioPath.clear();
     wave = {};
     localTextures.clear();
-    projectDirectory = fs::absolute(path).parent_path();
+    projectDirectory = absolutePath.parent_path();
     sheets.clear();
     project = std::move(next);
     dirty = removed != 0;
     activateClip(project.active, false, true);
+    currentBinPath = absolutePath;
+    addRecent(currentBinPath);
     if (removed) {
         status(L"BIN repaired. Save to keep changes.");
     }
@@ -539,7 +541,8 @@ void exportBin() {
         fs::remove(temp, ec);
         throw;
     }
-    projectDirectory = destination.parent_path();
+    currentBinPath = fs::absolute(destination).lexically_normal();
+    projectDirectory = currentBinPath.parent_path();
     project.textureSources = saved.textureSources;
     if (project.clips.size() < saved.clips.size()) {
         project.clips.push_back(saved.clips.back());

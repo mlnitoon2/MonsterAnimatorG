@@ -814,6 +814,9 @@ Project decodeProject(std::span<const std::uint8_t> b) {
 Project importProject(const std::filesystem::path& path) {
     return decodeProject(readFile(path, maxProject));
 }
+static void bakeIKAndSquash(Animation& a, const std::map<std::uint32_t, KeyTrack>& ik,
+                            const std::vector<SmartControl>& smart,
+                            const std::vector<FollowBinding>& follows);
 void exportProject(const std::filesystem::path& path, const Project& p) {
     auto copy = p;
     auto now = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::seconds>(
@@ -827,11 +830,7 @@ void exportProject(const std::filesystem::path& path, const Project& p) {
     }
     for (auto& clip : copy.clips) {
         bakeSmart(clip);
-        bakeIK(clip.animation, clip.ik);
-        for (std::size_t i = 0; i < clip.animation.frames.size(); ++i) {
-            applyGlobalSquash(clip.animation, clip.animation.frames[i], clip.smart, i,
-                              clip.follows);
-        }
+        bakeIKAndSquash(clip.animation, clip.ik, clip.smart, clip.follows);
         if (clip.smart.empty()) {
             bakeFollows(clip.animation, clip.follows);
         } else {
@@ -1009,18 +1008,21 @@ void applySmart(const Animation& a, Frame& f, const std::vector<SmartControl>& c
         }
     }
 }
-// Apply after the ordinary smart actions and IK, so the solver always sees the
-// original, uniformly scaled joints. Follow-bound ground shadows stay unscaled.
-void applyGlobalSquash(const Animation& a, Frame& f, const std::vector<SmartControl>& controls,
-                       std::size_t frame, const std::vector<FollowBinding>& follows,
-                       int previewControl, float previewValue) {
+static float squashFactor(const std::vector<SmartControl>& controls, std::size_t frame,
+                          int previewControl, float previewValue) {
     auto control = std::find_if(controls.begin(), controls.end(), isGlobalSquash);
     if (control == controls.end()) {
-        return;
+        return 1.0f;
     }
     const auto index = static_cast<int>(control - controls.begin());
     const float value = index == previewControl ? previewValue : smartValue(*control, frame);
-    const float factor = globalSquashPercent(std::clamp(value, 0.0f, 1.0f)) / 100.0f;
+    return globalSquashPercent(std::clamp(value, 0.0f, 1.0f)) / 100.0f;
+}
+// Follow-bound ground shadows stay unscaled.
+void applyGlobalSquash(const Animation& a, Frame& f, const std::vector<SmartControl>& controls,
+                       std::size_t frame, const std::vector<FollowBinding>& follows,
+                       int previewControl, float previewValue) {
+    const float factor = squashFactor(controls, frame, previewControl, previewValue);
     if (std::abs(factor - 1.0f) < 1e-6f) {
         return;
     }
@@ -1227,12 +1229,74 @@ static void solveLongIK(const Animation& a, Frame& f, const std::vector<std::uin
         joint.rotation = nearAngle(std::atan2(ly, lx) - std::atan2(next.y, next.x), joint.rotation);
     }
 }
-Frame constrainedFrame(const Animation& a, std::size_t frame,
-                       const std::map<std::uint32_t, KeyTrack>& ik,
-                       const std::vector<SmartControl>& smart, int previewControl,
-                       float previewValue, const std::vector<FollowBinding>& follows) {
-    auto f = a.frames.at(frame);
-    applySmart(a, f, smart, frame, previewControl, previewValue);
+// Fit the final segment only when squash/stretch makes an otherwise solved
+// endpoint unreachable (or when a chain itself starts at a squashed root).
+// Work in its parent's space so rotated/nonuniform ancestors are handled too.
+static void preserveIKEndpoint(const Animation& a, Frame& f, std::uint32_t tip, double x,
+                               double y) {
+    const auto end = world(a, f, tip);
+    if (std::hypot(end.x - x, end.y - y) < 0.01) {
+        return;
+    }
+    const auto mid = a.bones.at(tip).parent;
+    const auto parent = world(a, f, a.bones.at(mid).parent);
+    const double det = parent.a * parent.d - parent.b * parent.c;
+    check(std::abs(det) > 1e-10, "IK parent transform is singular");
+    auto& joint = f.bones.at(mid);
+    const auto& child = f.bones.at(tip);
+    const double wx = x - parent.x, wy = y - parent.y;
+    const double dx = (parent.d * wx - parent.c * wy) / det - joint.x;
+    const double dy = (-parent.b * wx + parent.a * wy) / det - joint.y;
+    double bx = child.x * joint.scaleX, by = child.y * joint.scaleY;
+    const double length = std::hypot(bx, by);
+    check(length > 1e-5, "IK bones must have nonzero lengths");
+    const double distance = std::hypot(dx, dy);
+    // Prefer changing length along the limb's dominant axis without changing
+    // its thickness. Fall back to uniform scale for very short diagonal limbs.
+    if (std::abs(by) >= std::abs(bx) && distance > std::abs(bx)) {
+        joint.scaleY *= static_cast<float>(
+            std::sqrt(distance * distance - bx * bx) / std::abs(by));
+    } else if (std::abs(bx) > std::abs(by) && distance > std::abs(by)) {
+        joint.scaleX *= static_cast<float>(
+            std::sqrt(distance * distance - by * by) / std::abs(bx));
+    } else {
+        const float scale = static_cast<float>(std::max(distance / length, 1e-5));
+        joint.scaleX *= scale;
+        joint.scaleY *= scale;
+    }
+    bx = child.x * joint.scaleX;
+    by = child.y * joint.scaleY;
+    if (distance > 1e-8) {
+        joint.rotation = nearAngle(std::atan2(dy, dx) - std::atan2(by, bx), joint.rotation);
+    }
+}
+
+static void applyIKAndSquash(const Animation& a, Frame& f, std::size_t frame,
+                             const std::map<std::uint32_t, KeyTrack>& ik,
+                             const std::vector<SmartControl>& smart, int previewControl,
+                             float previewValue, const std::vector<FollowBinding>& follows) {
+    const bool squashed =
+        std::abs(squashFactor(smart, frame, previewControl, previewValue) - 1.0f) >= 1e-6f;
+    struct Pin {
+        std::uint32_t tip;
+        std::vector<std::uint32_t> chain;
+        Pose target;
+        double x, y;
+    };
+    std::vector<Pin> pins;
+    const auto base = squashed && !ik.empty() ? f.bones : std::vector<Pose>{};
+    auto solve = [&](std::uint32_t tip, const std::vector<std::uint32_t>& chain, double x,
+                     double y, bool reverse) {
+        if (!chain.empty()) {
+            solveLongIK(a, f, chain, static_cast<float>(x), static_cast<float>(y), reverse);
+        } else {
+            auto solution =
+                solveFrame(a, f, tip, static_cast<float>(x), static_cast<float>(y), reverse);
+            const auto mid = a.bones.at(tip).parent, root = a.bones.at(mid).parent;
+            f.bones[root] = solution.root;
+            f.bones[mid] = solution.middle;
+        }
+    };
     for (const auto& [tip, keys] : ik) {
         auto next = keys.upper_bound(frame);
         if (next == keys.begin()) {
@@ -1249,17 +1313,51 @@ Frame constrainedFrame(const Animation& a, std::size_t frame,
             p.y = sample.y;
         }
         auto chain = longIKChain(a, tip);
-        if (!chain.empty()) {
-            solveLongIK(a, f, chain, p.x, p.y, p.opacity > 0.5f);
-            continue;
+        solve(tip, chain, p.x, p.y, p.opacity > 0.5f);
+        if (squashed) {
+            // Preserve the original reach limit for targets already out of reach
+            // at neutral scale, rather than snapping them farther when the dial moves.
+            const auto end = world(a, f, tip);
+            const bool reached = std::hypot(end.x - p.x, end.y - p.y) < 0.02;
+            pins.push_back({tip, std::move(chain), p, reached ? p.x : end.x,
+                            reached ? p.y : end.y});
         }
-        auto solution = solveFrame(a, f, tip, p.x, p.y, p.opacity > 0.5f);
-        auto mid = a.bones.at(tip).parent, root = a.bones.at(mid).parent;
-        f.bones[root] = solution.root;
-        f.bones[mid] = solution.middle;
     }
     applyGlobalSquash(a, f, smart, frame, follows, previewControl, previewValue);
+    for (const auto& pin : pins) {
+        const auto mid = a.bones.at(pin.tip).parent;
+        const auto root = pin.chain.empty() ? a.bones.at(mid).parent : pin.chain.front();
+        if (a.bones.at(root).parent != noBone) {
+            // The parent now includes the squash transform. Re-solve from the
+            // authored joints, not the previous solution (which may be stretched).
+            if (pin.chain.empty()) {
+                f.bones[root] = base[root];
+                f.bones[mid] = base[mid];
+            } else {
+                for (std::size_t i = 0; i + 1 < pin.chain.size(); ++i) {
+                    f.bones[pin.chain[i]] = base[pin.chain[i]];
+                }
+            }
+            solve(pin.tip, pin.chain, pin.x, pin.y, pin.target.opacity > 0.5f);
+        }
+        preserveIKEndpoint(a, f, pin.tip, pin.x, pin.y);
+    }
+}
+Frame constrainedFrame(const Animation& a, std::size_t frame,
+                       const std::map<std::uint32_t, KeyTrack>& ik,
+                       const std::vector<SmartControl>& smart, int previewControl,
+                       float previewValue, const std::vector<FollowBinding>& follows) {
+    auto f = a.frames.at(frame);
+    applySmart(a, f, smart, frame, previewControl, previewValue);
+    applyIKAndSquash(a, f, frame, ik, smart, previewControl, previewValue, follows);
     return f;
+}
+static void bakeIKAndSquash(Animation& a, const std::map<std::uint32_t, KeyTrack>& ik,
+                            const std::vector<SmartControl>& smart,
+                            const std::vector<FollowBinding>& follows) {
+    for (std::size_t i = 0; i < a.frames.size(); ++i) {
+        applyIKAndSquash(a, a.frames[i], i, ik, smart, -1, 0, follows);
+    }
 }
 bool validSpring(const Animation& a, const SpringBinding& b) {
     auto it = std::find_if(a.bones.begin(), a.bones.end(),
@@ -2166,13 +2264,10 @@ void mirrorClip(Clip& clip) {
     if (hadSmart) {
         bakeSmart(clip);
     }
-    if (hadIK) {
-        bakeIK(a, clip.ik);
+    if (hadSmart || hadIK) {
+        bakeIKAndSquash(a, clip.ik, clip.smart, clip.follows);
     }
     if (hadSmart) {
-        for (std::size_t i = 0; i < a.frames.size(); ++i) {
-            applyGlobalSquash(a, a.frames[i], clip.smart, i, clip.follows);
-        }
         for (std::uint32_t i = 0; i < a.sprites.size(); ++i) {
             a.spriteKeys[i] = captureTrack(a, {false, i});
         }
@@ -2234,19 +2329,14 @@ Clip retargetClip(const Clip& source, const Clip& target) {
                   (4 + 24 * dst.bones.size() + 28 * dst.sprites.size()) <=
               maxPayload / 2,
           "Retargeted timeline too large");
-    if (!source.ik.empty()) {
-        bakeIK(src, source.ik);
+    const bool hadSquash = std::any_of(source.smart.begin(), source.smart.end(), isGlobalSquash);
+    if (!source.ik.empty() || hadSquash) {
+        bakeIKAndSquash(src, source.ik, source.smart, source.follows);
         for (std::uint32_t i = 0; i < src.bones.size(); ++i) {
             src.boneKeys[i] = captureTrack(src, {true, i});
         }
     }
-    if (std::any_of(source.smart.begin(), source.smart.end(), isGlobalSquash)) {
-        for (std::size_t i = 0; i < src.frames.size(); ++i) {
-            applyGlobalSquash(src, src.frames[i], source.smart, i, source.follows);
-        }
-        for (std::uint32_t i = 0; i < src.bones.size(); ++i) {
-            src.boneKeys[i] = captureTrack(src, {true, i});
-        }
+    if (hadSquash) {
         for (std::uint32_t i = 0; i < src.sprites.size(); ++i) {
             src.spriteKeys[i] = captureTrack(src, {false, i});
         }

@@ -119,6 +119,93 @@ int main(int argc, char** argv) {
             return 205;
         }
     }
+    // Global squash/stretch must preserve active world-space IK pins in both axes.
+    {
+        mag::Animation rig;
+        rig.bones = {{"master", mag::noBone}, {"hip", 0}, {"knee", 1}, {"foot", 2},
+                     {"shoulder", 0}, {"elbow", 4}, {"hand", 5}};
+        rig.frames.assign(3, {{mag::Pose{40, 40, 0.2f}, mag::Pose{-5, 0},
+                               mag::Pose{0, 10}, mag::Pose{0, 10}, mag::Pose{5, 0},
+                               mag::Pose{10, 0}, mag::Pose{10, 0}},
+                              {}});
+        auto foot = mag::footTarget(rig, rig.frames[0], 3);
+        auto hand = mag::footTarget(rig, rig.frames[0], 6);
+        std::map<std::uint32_t, mag::KeyTrack> ik{
+            {3, {{0, foot}, {2, std::nullopt}}}, {6, {{0, hand}}}};
+        mag::SmartControl dial;
+        dial.name = mag::globalSquashName;
+        dial.keys = {{0, mag::globalSquashValue(80)}, {1, mag::globalSquashValue(125)},
+                     {2, mag::globalSquashValue(80)}};
+        for (float percent : {80.0f, 90.0f, 100.0f, 110.0f, 125.0f}) {
+            auto f = mag::constrainedFrame(rig, 0, ik, {dial}, 0,
+                                           mag::globalSquashValue(percent));
+            auto left = mag::footTarget(rig, f, 3), right = mag::footTarget(rig, f, 6);
+            if (std::hypot(left.x - foot.x, left.y - foot.y) > 0.02f ||
+                std::hypot(right.x - hand.x, right.y - hand.y) > 0.02f ||
+                std::abs(f.bones[0].scaleY - percent / 100.0f) > 1e-5f) {
+                return 243;
+            }
+        }
+        for (std::size_t frame = 0; frame < 2; ++frame) {
+            auto keyed = mag::constrainedFrame(rig, frame, ik, {dial});
+            auto l = mag::footTarget(rig, keyed, 3), r = mag::footTarget(rig, keyed, 6);
+            if (std::hypot(l.x - foot.x, l.y - foot.y) > 0.02f ||
+                std::hypot(r.x - hand.x, r.y - hand.y) > 0.02f) {
+                return 246;
+            }
+        }
+        auto released = mag::constrainedFrame(rig, 2, ik, {dial});
+        auto unpinned = mag::constrainedFrame(rig, 2, {}, {dial});
+        auto l = mag::footTarget(rig, released, 3), u = mag::footTarget(rig, unpinned, 3);
+        if (std::hypot(l.x - u.x, l.y - u.y) > 0.001f ||
+            rig.frames[0].bones[0].scaleY != 1) {
+            return 244;
+        }
+        // An IK chain rooted directly at the top-level squashed bone also stays pinned.
+        mag::Animation direct;
+        direct.bones = {{"upper", mag::noBone}, {"lower", 0}, {"tip", 1}};
+        direct.frames = {{{mag::Pose{40, 40}, mag::Pose{0, 10}, mag::Pose{0, 10}}, {}}};
+        const auto pin = mag::footTarget(direct, direct.frames[0], 2);
+        auto solved = mag::constrainedFrame(direct, 0, {{2, {{0, pin}}}}, {dial});
+        const auto end = mag::footTarget(direct, solved, 2);
+        if (std::hypot(end.x - pin.x, end.y - pin.y) > 0.02f ||
+            std::abs(solved.bones[0].scaleY - 0.8f) > 1e-5f) {
+            return 245;
+        }
+        mag::Animation longRig;
+        longRig.bones = {{"master", mag::noBone}, {"chain [IK chain]", 0},
+                         {"joint1", 1}, {"joint2", 2}, {"tip", 3}};
+        longRig.frames = {{{mag::Pose{40, 40}, mag::Pose{}, mag::Pose{0, 10},
+                            mag::Pose{0, 10}, mag::Pose{0, 10}},
+                           {}}};
+        const auto longPin = mag::footTarget(longRig, longRig.frames[0], 4);
+        const auto longSolved =
+            mag::constrainedFrame(longRig, 0, {{4, {{0, longPin}}}}, {dial});
+        const auto longEnd = mag::footTarget(longRig, longSolved, 4);
+        if (std::hypot(longEnd.x - longPin.x, longEnd.y - longPin.y) > 0.02f) {
+            return 247;
+        }
+        if (argc > 1) {
+            mag::Clip clip{"squash_ik", rig};
+            clip.ik = ik;
+            clip.smart = {dial};
+            for (std::uint32_t i = 0; i < rig.bones.size(); ++i) {
+                clip.animation.boneKeys.push_back(mag::captureTrack(rig, {true, i}));
+            }
+            const auto path = std::string(argv[1]) + ".squash_ik.bin";
+            mag::exportProject(path, mag::Project{{clip}, 0});
+            const auto baked = mag::importProject(path);
+            const auto& anim = baked.clips.front().animation;
+            for (std::size_t frame = 0; frame < 2; ++frame) {
+                const auto l = mag::footTarget(anim, anim.frames[frame], 3);
+                const auto r = mag::footTarget(anim, anim.frames[frame], 6);
+                if (std::hypot(l.x - foot.x, l.y - foot.y) > 0.02f ||
+                    std::hypot(r.x - hand.x, r.y - hand.y) > 0.02f) {
+                    return 248;
+                }
+            }
+        }
+    }
     // Smart-bone actions are additive to authored poses, reusable across targets,
     // and are baked exactly once into the runtime frames.
     {

@@ -283,7 +283,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             if (id == ClipSelect && code == CBN_SELCHANGE) {
                 auto index = SendDlgItemMessageW(w, ClipSelect, CB_GETCURSEL, 0, 0);
                 if (index >= 0) {
-                    switchClip(static_cast<std::uint32_t>(index));
+                    switchClip(static_cast<std::uint32_t>(index), true);
                 }
                 return 0;
             }
@@ -490,7 +490,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 editMAAssetIds();
                 break;
             case RefreshAssets:
-                reloadSheets();
+                reloadSheets(true);
                 break;
             case MeshBind:
                 bindSelectedMesh();

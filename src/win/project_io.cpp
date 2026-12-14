@@ -3,7 +3,7 @@
 #include <sstream>
 
 namespace magwin {
-void activateClip(std::uint32_t index, bool keepWorkspace) {
+void activateClip(std::uint32_t index, bool keepWorkspace, bool promptMissing) {
     invalidateSpringPreview();
     pausePlayback();
     clearSmartPreview();
@@ -152,19 +152,19 @@ void activateClip(std::uint32_t index, bool keepWorkspace) {
     refreshLists();
     refreshSettings();
     if (!reuseSheets) {
-        reloadSheets();
+        reloadSheets(promptMissing);
     }
     set(NameField, renameBone && boneIndex >= 0      ? wide(model.bones[boneIndex].name)
                    : !renameBone && spriteIndex >= 0 ? wide(model.sprites[spriteIndex].name)
                                                      : L"");
 }
-void switchClip(std::uint32_t index) {
+void switchClip(std::uint32_t index, bool promptMissing) {
     if (index == project.active || index >= project.clips.size()) {
         return;
     }
     project = savedProject();
     mag::syncSharedRig(project, project.active);
-    activateClip(index);
+    activateClip(index, false, promptMissing);
 }
 void toggleDefaultPose() {
     static std::string previous;
@@ -176,7 +176,7 @@ void toggleDefaultPose() {
                               [](const auto& c) { return c.name != mag::defaultPoseName; });
         }
         if (it != project.clips.end()) {
-            switchClip(static_cast<std::uint32_t>(it - project.clips.begin()));
+            switchClip(static_cast<std::uint32_t>(it - project.clips.begin()), true);
         }
         return;
     }
@@ -189,7 +189,7 @@ void toggleDefaultPose() {
         activateClip(index);
         dirty = true;
     } else {
-        switchClip(mag::defaultPoseSource(project));
+        switchClip(mag::defaultPoseSource(project), true);
     }
     status(L"Default pose: edit this one key without changing animation timing.");
 }
@@ -356,7 +356,7 @@ void appendClips() {
         }
     }
     project = std::move(combined);
-    activateClip(first);
+    activateClip(first, false, true);
     dirty = true;
     status(L"Clips imported. Removed " + std::to_wstring(removed) + L" keys.");
 }
@@ -375,8 +375,8 @@ void openProjectPath(const fs::path& path) {
     projectDirectory = fs::absolute(path).parent_path();
     sheets.clear();
     project = std::move(next);
-    activateClip(project.active);
     dirty = removed != 0;
+    activateClip(project.active, false, true);
     if (removed) {
         status(L"BIN repaired. Save to keep changes.");
     }

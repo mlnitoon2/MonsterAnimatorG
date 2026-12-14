@@ -169,7 +169,49 @@ Sheet readSheet(const fs::path& path) {
     }
     return s;
 }
-void reloadSheets() {
+void relinkAtlasPath(std::size_t index, const fs::path& path) {
+    auto full = fs::weakly_canonical(path);
+    auto replacement = readSheet(full);
+    const auto& old = model.atlases.at(index);
+    if (replacement.bitmap->GetWidth() != old.width ||
+        replacement.bitmap->GetHeight() != old.height) {
+        throw std::runtime_error("Replacement sheet dimensions must match the original.");
+    }
+    // Preserve the runtime reference and every sprite's crop.
+    rememberTexture(old.path, full);
+    sheets.at(index) = std::move(replacement);
+    dirty = true;
+}
+namespace {
+bool promptForMissingSheet(std::size_t index) {
+    const auto& atlas = model.atlases.at(index);
+    auto message = L"Could not load sprite sheet:\n" + wide(atlas.path) +
+                   L"\n\nExpected dimensions: " + std::to_wstring(atlas.width) + L" x " +
+                   std::to_wstring(atlas.height) +
+                   L"\n\nLocate the PNG now?\nChoose No to leave it missing.";
+    if (MessageBoxW(mainWindow, message.c_str(), L"Missing sprite sheet",
+                    MB_YESNO | MB_ICONWARNING) != IDYES) {
+        return false;
+    }
+    for (;;) {
+        wchar_t path[32768]{};
+        if (!pick(path, L"PNG sprite sheet (*.png)\0*.png\0\0", L"png", false)) {
+            return false;
+        }
+        try {
+            relinkAtlasPath(index, path);
+            return true;
+        } catch (const std::exception& e) {
+            auto error = wide(e.what()) + L"\n\nSelect another PNG?";
+            if (MessageBoxW(mainWindow, error.c_str(), L"Cannot relink sprite sheet",
+                            MB_RETRYCANCEL | MB_ICONWARNING) != IDRETRY) {
+                return false;
+            }
+        }
+    }
+}
+} // namespace
+void reloadSheets(bool promptMissing) {
     sheets.clear();
     sheets.resize(model.atlases.size());
     std::size_t missing = 0;
@@ -187,8 +229,18 @@ void reloadSheets() {
             ++missing;
         }
     }
+    bool relinked = false;
+    if (promptMissing && missing) {
+        for (std::size_t i = 0; i < sheets.size(); ++i) {
+            if (!sheets[i].bitmap && promptForMissingSheet(i)) {
+                --missing;
+                relinked = true;
+            }
+        }
+    }
     status(missing ? L"Relink " + std::to_wstring(missing) + L" missing sheets."
-                   : L"Sheets loaded.");
+                   : relinked ? L"Sheets relinked. Save to keep changes."
+                              : L"Sheets loaded.");
     refreshLists();
     repaint();
 }
@@ -289,16 +341,7 @@ void relinkAtlas() {
     if (!pick(path, L"PNG sprite sheet (*.png)\0*.png\0\0", L"png", false)) {
         return;
     }
-    auto full = fs::weakly_canonical(path);
-    auto replacement = readSheet(full);
-    const auto old = model.atlases.at(atlasIndex);
-    if (replacement.bitmap->GetWidth() != old.width ||
-        replacement.bitmap->GetHeight() != old.height) {
-        throw std::runtime_error("Replacement sheet dimensions must match the original.");
-    }
-    // Relinking repairs the editor's local source, not the game's runtime reference.
-    rememberTexture(old.path, full);
-    sheets[atlasIndex] = std::move(replacement);
+    relinkAtlasPath(static_cast<std::size_t>(atlasIndex), path);
     refreshLists();
     refreshTimeline();
     status(L"Texture relinked.");

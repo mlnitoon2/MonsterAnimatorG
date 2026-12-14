@@ -62,6 +62,28 @@ int smokeTest(HWND w, const fs::path& fixture) {
     if (different.Save(second.c_str(), &png) != Ok) {
         return 97;
     }
+    // Recover a missing sheet from a different filename, retaining its runtime path.
+    auto moved = external.parent_path() / L"relocated.png";
+    fs::copy_file(external, moved, fs::copy_options::overwrite_existing);
+    sheets[0] = {};
+    dirty = false;
+    const auto runtimePath = model.atlases[0].path;
+    bool rejected = false;
+    try {
+        relinkAtlasPath(0, second);
+    } catch (const std::runtime_error&) {
+        rejected = true;
+    }
+    if (!rejected || sheets[0].bitmap || dirty) {
+        return 301;
+    }
+    relinkAtlasPath(0, moved);
+    if (!dirty || !sheets[0].bitmap || model.atlases[0].path != runtimePath ||
+        savedProject().textureSources.at(runtimePath) !=
+            utf8(fs::weakly_canonical(moved).wstring())) {
+        return 302;
+    }
+    relinkAtlasPath(0, external);
     importSheetPath(second);
     if (model.atlases.size() != 2 || model.width != 2 || model.height != 1) {
         return 98;

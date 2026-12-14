@@ -55,7 +55,8 @@ void pinSelectedFoot(std::optional<PointF> position) {
             }
         }
     }
-    auto sample = mag::constrainedFrame(c.animation, frameIndex, c.ik);
+    auto sample = mag::constrainedFrame(c.animation, frameIndex, c.ik, c.smart, -1, 0,
+                                        c.follows);
     auto p = mag::footTarget(c.animation, sample, tip);
     if (position) {
         p.x = position->X;
@@ -64,7 +65,7 @@ void pinSelectedFoot(std::optional<PointF> position) {
     // Pin from the current frame onwards, with independent world-space coordinates.
     c.ik[tip][frameIndex] = p;
     c.ik[tip].curves[frameIndex] = {mag::Ease::SmoothBezier};
-    (void)mag::constrainedFrame(c.animation, frameIndex, c.ik);
+    (void)mag::constrainedFrame(c.animation, frameIndex, c.ik, c.smart, -1, 0, c.follows);
     mag::syncSharedRig(next, next.active);
     remember();
     project = std::move(next);
@@ -155,7 +156,7 @@ void finishFootDrag(bool commit) {
         keys[frameIndex] = footPreview;
         auto next = ikTracks;
         next[id] = keys;
-        (void)mag::constrainedFrame(model, frameIndex, next);
+        (void)mag::constrainedFrame(model, frameIndex, next, smartControls(), -1, 0, follows);
         remember();
         ikTracks[id] = std::move(keys);
         dirty = true;

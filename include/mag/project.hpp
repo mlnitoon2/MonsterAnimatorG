@@ -37,7 +37,7 @@ struct SmartEffect {
 struct SmartControl {
     std::string name;
     std::vector<SmartEffect> effects;
-    std::map<std::size_t, float> keys{{0, 0}};
+    std::map<std::size_t, float> keys{{0, 0.0f}};
     std::string driverBone;
     std::uint32_t driverAxis = 0; // 0 = X, 1 = Y, 2 = rotation
     float driverNeutral = 0, driverSpan = 100;

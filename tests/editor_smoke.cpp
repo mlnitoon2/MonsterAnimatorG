@@ -726,9 +726,9 @@ int smokeTest(HWND w, const fs::path& fixture) {
     auto oldWorld = worldBones(model.frames[30]);
     auto oldChild = model.frames[30].bones[2];
     auto oldArt = model.frames[30].sprites[0].pose;
-    float scale = r.Width / model.width;
-    POINT joint{LONG(std::lround(r.X + oldWorld[2].x * scale)),
-                LONG(std::lround(r.Y + oldWorld[2].y * scale))};
+    const float rigScale = r.Width / model.width;
+    POINT joint{LONG(std::lround(r.X + oldWorld[2].x * rigScale)),
+                LONG(std::lround(r.Y + oldWorld[2].y * rigScale))};
     POINT rotated{joint.x + 40, joint.y};
     boneIndex = 2;
     renameBone = true;

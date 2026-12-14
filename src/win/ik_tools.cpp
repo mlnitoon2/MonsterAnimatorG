@@ -55,8 +55,7 @@ void pinSelectedFoot(std::optional<PointF> position) {
             }
         }
     }
-    auto sample = mag::constrainedFrame(c.animation, frameIndex, c.ik, c.smart, -1, 0,
-                                        c.follows);
+    auto sample = mag::constrainedFrame(c.animation, frameIndex, c.ik, c.smart, -1, 0, c.follows);
     auto p = mag::footTarget(c.animation, sample, tip);
     if (position) {
         p.x = position->X;

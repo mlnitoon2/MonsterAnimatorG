@@ -1254,11 +1254,9 @@ static void preserveIKEndpoint(const Animation& a, Frame& f, std::uint32_t tip, 
     // Prefer changing length along the limb's dominant axis without changing
     // its thickness. Fall back to uniform scale for very short diagonal limbs.
     if (std::abs(by) >= std::abs(bx) && distance > std::abs(bx)) {
-        joint.scaleY *= static_cast<float>(
-            std::sqrt(distance * distance - bx * bx) / std::abs(by));
+        joint.scaleY *= static_cast<float>(std::sqrt(distance * distance - bx * bx) / std::abs(by));
     } else if (std::abs(bx) > std::abs(by) && distance > std::abs(by)) {
-        joint.scaleX *= static_cast<float>(
-            std::sqrt(distance * distance - by * by) / std::abs(bx));
+        joint.scaleX *= static_cast<float>(std::sqrt(distance * distance - by * by) / std::abs(bx));
     } else {
         const float scale = static_cast<float>(std::max(distance / length, 1e-5));
         joint.scaleX *= scale;
@@ -1285,8 +1283,8 @@ static void applyIKAndSquash(const Animation& a, Frame& f, std::size_t frame,
     };
     std::vector<Pin> pins;
     const auto base = squashed && !ik.empty() ? f.bones : std::vector<Pose>{};
-    auto solve = [&](std::uint32_t tip, const std::vector<std::uint32_t>& chain, double x,
-                     double y, bool reverse) {
+    auto solve = [&](std::uint32_t tip, const std::vector<std::uint32_t>& chain, double x, double y,
+                     bool reverse) {
         if (!chain.empty()) {
             solveLongIK(a, f, chain, static_cast<float>(x), static_cast<float>(y), reverse);
         } else {
@@ -1319,8 +1317,8 @@ static void applyIKAndSquash(const Animation& a, Frame& f, std::size_t frame,
             // at neutral scale, rather than snapping them farther when the dial moves.
             const auto end = world(a, f, tip);
             const bool reached = std::hypot(end.x - p.x, end.y - p.y) < 0.02;
-            pins.push_back({tip, std::move(chain), p, reached ? p.x : end.x,
-                            reached ? p.y : end.y});
+            pins.push_back(
+                {tip, std::move(chain), p, reached ? p.x : end.x, reached ? p.y : end.y});
         }
     }
     applyGlobalSquash(a, f, smart, frame, follows, previewControl, previewValue);

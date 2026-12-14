@@ -58,6 +58,12 @@ if(WIN32)
         tests/editor_smoke.cpp
     )
     target_compile_definitions(MonsterAnimatorG PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+    # Every editor translation unit includes this large Windows/standard-library header.
+    # Compile it once per configuration instead of parsing it for each source file.
+    if(MSVC)
+        target_precompile_headers(MonsterAnimatorG PRIVATE
+            "$<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT_SOURCE_DIR}/src/win/editor_internal.hpp>")
+    endif()
     target_link_libraries(MonsterAnimatorG PRIVATE mag_format mag_vorbis user32 gdi32 comdlg32 comctl32 gdiplus ole32 shell32 advapi32 winmm uxtheme dwmapi mfplat mfreadwrite mfuuid)
     add_executable(MonsterAnimatorGUpdater WIN32 src/updater.cpp)
     target_compile_definitions(MonsterAnimatorGUpdater PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)

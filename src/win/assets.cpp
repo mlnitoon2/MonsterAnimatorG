@@ -238,9 +238,9 @@ void reloadSheets(bool promptMissing) {
             }
         }
     }
-    status(missing ? L"Relink " + std::to_wstring(missing) + L" missing sheets."
-                   : relinked ? L"Sheets relinked. Save to keep changes."
-                              : L"Sheets loaded.");
+    status(missing    ? L"Relink " + std::to_wstring(missing) + L" missing sheets."
+           : relinked ? L"Sheets relinked. Save to keep changes."
+                      : L"Sheets loaded.");
     refreshLists();
     repaint();
 }

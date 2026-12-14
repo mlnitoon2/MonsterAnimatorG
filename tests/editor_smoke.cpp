@@ -309,8 +309,8 @@ int smokeTest(HWND w, const fs::path& fixture) {
     }
     exportImagesTo(folder / L"preview.png", false);
     exportImagesTo(folder / L"preview.gif", true);
-    if (!GetDlgItem(w, ExportMedia) || GetDlgItem(w, ExportMP4) ||
-        GetDlgItem(w, ExportGIF) || GetDlgItem(w, ExportPNG) || GetDlgItem(w, ExportFrame)) {
+    if (!GetDlgItem(w, ExportMedia) || GetDlgItem(w, ExportMP4) || GetDlgItem(w, ExportGIF) ||
+        GetDlgItem(w, ExportPNG) || GetDlgItem(w, ExportFrame)) {
         return 240;
     }
     exportMp4To(folder / L"preview.mp4");
@@ -318,8 +318,10 @@ int smokeTest(HWND w, const fs::path& fixture) {
     Bitmap scaled((folder / L"scaled.png").c_str());
     const double scale = std::min(double(model.width >= model.height ? 853 : 480) / model.width,
                                   double(model.width >= model.height ? 480 : 853) / model.height);
-    const auto expectedWidth = std::max(1u, static_cast<unsigned>(std::lround(model.width * scale)));
-    const auto expectedHeight = std::max(1u, static_cast<unsigned>(std::lround(model.height * scale)));
+    const auto expectedWidth =
+        std::max(1u, static_cast<unsigned>(std::lround(model.width * scale)));
+    const auto expectedHeight =
+        std::max(1u, static_cast<unsigned>(std::lround(model.height * scale)));
     if (scaled.GetLastStatus() != Ok || scaled.GetWidth() != expectedWidth ||
         scaled.GetHeight() != expectedHeight) {
         return 241;

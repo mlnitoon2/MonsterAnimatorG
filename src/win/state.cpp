@@ -50,7 +50,7 @@ std::vector<DopeEntry> dopeClipboard;
 bool clipboardSingleRow = false;
 std::vector<std::uint32_t> groupVariants;
 std::vector<Sheet> sheets;
-fs::path projectDirectory;
+fs::path projectDirectory, currentBinPath;
 std::map<std::string, fs::path> localTextures, knownTextures;
 int atlasIndex = -1, spriteIndex = -1, boneIndex = -1, frameIndex = 0;
 bool boneMode = false, placeMode = false, dragging = false, dirty = false;

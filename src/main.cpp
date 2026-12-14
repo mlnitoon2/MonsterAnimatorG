@@ -70,6 +70,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         }
     }
     loadPreferences();
+    // Creating the initial blank workspace resets the active project path.
+    const auto lastProject = currentBinPath;
     loadTextureRegistry();
     WNDCLASSW wc{};
     wc.lpfnWndProc = proc;
@@ -132,8 +134,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         }
     }
     fs::path startupProject;
-    if (args && argc == 2 && args[1][0] != L'-') {
+    const bool explicitProject = args && argc == 2 && args[1][0] != L'-';
+    if (explicitProject) {
         startupProject = fs::path(args[1]);
+    } else {
+        std::error_code ec;
+        if (!lastProject.empty() && fs::is_regular_file(lastProject, ec)) {
+            startupProject = lastProject;
+        }
     }
     if (args) {
         LocalFree(args);

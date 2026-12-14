@@ -63,8 +63,8 @@ int smokeTest(HWND w, const fs::path& fixture) {
         return 97;
     }
     // Recover a missing sheet from a different filename, retaining its runtime path.
-    auto moved = external.parent_path() / L"relocated.png";
-    fs::copy_file(external, moved, fs::copy_options::overwrite_existing);
+    auto relocatedSheet = external.parent_path() / L"relocated.png";
+    fs::copy_file(external, relocatedSheet, fs::copy_options::overwrite_existing);
     sheets[0] = {};
     dirty = false;
     const auto runtimePath = model.atlases[0].path;
@@ -77,10 +77,10 @@ int smokeTest(HWND w, const fs::path& fixture) {
     if (!rejected || sheets[0].bitmap || dirty) {
         return 301;
     }
-    relinkAtlasPath(0, moved);
+    relinkAtlasPath(0, relocatedSheet);
     if (!dirty || !sheets[0].bitmap || model.atlases[0].path != runtimePath ||
         savedProject().textureSources.at(runtimePath) !=
-            utf8(fs::weakly_canonical(moved).wstring())) {
+            utf8(fs::weakly_canonical(relocatedSheet).wstring())) {
         return 302;
     }
     relinkAtlasPath(0, external);

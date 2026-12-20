@@ -61,23 +61,25 @@ void activateClip(std::uint32_t index, bool keepWorkspace, bool promptMissing) {
     follows = clip.follows;
     meshDrag = meshVertex = -1;
     captureKeys();
-    auto normalize = [](mag::KeyTrack& keys, bool preserveHold) {
+    auto normalize = [](mag::KeyTrack& keys) {
         for (const auto& [frame, pose] : keys) {
-            if (!preserveHold || keys.curve(frame).ease != mag::Ease::Hold) {
+            // Only default missing metadata. Imported custom Bezier/linear
+            // segments and IK holds are authored curves, not missing defaults.
+            if (!keys.curves.contains(frame)) {
                 keys.curves[frame] = {mag::Ease::SmoothBezier};
             }
         }
     };
     for (std::uint32_t i = 0; i < boneKeys.size(); ++i) {
-        normalize(boneKeys[i], true);
+        normalize(boneKeys[i]);
         mag::bakeTrack(model, {true, i}, boneKeys[i]);
     }
     for (std::uint32_t i = 0; i < spriteKeys.size(); ++i) {
-        normalize(spriteKeys[i], true);
+        normalize(spriteKeys[i]);
         mag::bakeTrack(model, {false, i}, spriteKeys[i]);
     }
     for (auto& [tip, keys] : ikTracks) {
-        normalize(keys, false);
+        normalize(keys);
     }
     for (const auto& f : follows) {
         for (std::uint32_t i = 0; i < model.sprites.size(); ++i) {
@@ -484,7 +486,8 @@ void openMsmPath(const fs::path& path, bool interactive) {
                           L"Recovered source parent links and pivots at 60 FPS.\n" +
                           std::to_wstring(imported.sampledKeys) + L" sampled transform keys → " +
                           std::to_wstring(imported.editableKeys) + L" editable transform keys.\n" +
-                          std::to_wstring(imported.dials) + L" inferred variant dials and " +
+                          std::to_wstring(imported.sharedDials) + L" shared variant dial groups across clips (" +
+                          std::to_wstring(imported.dials) + L" dial instances).\n" +
                           std::to_wstring(imported.ikTracks) +
                           L" inferred IK pin tracks (including Default pose).\n\n";
     for (const auto& warning : imported.warnings) {
@@ -1181,11 +1184,10 @@ std::size_t repairImportedKeys(mag::Project& p) {
         }
         auto repair = [&](mag::KeyTrack& k, mag::Target target) {
             // Validate against the same interpolation the editor uses after opening.
-            // Otherwise converting neighboring legacy curves later could change the
-            // fitted tangents after the error check.
+            // Keep authored curves; only implicit legacy keys receive the default.
             auto baseline = k;
             for (const auto& [frame, pose] : baseline) {
-                if (baseline.curve(frame).ease != mag::Ease::Hold) {
+                if (!baseline.curves.contains(frame)) {
                     baseline.curves[frame] = {mag::Ease::SmoothBezier};
                 }
             }

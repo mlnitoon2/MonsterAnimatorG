@@ -23,7 +23,7 @@ void CALLBACK dismissTextureMismatch(HWND, UINT, UINT_PTR, DWORD) {
         GetWindowTextW(child, text, 256);
         std::wstring_view label(text);
         expected |= label.find(L"Required by the existing rig: 2 x 1 px") != label.npos;
-        actual |= label.find(L"Selected PNG: 8 x 4 px") != label.npos;
+        actual |= label.find(L"Selected image: 8 x 4 px") != label.npos;
     }
     mismatchDialogVerified =
         std::wstring_view(title) == L"Texture dimensions do not match" && expected && actual;

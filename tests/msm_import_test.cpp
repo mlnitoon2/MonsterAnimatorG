@@ -72,6 +72,23 @@ void layer(Bytes& b, const std::string& name, unsigned id, unsigned parent, floa
     }
     put(b, 0xffffffffu);
 }
+// Encode frame-by-frame native samples, intentionally using Hold to mimic a bake.
+void sampledLayer(Bytes& b, const std::string& name, unsigned id, unsigned parent,
+                  const std::vector<mag::Pose>& poses, const std::string& artwork) {
+    str(b, name);
+    put(b, 1); put(b, 0); put(b, (id << 16) | parent); put(b, 0); put(b, 0);
+    real(b, 0); real(b, 0); str(b, ""); put(b, static_cast<unsigned>(poses.size()));
+    for (unsigned f = 0; f < poses.size(); ++f) {
+        const auto& p = poses[f];
+        put(b, f ? 0xffffffffu : 0); real(b, float(f) / 60);
+        if (f) put(b, 1);
+        real(b, p.x); real(b, p.y); put(b, 1);
+        real(b, 100 * p.scaleX); real(b, 100 * p.scaleY); put(b, 1);
+        real(b, p.rotation * 180 / std::numbers::pi_v<float>); put(b, 1);
+        real(b, 100 * p.opacity); put(b, 1); str(b, artwork);
+    }
+    put(b, 0xffffffffu);
+}
 void write(const std::filesystem::path& p, const Bytes& bytes) {
     std::ofstream f(p, std::ios::binary);
     f.write(reinterpret_cast<const char*>(bytes.data()),
@@ -133,19 +150,27 @@ int testMsmImport(const std::filesystem::path& fixture) {
         check(std::abs(a.frames[30].bones[1].x - 10) < 0.001f &&
                   std::abs(a.frames[30].bones[1].rotation - std::numbers::pi_v<float> / 4) < 0.001f,
               "independent channel interpolation");
-        check(a.frames[0].sprites.size() == 2 && a.frames[0].sprites[0].sprite == 0,
-              "back-to-front order");
-        const auto& first = a.frames[0].sprites[1];
+        auto& importedClip = result.project.clips[0];
+        auto evaluated = [&](std::size_t f) {
+            return mag::constrainedFrame(a, f, importedClip.ik, importedClip.smart);
+        };
+        auto f0 = evaluated(0), f30 = evaluated(30), last = evaluated(60);
+        check(f0.sprites.size() == 2 && f0.sprites[0].sprite == 0, "back-to-front order");
+        check(importedClip.smart.size() == 1 && result.project.clips.back().smart.size() == 1,
+              "animated and default pose variant dials");
+        check(a.boneKeys[1].size() < 6 && result.editableKeys < result.sampledKeys,
+              "smooth native motion simplified");
+        const auto& first = f0.sprites[1];
         check(a.sprites[first.sprite].pivotX == 7 && a.sprites[first.sprite].pivotY == 8 &&
                   first.pose.scaleX == 0.5f &&
                   std::abs(first.pose.rotation + std::numbers::pi_v<float> / 2) < 0.001f,
               "rotated high-resolution trim pivot");
-        check(a.sprites[a.frames[30].sprites.back().sprite].name.find("face02") !=
+        check(a.sprites[f30.sprites.back().sprite].name.find("face02") !=
                   std::string::npos,
               "numbered artwork transition");
-        check(a.sprites[a.frames.back().sprites.back().sprite].name.find("face03") !=
+        check(a.sprites[last.sprites.back().sprite].name.find("face03") !=
                       std::string::npos &&
-                  std::abs(a.frames.back().sprites.back().pose.opacity - 0.5f) < 0.001f,
+                  std::abs(last.sprites.back().pose.opacity - 0.5f) < 0.001f,
               "final opacity/sprite switch");
         check(result.project.clips[1].animation.frames.size() == 1 &&
                   result.project.clips[1].animation.bones.empty(),
@@ -171,7 +196,7 @@ int testMsmImport(const std::filesystem::path& fixture) {
               "Unedited native export is byte-identical");
         auto edited = result.project;
         auto& track = edited.clips[0].animation.boneKeys[1];
-        auto pose = *track.at(30);
+        auto pose = edited.clips[0].animation.frames[30].bones[1];
         pose.x += 25;
         track[30] = pose;
         auto out = root / "xml_bin" / "edited.bin";
@@ -180,9 +205,10 @@ int testMsmImport(const std::filesystem::path& fixture) {
         check(reopened.clips == 2 &&
                   std::abs(reopened.project.clips[0].animation.frames[30].bones[1].x - 35) < 0.001f,
               "Native edited export round trip");
-        check(
-            std::abs(reopened.project.clips[0].animation.frames.back().sprites.back().pose.opacity -
-                     0.5f) < 0.001f,
+        const auto& reclip = reopened.project.clips[0];
+        auto reLast = mag::constrainedFrame(reclip.animation, reclip.animation.frames.size()-1,
+                                            reclip.ik, reclip.smart);
+        check(std::abs(reLast.sprites.back().pose.opacity - 0.5f) < 0.001f,
             "Native edited export keeps opacity");
         edited.clips[0].animation.sprites[0].pivotX += 1;
         bool invalidEdit = false;
@@ -206,6 +232,61 @@ int testMsmImport(const std::filesystem::path& fixture) {
         check(rebaked.frames[30].bones[1].x == a.frames[30].bones[1].x &&
                   rebaked.frames[30].sprites.back().sprite == a.frames[30].sprites.back().sprite,
               "editable key rebake");
+        // A genuinely baked cubic and a planted, articulated two-link limb.
+        // Both are intentionally sampled on all 61 frames.
+        Bytes dense;
+        put(dense, 1); str(dense, "fixture.xml"); put(dense, 0); put(dense, 0);
+        put(dense, 1); str(dense, "Idle"); put(dense, (100u << 16) | 100u);
+        real(dense, 0); put(dense, 1); put(dense, 4);
+        std::vector<mag::Pose> cubic, upper, lower, foot;
+        for (unsigned f = 0; f <= 60; ++f) {
+            const float t = float(f) / 60, x = 3 * t;
+            const float bend = std::acos((x * x + 15 * 15 - 200) / 200);
+            mag::Pose p;
+            p.x = 40 * t * t * (3 - 2 * t); cubic.push_back(p);
+            p.x = x; p.rotation = std::atan2(15.0f, -x) -
+                std::atan2(10 * std::sin(bend), 10 + 10 * std::cos(bend));
+            upper.push_back(p);
+            p.x = 10; p.rotation = bend; lower.push_back(p);
+            p.rotation = 0; foot.push_back(p);
+        }
+        sampledLayer(dense, "body", 1, 65535, cubic, "base");
+        sampledLayer(dense, "left upper leg", 2, 65535, upper, "base");
+        sampledLayer(dense, "left lower leg", 3, 2, lower, "base");
+        sampledLayer(dense, "left foot", 4, 3, foot, "base");
+        auto denseBin = root / "xml_bin" / "baked.bin";
+        write(denseBin, dense);
+        auto fitted = mag::importMsm(denseBin, {}, probe);
+        const auto& fittedClip = fitted.project.clips[0];
+        const auto& fit = fittedClip.animation;
+        auto boneId = [&](const std::string& name) {
+            for (unsigned i = 0; i < fit.bones.size(); ++i)
+                if (fit.bones[i].name == name) return i;
+            throw std::runtime_error("Missing fixture bone: " + name);
+        };
+        auto bodyId = boneId("body"), footId = boneId("left foot");
+        check(fit.boneKeys[bodyId].size() == 2 &&
+                  fit.boneKeys[bodyId].curve(0).ease == mag::Ease::Bezier,
+              "Baked cubic reduced to two editable Bezier keys");
+        check(fittedClip.ik.contains(footId) && fittedClip.ik.at(footId).contains(0) &&
+                  fitted.project.clips.back().ik.contains(footId),
+              "Planted foot reconstructed as a live IK pin in clip and default pose");
+        for (unsigned f = 0; f <= 60; ++f) {
+            const auto evaluated = mag::constrainedFrame(fit, f, fittedClip.ik, fittedClip.smart);
+            auto target = mag::footTarget(fit, evaluated, footId);
+            check(std::hypot(target.x, target.y - 15) < 0.15f &&
+                      std::abs(fit.frames[f].bones[bodyId].x - cubic[f].x) < 0.15f,
+                  "Reconstructed cubic and live IK preserve sampled motion");
+        }
+        check(mag::exportMsm(denseBin, fitted.project, {}, probe) == dense,
+              "Inferred Bezier and IK round trip without changing original bytes");
+        const auto& restClip = result.project.clips.back();
+        auto preview = mag::constrainedFrame(restClip.animation, 0, restClip.ik,
+                                             restClip.smart, 0, 1);
+        check(preview.sprites.size() == 2 &&
+                  restClip.animation.sprites[preview.sprites.back().sprite].name.find("face03") !=
+                      std::string::npos,
+              "Default pose dial actually switches artwork in preview");
         bool mismatch = false;
         try {
             mag::importMsm(bin, {},

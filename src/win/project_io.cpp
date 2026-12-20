@@ -482,7 +482,11 @@ void openMsmPath(const fs::path& path, bool interactive) {
         L"Imported " + std::to_wstring(imported.clips) + L" named clips, " +
         std::to_wstring(imported.layers) +
         L" layer instances and an editable default pose.\n"
-        L"Recovered source parent links, pivots and timed sprite switches at 60 FPS.\n\n";
+        L"Recovered source parent links and pivots at 60 FPS.\n" +
+        std::to_wstring(imported.sampledKeys) + L" sampled transform keys → " +
+        std::to_wstring(imported.editableKeys) + L" editable transform keys.\n" +
+        std::to_wstring(imported.dials) + L" inferred variant dials and " +
+        std::to_wstring(imported.ikTracks) + L" inferred IK pin tracks (including Default pose).\n\n";
     for (const auto& warning : imported.warnings) {
         report += L"- " + wide(warning) + L"\n";
     }

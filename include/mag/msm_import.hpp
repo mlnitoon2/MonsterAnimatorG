@@ -8,6 +8,7 @@ struct MsmImport {
     Project project;
     std::vector<std::string> warnings;
     std::size_t layers = 0, clips = 0;
+    std::size_t sampledKeys = 0, editableKeys = 0, dials = 0, ikTracks = 0;
 };
 enum class MsmAssetKind { Xml, Texture };
 struct MsmAssetError : std::runtime_error {
@@ -21,6 +22,7 @@ struct MsmOptions {
     std::filesystem::path dataRoot;
     std::map<std::string, std::filesystem::path> xmlOverrides, textureOverrides;
     std::uint32_t fps = 60;
+    bool simplifyKeys = true, inferControls = true;
 };
 // Distinguish a plausible MSM source table from MAGX or arbitrary files.
 bool isMsmBin(const std::filesystem::path& path);

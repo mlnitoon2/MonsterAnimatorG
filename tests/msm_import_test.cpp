@@ -317,6 +317,70 @@ int testMsmImport(const std::filesystem::path& fixture) {
                   restClip.animation.sprites[preview.sprites.back().sprite].name.find("face03") !=
                       std::string::npos,
               "Default pose dial actually switches artwork in preview");
+        // Different clips contribute different artwork. None of these static
+        // clips has local sprite swaps, yet both dials must be available in all.
+        Bytes shared;
+        put(shared, 1); str(shared, "fixture.xml"); put(shared, 0); put(shared, 0); put(shared, 4);
+        for (unsigned ci = 0; ci < 4; ++ci) {
+            const std::string names[] = {"Idle", "Sing", "Gesture", "Hidden"};
+            const std::string faces[] = {"face01", "face02", "face03", ""};
+            str(shared, names[ci]); put(shared, (100u << 16) | 100u);
+            real(shared, 0); put(shared, 1); put(shared, 3);
+            // Different pivots on the same named layer must use each clip's own
+            // geometry rather than copying another clip's sprite definition.
+            layer(shared, "Face", 7, 42, 5 + float(ci), 4, 14, 17, faces[ci], false);
+            layer(shared, "Hand", 8, 42, 1, 2, 8, 9, ci == 2 ? "face03" : "face01", false);
+            layer(shared, "Base", 42, 65535, 10, 12, 50, 60, "base", false);
+        }
+        auto sharedBin = root / "xml_bin" / "shared.bin";
+        write(sharedBin, shared);
+        auto accumulated = mag::importMsm(sharedBin, {}, probe);
+        check(accumulated.clips == 4 && accumulated.project.clips.size() == 5,
+              "Shared dial fixture has all clips and default pose");
+        const auto& catalogClip = accumulated.project.clips[0];
+        for (unsigned ci = 0; ci < accumulated.project.clips.size(); ++ci) {
+            const auto& c = accumulated.project.clips[ci];
+            check(c.smart.size() == 2 && c.smart[0].name == "Face variants" &&
+                      c.smart[1].name == "Hand variants" && c.smart[0].effects.size() == 3 &&
+                      c.smart[1].effects.size() == 2,
+                  "Both accumulated dials are available in every compatible clip");
+            for (unsigned d = 0; d < c.smart.size(); ++d) {
+                for (unsigned e = 0; e < c.smart[d].effects.size(); ++e) {
+                    const auto& actual = c.smart[d].effects[e];
+                    const auto& expected = catalogClip.smart[d].effects[e];
+                    check(actual.target == expected.target && actual.rangeStart == expected.rangeStart &&
+                              actual.rangeEnd == expected.rangeEnd,
+                          "Shared dial artwork order and intervals match across clips");
+                }
+            }
+            auto faceValue = ci < 4 ? float(ci) / 3 : 0.0f;
+            check(std::abs(mag::smartValue(c.smart[0], 0) - faceValue) < 0.0001f,
+                  "Each clip retains its original state in the shared dial range");
+            auto visible = mag::constrainedFrame(c.animation, 0, c.ik, c.smart);
+            check(visible.sprites.size() == (ci == 3 ? 2 : 3),
+                  "Shared dials preserve the imported visible artwork");
+            auto alternate = mag::constrainedFrame(c.animation, 0, c.ik, c.smart, 0, 2.0f / 3);
+            const auto& face = c.animation.sprites[alternate.sprites.back().sprite];
+            check(face.name == "Face:face03" && face.pivotX == (5 + float(ci < 4 ? ci : 0)) / 0.5f,
+                  "All clips can preview artwork from another clip using their own pivot");
+        }
+        check(mag::exportMsm(sharedBin, accumulated.project, {}, probe) == shared,
+              "Shared dial import exports unchanged native source byte-for-byte");
+        mag::MsmOptions beforeShared;
+        beforeShared.inferControls = false;
+        auto legacy = mag::importMsm(sharedBin, beforeShared, probe);
+        check(mag::exportMsm(sharedBin, legacy.project, {}, probe) == shared,
+              "Older local-only sprite tables still native-export correctly");
+        auto dialEdited = accumulated.project;
+        dialEdited.clips[0].smart[0].keys[0] = 2.0f / 3;
+        auto switched = root / "xml_bin" / "shared_edited.bin";
+        write(switched, mag::exportMsm(sharedBin, dialEdited, {}, probe));
+        auto switchedImport = mag::importMsm(switched, {}, probe);
+        const auto& switchedClip = switchedImport.project.clips[0];
+        auto switchedFrame = mag::constrainedFrame(switchedClip.animation, 0,
+                                                   switchedClip.ik, switchedClip.smart);
+        check(switchedClip.animation.sprites[switchedFrame.sprites.back().sprite].name == "Face:face03",
+              "Native export supports switching to artwork originally used only by another clip");
         bool mismatch = false;
         try {
             mag::importMsm(bin, {},

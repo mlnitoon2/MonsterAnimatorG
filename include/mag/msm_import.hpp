@@ -8,7 +8,7 @@ struct MsmImport {
     Project project;
     std::vector<std::string> warnings;
     std::size_t layers = 0, clips = 0;
-    std::size_t sampledKeys = 0, editableKeys = 0, dials = 0, ikTracks = 0;
+    std::size_t sampledKeys = 0, editableKeys = 0, dials = 0, sharedDials = 0, ikTracks = 0;
 };
 enum class MsmAssetKind { Xml, Texture };
 struct MsmAssetError : std::runtime_error {

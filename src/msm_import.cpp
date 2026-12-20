@@ -855,10 +855,107 @@ bool containsAny(const std::string& name, std::initializer_list<std::string_view
     return std::any_of(words.begin(), words.end(),
                        [&](auto w) { return normalized.find(w) != std::string::npos; });
 }
+// Gather native artwork names before converting any clip. A native layer's
+// texture source is fixed, so only share names within the same source + layer.
+std::set<std::string> layerArtwork(const Layer& l, const SheetInfo& sheet) {
+    std::set<std::string> names;
+    for (const auto& k : l.names) {
+        if (!k.value.empty()) names.insert(spriteName(k.value));
+    }
+    for (std::size_t k = 1; k < l.names.size(); ++k) {
+        if (l.names[k - 1].hold) continue;
+        auto first = numbered(l.names[k - 1].value), last = numbered(l.names[k].value);
+        if (!first || !last || first->prefix != last->prefix) continue;
+        const auto lo = std::min(first->index, last->index), hi = std::max(first->index, last->index);
+        if (hi - lo <= 1000) {
+            for (auto index = lo; index <= hi; ++index) {
+                auto name = numberedName(*first, index);
+                if (sheet.regions.contains(name)) names.insert(std::move(name));
+            }
+        }
+    }
+    return names;
+}
+using LayerIdentity = std::pair<unsigned, std::string>;
+struct SharedDial {
+    std::set<std::string> artwork;
+    std::vector<std::string> states; // Empty string is the hidden state.
+    std::optional<std::string> neutral;
+    bool hidden = false;
+};
+using DialCatalog = std::map<LayerIdentity, SharedDial>;
+using DialBindings = std::map<unsigned, const SharedDial*>;
+DialCatalog collectDials(const Raw& raw, const std::vector<SheetInfo>& sheets,
+                         const std::map<unsigned, unsigned>& sourceIndex) {
+    DialCatalog result;
+    std::set<LayerIdentity> ambiguous;
+    // Default pose uses the first nonempty Idle (or first nonempty clip).
+    std::size_t preferred = 0;
+    for (std::size_t i = 0; i < raw.clips.size(); ++i) {
+        if (!raw.clips[i].layers.empty()) { preferred = i; break; }
+    }
+    for (std::size_t i = 0; i < raw.clips.size(); ++i) {
+        if (!raw.clips[i].layers.empty() && lower(raw.clips[i].name) == "idle") {
+            preferred = i; break;
+        }
+    }
+    for (std::size_t ci = 0; ci < raw.clips.size(); ++ci) {
+        const auto& c = raw.clips[ci];
+        std::map<std::string, unsigned> counts;
+        for (const auto& l : c.layers) ++counts[l.name];
+        for (const auto& l : c.layers) {
+            const LayerIdentity id{l.source, l.name};
+            // Duplicate names cannot be matched reliably across clips. Leave
+            // them as independent local dials instead of conflating artwork.
+            if (counts[l.name] != 1) {
+                ambiguous.insert(id);
+                result.erase(id);
+                continue;
+            }
+            if (ambiguous.contains(id)) continue;
+            auto si = sourceIndex.find(l.source);
+            require(si != sourceIndex.end(), "Unknown texture source ID");
+            const auto& sheet = sheets[si->second];
+            auto& dial = result[id];
+            const auto artwork = layerArtwork(l, sheet);
+            for (const auto& name : artwork) {
+                if (sheet.regions.contains(name)) dial.artwork.insert(name);
+            }
+            // Existing dial serialization limits one dial to 1024 effects.
+            // Oversized groups remain local, rather than expanding every clip.
+            if (dial.artwork.size() > 1024) {
+                ambiguous.insert(id);
+                result.erase(id);
+                continue;
+            }
+            const auto first = sampleName(l.names, 0, sheet);
+            const bool invisible = !sheet.regions.contains(first) || sample(l.alpha, 0, 100) <= 0;
+            if (!dial.neutral || ci == preferred) dial.neutral = invisible ? "" : first;
+            // Include a hidden slot across ALL clips if any native state can
+            // disappear. Tiny alpha also accounts for curve-fitting tolerance.
+            dial.hidden |= invisible || std::any_of(l.names.begin(), l.names.end(), [&](const auto& k) {
+                return !sheet.regions.contains(spriteName(k.value));
+            }) || std::any_of(l.alpha.begin(), l.alpha.end(), [](const auto& k) { return k.value <= 0.101f; });
+        }
+    }
+    for (auto it = result.begin(); it != result.end();) {
+        auto& dial = it->second;
+        if (ambiguous.contains(it->first) || dial.artwork.size() < 2 || dial.artwork.size() > 1024) {
+            it = result.erase(it); continue;
+        }
+        dial.states.assign(dial.artwork.begin(), dial.artwork.end());
+        if (dial.hidden) dial.states.emplace_back();
+        auto neutral = std::find(dial.states.begin(), dial.states.end(), *dial.neutral);
+        if (neutral != dial.states.end()) std::rotate(dial.states.begin(), neutral, std::next(neutral));
+        ++it;
+    }
+    return result;
+}
 // Each existing layer is a mutually exclusive sprite switch. Encode observed
 // states into one dial, with adjacent keys at transitions to avoid an unintended
 // interpolation through intermediate expressions.
-void inferMsmDials(Clip& clip, const std::vector<Pose>& references, bool rest) {
+void inferMsmDials(Clip& clip, const std::vector<Pose>& references, bool rest,
+                   const DialBindings& bindings = {}, const std::vector<std::string>& resources = {}) {
     auto& a = clip.animation;
     std::vector<std::vector<unsigned>> groups(a.bones.size());
     for (unsigned i = 0; i < a.sprites.size(); ++i) {
@@ -904,18 +1001,30 @@ void inferMsmDials(Clip& clip, const std::vector<Pose>& references, bool rest) {
         const bool expression =
             containsAny(a.bones[bone].name,
                         {"mouth", "eye", "blink", "lid", "face", "brow", "hand", "expression"});
-        if (!rest && swaps < 2 && !(expression && variants.size() >= 2 && swaps >= 1)) {
-            continue;
+        auto binding = bindings.find(bone);
+        if (binding != bindings.end()) {
+            // Remap the project-wide artwork order to this clip's local sprite IDs.
+            // A clip starting on the second expression must key that value, not
+            // redefine zero and all the visibility thresholds.
+            std::map<std::string, unsigned> byName;
+            for (auto id : variants) byName.emplace(spriteName(resources.at(id)), id);
+            variants.clear();
+            for (const auto& state : binding->second->states) {
+                if (state.empty()) variants.push_back(noBone);
+                else variants.push_back(byName.at(state));
+            }
+            // In case numerical fitting introduced a fully hidden sample, keep
+            // the original track rather than changing the shared state ordering.
+            if (std::any_of(states.begin(), states.end(), [&](auto state) {
+                    return std::find(variants.begin(), variants.end(), state) == variants.end();
+                })) continue;
+        } else {
+            if (!rest && swaps < 2 && !(expression && variants.size() >= 2 && swaps >= 1)) continue;
+            if (std::find(states.begin(), states.end(), noBone) != states.end()) variants.push_back(noBone);
+            auto neutral = std::find(variants.begin(), variants.end(), states.front());
+            if (neutral == variants.end()) continue;
+            std::rotate(variants.begin(), neutral, std::next(neutral));
         }
-        if (std::find(states.begin(), states.end(), noBone) != states.end()) {
-            variants.push_back(noBone);
-        }
-        // Neutral reflects the imported starting pose, not arbitrary atlas sorting.
-        auto neutral = std::find(variants.begin(), variants.end(), states.front());
-        if (neutral == variants.end()) {
-            continue;
-        }
-        std::rotate(variants.begin(), neutral, std::next(neutral));
         auto value = [&](unsigned id) {
             return float(std::find(variants.begin(), variants.end(), id) - variants.begin()) /
                    float(variants.size() - 1);
@@ -1085,7 +1194,8 @@ Clip convert(const RawClip& raw, const std::vector<SheetInfo>& sheets,
              const std::map<unsigned, unsigned>& sourceIndex, unsigned fps, std::size_t& budget,
              bool& missing, std::vector<unsigned>* layerBones = nullptr,
              std::vector<std::string>* resourceNames = nullptr,
-             std::vector<Pose>* spriteReferences = nullptr) {
+             std::vector<Pose>* spriteReferences = nullptr,
+             const DialCatalog* catalog = nullptr, DialBindings* bindings = nullptr) {
     Clip clip;
     clip.name = raw.name;
     auto& a = clip.animation;
@@ -1143,30 +1253,12 @@ Clip convert(const RawClip& raw, const std::vector<SheetInfo>& sheets,
         auto si = sourceIndex.find(l.source);
         require(si != sourceIndex.end(), "Unknown texture source ID");
         const auto& sheet = sheets[si->second];
-        std::set<std::string> names;
-        for (const auto& k : l.names) {
-            if (!k.value.empty()) {
-                names.insert(spriteName(k.value));
-            }
-        }
-        for (std::size_t k = 1; k < l.names.size(); ++k) {
-            if (l.names[k - 1].hold) {
-                continue;
-            }
-            auto first = numbered(l.names[k - 1].value), last = numbered(l.names[k].value);
-            if (!first || !last || first->prefix != last->prefix) {
-                continue;
-            }
-            const auto lo = std::min(first->index, last->index),
-                       hi = std::max(first->index, last->index);
-            // Only add intermediate names present in the atlas; avoid unbounded ranges.
-            if (hi - lo <= 1000) {
-                for (auto index = lo; index <= hi; ++index) {
-                    auto name = numberedName(*first, index);
-                    if (sheet.regions.contains(name)) {
-                        names.insert(std::move(name));
-                    }
-                }
+        auto names = layerArtwork(l, sheet);
+        if (catalog) {
+            auto shared = catalog->find({l.source, l.name});
+            if (shared != catalog->end()) {
+                names.insert(shared->second.artwork.begin(), shared->second.artwork.end());
+                if (bindings) (*bindings)[order[i]] = &shared->second;
             }
         }
         for (const auto& name : names) {
@@ -1291,13 +1383,19 @@ MsmImport importMsm(const fs::path& path, const MsmOptions& options,
         sheets.push_back(readAtlas(xml, input, options, imageSize, result.project));
         polygon |= sheets.back().polygon;
     }
+    const auto catalog = options.inferControls ? collectDials(raw, sheets, sourceIndex) : DialCatalog{};
+    result.sharedDials = catalog.size();
     std::size_t budget = 0;
     std::vector<std::vector<Pose>> references;
+    std::vector<std::vector<std::string>> resources;
+    std::vector<DialBindings> bindings;
     for (const auto& c : raw.clips) {
         std::vector<unsigned> layerBones;
         references.emplace_back();
+        resources.emplace_back();
+        bindings.emplace_back();
         auto clip = convert(c, sheets, sourceIndex, options.fps, budget, missing, &layerBones,
-                            nullptr, &references.back());
+                            &resources.back(), &references.back(), &catalog, &bindings.back());
         result.sampledKeys += authoredKeys(clip.animation);
         if (options.simplifyKeys) {
             simplifyMsm(clip, c, layerBones);
@@ -1319,7 +1417,10 @@ MsmImport importMsm(const fs::path& path, const MsmOptions& options,
             }
         }
     }
-    auto restReferences = references.at(defaultPoseSource(result.project));
+    const auto restSource = defaultPoseSource(result.project);
+    auto restReferences = references.at(restSource);
+    auto restResources = resources.at(restSource);
+    auto restBindings = bindings.at(restSource);
     auto poseIndex = ensureDefaultPose(result.project);
     auto& rest = result.project.clips[poseIndex].animation;
     std::set<std::string> used;
@@ -1340,6 +1441,9 @@ MsmImport importMsm(const fs::path& path, const MsmOptions& options,
                 continue;
             }
             auto dest = static_cast<unsigned>(it - rest.bones.begin());
+            // Shared variants already use the correct default-pose anchor and
+            // atlas. Do not copy duplicates with another clip's pivot.
+            if (restBindings.contains(dest)) continue;
             auto x = src, y = dest;
             while (x != noBone && y != noBone && other.bones[x].name == rest.bones[y].name) {
                 x = other.bones[x].parent;
@@ -1361,6 +1465,7 @@ MsmImport importMsm(const fs::path& path, const MsmOptions& options,
                 rest.sprites.push_back(std::move(copy));
                 rest.spriteKeys.push_back({{0, std::nullopt}});
                 restReferences.push_back(references[ci][si]);
+                restResources.push_back(resources[ci][si]);
             }
         }
     }
@@ -1368,7 +1473,10 @@ MsmImport importMsm(const fs::path& path, const MsmOptions& options,
         auto& clip = result.project.clips[ci];
         const bool isRest = ci == poseIndex;
         if (options.inferControls) {
-            inferMsmDials(clip, isRest ? restReferences : references[ci], isRest);
+            inferMsmDials(clip, isRest ? restReferences : references[ci], isRest,
+                          isRest ? restBindings : bindings[ci], isRest ? restResources : resources[ci]);
+            std::stable_sort(clip.smart.begin(), clip.smart.end(),
+                             [](const auto& x, const auto& y) { return x.name < y.name; });
             inferMsmIk(clip, isRest);
             result.dials += clip.smart.size();
             result.ikTracks += clip.ik.size();
@@ -1479,6 +1587,7 @@ std::vector<std::uint8_t> exportMsm(const fs::path& original, const Project& pro
                 "Use the original clip list; added/deleted clips cannot be written.");
     MsmWriter out;
     out.copy(bytes, 0, raw.prefixEnd);
+    const auto catalog = options.inferControls ? collectDials(raw, sheets, sourceIndex) : DialCatalog{};
     std::size_t budget = 0, totalKeys = 0;
     for (const auto& native : raw.clips) {
         auto label =
@@ -1492,8 +1601,23 @@ std::vector<std::uint8_t> exportMsm(const fs::path& original, const Project& pro
         std::vector<unsigned> layerBones;
         std::vector<std::string> resources;
         std::vector<Pose> references;
+        DialBindings bindings;
+        const auto beforeClip = budget;
         auto originalClip = convert(native, sheets, sourceIndex, options.fps, budget, missing,
-                                    &layerBones, &resources, &references);
+                                    &layerBones, &resources, &references, &catalog, &bindings);
+        auto matchesSprites = [&](const Animation& candidate) {
+            const auto& sprites = clip.animation.sprites;
+            return sprites.size() == candidate.sprites.size() &&
+                   std::equal(sprites.begin(), sprites.end(), candidate.sprites.begin(), sameSprite);
+        };
+        if (!matchesSprites(originalClip.animation) && !bindings.empty()) {
+            // Projects imported before shared dials retain their original local
+            // sprite tables. Reconstruct that exact baseline for native export.
+            layerBones.clear(); resources.clear(); references.clear(); bindings.clear();
+            budget = beforeClip; missing = false;
+            originalClip = convert(native, sheets, sourceIndex, options.fps, budget, missing,
+                                   &layerBones, &resources, &references);
+        }
         auto rawFrames = originalClip.animation.frames;
         // Compare against the same deterministic inferred authoring baseline, as
         // well as legacy raw samples, so saving an untouched import copies the native bytes.
@@ -1501,7 +1625,7 @@ std::vector<std::uint8_t> exportMsm(const fs::path& original, const Project& pro
             simplifyMsm(originalClip, native, layerBones);
         }
         if (options.inferControls) {
-            inferMsmDials(originalClip, references, false);
+            inferMsmDials(originalClip, references, false, bindings, resources);
             inferMsmIk(originalClip, false);
         }
         for (std::size_t f = 0; f < originalClip.animation.frames.size(); ++f) {

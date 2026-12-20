@@ -648,13 +648,16 @@ std::array<double, 6> channels(const Pose& p) {
 double poseError(const Pose& a, const Pose& b) {
     const auto x = channels(a), y = channels(b);
     double error = 0;
-    for (unsigned i = 0; i < x.size(); ++i)
+    for (unsigned i = 0; i < x.size(); ++i) {
         error = std::max(error, std::abs(x[i] - y[i]) / curveTolerance[i]);
+    }
     return error;
 }
 KeyTrack fitTrack(const KeyTrack& source, std::size_t frameCount,
                   const std::set<std::size_t>& hardCuts) {
-    if (source.size() < 3 || frameCount < 3) return source;
+    if (source.size() < 3 || frameCount < 3) {
+        return source;
+    }
     std::vector<std::optional<Pose>> samples(frameCount);
     auto next = source.begin();
     auto pose = next->second;
@@ -671,8 +674,15 @@ KeyTrack fitTrack(const KeyTrack& source, std::size_t frameCount,
         out.curves[frame] = curve;
     };
     auto fit = [&](auto&& self, std::size_t lo, std::size_t hi, int depth) -> void {
-        if (lo == hi) { add(lo, {Ease::Hold}); return; }
-        if (hi == lo + 1) { add(lo, {Ease::Linear}); add(hi); return; }
+        if (lo == hi) {
+            add(lo, {Ease::Hold});
+            return;
+        }
+        if (hi == lo + 1) {
+            add(lo, {Ease::Linear});
+            add(hi);
+            return;
+        }
         const auto& a = *samples[lo];
         const auto& b = *samples[hi];
         auto evaluate = [&](const Curve& curve) {
@@ -681,7 +691,10 @@ KeyTrack fitTrack(const KeyTrack& source, std::size_t frameCount,
             for (auto f = lo + 1; f < hi; ++f) {
                 const auto t = float(f - lo) / float(hi - lo);
                 const auto error = poseError(interpolate(a, b, easeValue(curve, t)), *samples[f]);
-                if (error > worst) { worst = error; at = f; }
+                if (error > worst) {
+                    worst = error;
+                    at = f;
+                }
             }
             return std::pair{worst, at};
         };
@@ -700,28 +713,41 @@ KeyTrack fitTrack(const KeyTrack& source, std::size_t frameCount,
                     const auto delta = (end[c] - start[c]) / curveTolerance[c];
                     const auto residual = (target[c] - start[c]) / curveTolerance[c] - delta * base;
                     const auto x = delta * h1, y = delta * h2;
-                    aa += x * x; ab += x * y; bb += y * y;
-                    ay += x * residual; by += y * residual;
+                    aa += x * x;
+                    ab += x * y;
+                    bb += y * y;
+                    ay += x * residual;
+                    by += y * residual;
                 }
             }
             const auto det = aa * bb - ab * ab;
             if (det > 1e-12 && std::isfinite(det)) {
                 Curve bezier{Ease::Bezier};
-                bezier.x1 = 1.0f / 3; bezier.x2 = 2.0f / 3;
+                bezier.x1 = 1.0f / 3;
+                bezier.x2 = 2.0f / 3;
                 bezier.y1 = float(std::clamp((ay * bb - by * ab) / det, -2.0, 3.0));
                 bezier.y2 = float(std::clamp((by * aa - ay * ab) / det, -2.0, 3.0));
                 auto [candidate, at] = evaluate(bezier);
-                if (candidate < error) { best = bezier; error = candidate; split = at; }
+                if (candidate < error) {
+                    best = bezier;
+                    error = candidate;
+                    split = at;
+                }
             }
         }
         if (error <= 1) {
-            if (same(a, b)) best = {Ease::Hold};
-            add(lo, best); add(hi);
+            if (same(a, b)) {
+                best = {Ease::Hold};
+            }
+            add(lo, best);
+            add(hi);
             return;
         }
         // Bound pathological tracks. Adjacent keys always reproduce exact samples.
         if (depth >= 20) {
-            for (auto f = lo; f <= hi; ++f) add(f, {Ease::Hold});
+            for (auto f = lo; f <= hi; ++f) {
+                add(f, {Ease::Hold});
+            }
             return;
         }
         const auto minimum = std::max<std::size_t>(1, (hi - lo) / 8);
@@ -731,13 +757,15 @@ KeyTrack fitTrack(const KeyTrack& source, std::size_t frameCount,
     };
     for (std::size_t begin = 0; begin < frameCount;) {
         std::size_t end = begin + 1;
-        while (end < frameCount && samples[end].has_value() == samples[begin].has_value())
+        while (end < frameCount && samples[end].has_value() == samples[begin].has_value()) {
             ++end;
+        }
         if (!samples[begin]) {
             add(begin, {Ease::Hold});
         } else {
             auto at = begin;
-            for (auto cut = hardCuts.upper_bound(begin); cut != hardCuts.end() && *cut < end; ++cut) {
+            for (auto cut = hardCuts.upper_bound(begin); cut != hardCuts.end() && *cut < end;
+                 ++cut) {
                 fit(fit, at, *cut - 1, 0);
                 add(*cut - 1, {Ease::Hold});
                 at = *cut;
@@ -757,34 +785,50 @@ KeyTrack fitTrack(const KeyTrack& source, std::size_t frameCount,
     }
     // No benefit? Keep exact discrete source keys. If a fit is accepted, verify
     // actual MAG interpolation, including hidden transitions, not just our model.
-    if (out.size() >= source.size()) return source;
+    if (out.size() >= source.size()) {
+        return source;
+    }
     auto left = out.begin(), right = std::next(left);
     for (std::size_t f = 0; f < frameCount; ++f) {
-        while (right != out.end() && right->first <= f) { left = right; ++right; }
+        while (right != out.end() && right->first <= f) {
+            left = right;
+            ++right;
+        }
         auto actual = left->second;
-        if (actual && right != out.end() && right->second)
+        if (actual && right != out.end() && right->second) {
             actual = sampleSegment(out, left, right, f);
+        }
         if (bool(actual) != bool(samples[f]) ||
-            (actual && poseError(*actual, *samples[f]) > 1.00001)) return source;
+            (actual && poseError(*actual, *samples[f]) > 1.00001)) {
+            return source;
+        }
     }
     return out;
 }
 void addCuts(std::set<std::size_t>& cuts, const Scalar& track, unsigned fps, std::size_t frames) {
     for (std::size_t i = 1; i < track.size(); ++i) {
-        if (!track[i - 1].hold || track[i - 1].value == track[i].value) continue;
+        if (!track[i - 1].hold || track[i - 1].value == track[i].value) {
+            continue;
+        }
         // Consecutive native frame samples often use Hold even for smooth motion.
         // There is no unsampled interval to preserve between adjacent samples;
         // the bounded fitter still checks every frame (and retains sharp jumps).
-        if (track[i].time - track[i - 1].time <= 1.01f / fps) continue;
-        const auto frame = std::clamp(std::ceil(double(track[i].time) * fps - 0.003), 0.0,
-                                      double(frames - 1));
+        if (track[i].time - track[i - 1].time <= 1.01f / fps) {
+            continue;
+        }
+        const auto frame =
+            std::clamp(std::ceil(double(track[i].time) * fps - 0.003), 0.0, double(frames - 1));
         cuts.insert(static_cast<std::size_t>(frame));
     }
 }
 std::size_t authoredKeys(const Animation& a) {
     std::size_t count = 0;
-    for (const auto& t : a.boneKeys) count += t.size();
-    for (const auto& t : a.spriteKeys) count += t.size();
+    for (const auto& t : a.boneKeys) {
+        count += t.size();
+    }
+    for (const auto& t : a.spriteKeys) {
+        count += t.size();
+    }
     return count;
 }
 void simplifyMsm(Clip& clip, const RawClip& raw, const std::vector<unsigned>& layerBones) {
@@ -794,8 +838,9 @@ void simplifyMsm(Clip& clip, const RawClip& raw, const std::vector<unsigned>& la
         auto bi = layerBones[i];
         const auto& l = raw.layers[i];
         std::set<std::size_t> cuts;
-        for (auto channel : {&l.x, &l.y, &l.sx, &l.sy, &l.angle})
+        for (auto channel : {&l.x, &l.y, &l.sx, &l.sy, &l.angle}) {
             addCuts(cuts, *channel, a.fps, a.frames.size());
+        }
         addCuts(alphaCuts[bi], l.alpha, a.fps, a.frames.size());
         a.boneKeys[bi] = fitTrack(a.boneKeys[bi], a.frames.size(), cuts);
         bakeTrack(a, {true, bi}, a.boneKeys[bi]);
@@ -807,9 +852,8 @@ void simplifyMsm(Clip& clip, const RawClip& raw, const std::vector<unsigned>& la
 }
 bool containsAny(const std::string& name, std::initializer_list<std::string_view> words) {
     auto normalized = lower(name);
-    return std::any_of(words.begin(), words.end(), [&](auto w) {
-        return normalized.find(w) != std::string::npos;
-    });
+    return std::any_of(words.begin(), words.end(),
+                       [&](auto w) { return normalized.find(w) != std::string::npos; });
 }
 // Each existing layer is a mutually exclusive sprite switch. Encode observed
 // states into one dial, with adjacent keys at transitions to avoid an unintended
@@ -817,35 +861,60 @@ bool containsAny(const std::string& name, std::initializer_list<std::string_view
 void inferMsmDials(Clip& clip, const std::vector<Pose>& references, bool rest) {
     auto& a = clip.animation;
     std::vector<std::vector<unsigned>> groups(a.bones.size());
-    for (unsigned i = 0; i < a.sprites.size(); ++i) groups[a.sprites[i].bone].push_back(i);
+    for (unsigned i = 0; i < a.sprites.size(); ++i) {
+        groups[a.sprites[i].bone].push_back(i);
+    }
     for (unsigned bone = 0; bone < groups.size(); ++bone) {
         auto variants = groups[bone];
-        if (variants.size() < 2 || variants.size() > 1024 || clip.smart.size() >= 128) continue;
+        if (variants.size() < 2 || variants.size() > 1024 || clip.smart.size() >= 128) {
+            continue;
+        }
         std::vector<unsigned> states(a.frames.size(), noBone);
         std::vector<std::optional<Pose>> first(a.sprites.size());
         std::vector<bool> variable(a.sprites.size());
         bool invalid = false;
         for (std::size_t f = 0; f < a.frames.size(); ++f) {
             for (const auto& spr : a.frames[f].sprites) {
-                if (a.sprites[spr.sprite].bone != bone || spr.pose.opacity <= 0) continue;
-                if (states[f] != noBone) { invalid = true; break; }
+                if (a.sprites[spr.sprite].bone != bone || spr.pose.opacity <= 0) {
+                    continue;
+                }
+                if (states[f] != noBone) {
+                    invalid = true;
+                    break;
+                }
                 states[f] = spr.sprite;
                 auto& p = first[spr.sprite];
-                if (!p) p = spr.pose;
-                else if (!same(*p, spr.pose)) variable[spr.sprite] = true;
+                if (!p) {
+                    p = spr.pose;
+                } else if (!same(*p, spr.pose)) {
+                    variable[spr.sprite] = true;
+                }
             }
-            if (invalid) break;
+            if (invalid) {
+                break;
+            }
         }
-        if (invalid) continue;
+        if (invalid) {
+            continue;
+        }
         unsigned swaps = 0;
-        for (std::size_t f = 1; f < states.size(); ++f) swaps += states[f] != states[f - 1];
-        const bool expression = containsAny(a.bones[bone].name,
-            {"mouth", "eye", "blink", "lid", "face", "brow", "hand", "expression"});
-        if (!rest && swaps < 2 && !(expression && variants.size() >= 2 && swaps >= 1)) continue;
-        if (std::find(states.begin(), states.end(), noBone) != states.end()) variants.push_back(noBone);
+        for (std::size_t f = 1; f < states.size(); ++f) {
+            swaps += states[f] != states[f - 1];
+        }
+        const bool expression =
+            containsAny(a.bones[bone].name,
+                        {"mouth", "eye", "blink", "lid", "face", "brow", "hand", "expression"});
+        if (!rest && swaps < 2 && !(expression && variants.size() >= 2 && swaps >= 1)) {
+            continue;
+        }
+        if (std::find(states.begin(), states.end(), noBone) != states.end()) {
+            variants.push_back(noBone);
+        }
         // Neutral reflects the imported starting pose, not arbitrary atlas sorting.
         auto neutral = std::find(variants.begin(), variants.end(), states.front());
-        if (neutral == variants.end()) continue;
+        if (neutral == variants.end()) {
+            continue;
+        }
         std::rotate(variants.begin(), neutral, std::next(neutral));
         auto value = [&](unsigned id) {
             return float(std::find(variants.begin(), variants.end(), id) - variants.begin()) /
@@ -856,18 +925,25 @@ void inferMsmDials(Clip& clip, const std::vector<Pose>& references, bool rest) {
         dial.keys = {{0, value(states[0])}};
         for (std::size_t f = 1; f < states.size(); ++f) {
             if (states[f] != states[f - 1]) {
-                if (f > 1) dial.keys[f - 1] = value(states[f - 1]);
+                if (f > 1) {
+                    dial.keys[f - 1] = value(states[f - 1]);
+                }
                 dial.keys[f] = value(states[f]);
             }
         }
         for (unsigned id : variants) {
-            if (id == noBone) continue; // A gap is represented by no active interval.
+            if (id == noBone) {
+                continue; // A gap is represented by no active interval.
+            }
             SmartEffect effect;
             effect.target = a.sprites[id].name;
             effect.visibility = 3;
             effect.reference = first[id].value_or(references.at(id));
-            if (effect.reference.opacity <= 0) effect.reference.opacity = 1;
-            const auto index = double(std::find(variants.begin(), variants.end(), id) - variants.begin());
+            if (effect.reference.opacity <= 0) {
+                effect.reference.opacity = 1;
+            }
+            const auto index =
+                double(std::find(variants.begin(), variants.end(), id) - variants.begin());
             const auto denominator = double(variants.size() - 1);
             // Adjacent intervals share the exact same rounded boundary.
             effect.rangeStart = float(std::max(0.0, (index - 0.5) / denominator));
@@ -888,45 +964,64 @@ void inferMsmDials(Clip& clip, const std::vector<Pose>& references, bool rest) {
 void inferMsmIk(Clip& clip, bool rest) {
     auto& a = clip.animation;
     const std::size_t n = a.frames.size();
-    if (!n || (!rest && n < 4)) return;
+    if (!n || (!rest && n < 4)) {
+        return;
+    }
     std::set<unsigned> claimed;
     const double drift = std::clamp(double(std::min(a.width, a.height)) * 0.0005, 0.15, 0.55);
-    const auto minFrames = std::max<std::size_t>(4, static_cast<std::size_t>(std::ceil(a.fps * 0.12)));
+    const auto minFrames =
+        std::max<std::size_t>(4, static_cast<std::size_t>(std::ceil(a.fps * 0.12)));
     for (unsigned tip = 0; tip < a.bones.size(); ++tip) {
-        if (a.bones[tip].parent == noBone) continue;
+        if (a.bones[tip].parent == noBone) {
+            continue;
+        }
         const auto mid = a.bones[tip].parent, root = a.bones[mid].parent;
         if (root == noBone || claimed.contains(root) || claimed.contains(mid) ||
-            claimed.contains(tip)) continue;
+            claimed.contains(tip)) {
+            continue;
+        }
         // Do not infer nested or overlapping rotating chains that would solve
         // differently when both are enabled, even if each matches on its own.
         auto ancestorOf = [&](unsigned ancestor, unsigned child) {
-            for (auto at = child; at != noBone; at = a.bones[at].parent)
-                if (at == ancestor) return true;
+            for (auto at = child; at != noBone; at = a.bones[at].parent) {
+                if (at == ancestor) {
+                    return true;
+                }
+            }
             return false;
         };
         if (std::any_of(claimed.begin(), claimed.end(), [&](unsigned other) {
                 return ancestorOf(other, root) || ancestorOf(root, other);
-            })) continue;
-        const auto named = containsAny(a.bones[tip].name,
-            {"foot", "ankle", "toe", "heel", "hand", "claw", "anchor", "target", "ik"});
+            })) {
+            continue;
+        }
+        const auto named = containsAny(a.bones[tip].name, {"foot", "ankle", "toe", "heel", "hand",
+                                                           "claw", "anchor", "target", "ik"});
         const auto limb = [&](unsigned id) {
-            return containsAny(a.bones[id].name, {"leg", "arm", "knee", "elbow", "limb", "shin", "thigh"});
+            return containsAny(a.bones[id].name,
+                               {"leg", "arm", "knee", "elbow", "limb", "shin", "thigh"});
         };
-        const bool explicitTarget = containsAny(a.bones[tip].name, {"anchor", "target", " ik", "ik_"}) ||
-                                    lower(a.bones[tip].name).starts_with("ik ");
+        const bool explicitTarget =
+            containsAny(a.bones[tip].name, {"anchor", "target", " ik", "ik_"}) ||
+            lower(a.bones[tip].name).starts_with("ik ");
         // A foot may have toe or decorative children. Explicitly named IK
         // anchors can also be attached to generically named source bones.
-        if (!named || (!explicitTarget && (!limb(mid) || !limb(root)))) continue;
+        if (!named || (!explicitTarget && (!limb(mid) || !limb(root)))) {
+            continue;
+        }
         std::vector<Pose> targets;
         targets.reserve(n);
-        for (const auto& f : a.frames) targets.push_back(footTarget(a, f, tip));
+        for (const auto& f : a.frames) {
+            targets.push_back(footTarget(a, f, tip));
+        }
         KeyTrack pins;
         for (std::size_t start = 0; start < n;) {
             std::size_t end = start + 1;
             const auto pin = targets[start];
             while (end < n && targets[end].opacity == pin.opacity &&
-                   std::hypot(targets[end].x - pin.x, targets[end].y - pin.y) <= drift)
+                   std::hypot(targets[end].x - pin.x, targets[end].y - pin.y) <= drift) {
                 ++end;
+            }
             if (rest || end - start >= minFrames) {
                 bool moving = rest, valid = true;
                 const auto& original = a.frames[start].bones;
@@ -940,27 +1035,40 @@ void inferMsmIk(Clip& clip, bool rest) {
                     const auto& u = bones[root];
                     if (u.scaleX <= 0.00001f || std::abs(u.scaleX - u.scaleY) >= 0.00001f ||
                         std::hypot(bones[mid].x, bones[mid].y) < 1e-4 ||
-                        std::hypot(bones[tip].x, bones[tip].y) < 1e-4) { valid = false; break; }
+                        std::hypot(bones[tip].x, bones[tip].y) < 1e-4) {
+                        valid = false;
+                        break;
+                    }
                 }
                 if (moving && valid) {
                     try {
                         for (auto f = start; f < end; ++f) {
-                            const auto result = solveIK(a, f, tip, pin.x, pin.y, pin.opacity > 0.5f);
+                            const auto result =
+                                solveIK(a, f, tip, pin.x, pin.y, pin.opacity > 0.5f);
                             const auto& bones = a.frames[f].bones;
                             // Check reconstructed angles and geometry against the authored motion.
                             auto compatible = [](const Pose& p, const Pose& q) {
                                 return std::abs(p.rotation - q.rotation) <= 0.008f &&
-                                    std::abs(p.x - q.x) <= 0.1f && std::abs(p.y - q.y) <= 0.1f &&
-                                    std::abs(p.scaleX - q.scaleX) <= 0.001f &&
-                                    std::abs(p.scaleY - q.scaleY) <= 0.001f;
+                                       std::abs(p.x - q.x) <= 0.1f && std::abs(p.y - q.y) <= 0.1f &&
+                                       std::abs(p.scaleX - q.scaleX) <= 0.001f &&
+                                       std::abs(p.scaleY - q.scaleY) <= 0.001f;
                             };
                             if (!result.reachable || !compatible(result.root, bones[root]) ||
-                                !compatible(result.middle, bones[mid])) { valid = false; break; }
+                                !compatible(result.middle, bones[mid])) {
+                                valid = false;
+                                break;
+                            }
                         }
-                    } catch (const std::exception&) { valid = false; }
+                    } catch (const std::exception&) {
+                        valid = false;
+                    }
                     if (valid) {
-                        pins[start] = pin; pins.curves[start] = {Ease::Hold};
-                        if (end < n) { pins[end] = std::nullopt; pins.curves[end] = {Ease::Hold}; }
+                        pins[start] = pin;
+                        pins.curves[start] = {Ease::Hold};
+                        if (end < n) {
+                            pins[end] = std::nullopt;
+                            pins.curves[end] = {Ease::Hold};
+                        }
                     }
                 }
             }
@@ -968,7 +1076,8 @@ void inferMsmIk(Clip& clip, bool rest) {
         }
         if (!pins.empty()) {
             clip.ik[tip] = std::move(pins);
-            claimed.insert(root); claimed.insert(mid);
+            claimed.insert(root);
+            claimed.insert(mid);
         }
     }
 }
@@ -1081,7 +1190,9 @@ Clip convert(const RawClip& raw, const std::vector<SheetInfo>& sheets,
             require(id < 10000, "Too many sprite variants");
             a.sprites.push_back({unique(spriteNames, label), si->second, order[i], r.crop, px, py});
             variants[i].emplace(name, Variant{id, pose});
-            if (spriteReferences) spriteReferences->push_back(pose);
+            if (spriteReferences) {
+                spriteReferences->push_back(pose);
+            }
             if (resourceNames) {
                 auto original = std::find_if(l.names.begin(), l.names.end(), [&](const auto& k) {
                     return spriteName(k.value) == name;
@@ -1185,10 +1296,12 @@ MsmImport importMsm(const fs::path& path, const MsmOptions& options,
     for (const auto& c : raw.clips) {
         std::vector<unsigned> layerBones;
         references.emplace_back();
-        auto clip = convert(c, sheets, sourceIndex, options.fps, budget, missing,
-                            &layerBones, nullptr, &references.back());
+        auto clip = convert(c, sheets, sourceIndex, options.fps, budget, missing, &layerBones,
+                            nullptr, &references.back());
         result.sampledKeys += authoredKeys(clip.animation);
-        if (options.simplifyKeys) simplifyMsm(clip, c, layerBones);
+        if (options.simplifyKeys) {
+            simplifyMsm(clip, c, layerBones);
+        }
         clip.name =
             uniqueClipName(result.project, clip.name == defaultPoseName ? "Default" : clip.name);
         if (lower(clip.name) == "idle" && !clip.animation.bones.empty()) {
@@ -1260,7 +1373,9 @@ MsmImport importMsm(const fs::path& path, const MsmOptions& options,
             result.dials += clip.smart.size();
             result.ikTracks += clip.ik.size();
         }
-        if (!isRest) result.editableKeys += authoredKeys(clip.animation);
+        if (!isRest) {
+            result.editableKeys += authoredKeys(clip.animation);
+        }
     }
     if (raw.tint || raw.blend) {
         result.warnings.push_back(
@@ -1382,14 +1497,17 @@ std::vector<std::uint8_t> exportMsm(const fs::path& original, const Project& pro
         auto rawFrames = originalClip.animation.frames;
         // Compare against the same deterministic inferred authoring baseline, as
         // well as legacy raw samples, so saving an untouched import copies the native bytes.
-        if (options.simplifyKeys) simplifyMsm(originalClip, native, layerBones);
+        if (options.simplifyKeys) {
+            simplifyMsm(originalClip, native, layerBones);
+        }
         if (options.inferControls) {
             inferMsmDials(originalClip, references, false);
             inferMsmIk(originalClip, false);
         }
-        for (std::size_t f = 0; f < originalClip.animation.frames.size(); ++f)
-            originalClip.animation.frames[f] = constrainedFrame(originalClip.animation, f,
-                                                                 originalClip.ik, originalClip.smart);
+        for (std::size_t f = 0; f < originalClip.animation.frames.size(); ++f) {
+            originalClip.animation.frames[f] =
+                constrainedFrame(originalClip.animation, f, originalClip.ik, originalClip.smart);
+        }
         originalClip.name = label;
         const auto& base = originalClip.animation;
         auto a = clip.animation;
@@ -1433,7 +1551,8 @@ std::vector<std::uint8_t> exportMsm(const fs::path& original, const Project& pro
         bool unchanged = sameTiming && a.loop == base.loop;
         if (unchanged) {
             for (std::size_t i = 0; i < a.frames.size() && unchanged; ++i) {
-                unchanged = sameFrame(a.frames[i], base.frames[i]) || sameFrame(a.frames[i], rawFrames[i]);
+                unchanged =
+                    sameFrame(a.frames[i], base.frames[i]) || sameFrame(a.frames[i], rawFrames[i]);
             }
         }
         if (unchanged) {
@@ -1512,23 +1631,30 @@ std::vector<std::uint8_t> exportMsm(const fs::path& original, const Project& pro
             };
             // Keep untouched layers bit-identical, including native interpolation and tint.
             auto sameLayer = [&](const Frame& x, const Frame& y) {
-                if (!same(x.bones[bi], y.bones[bi])) return false;
+                if (!same(x.bones[bi], y.bones[bi])) {
+                    return false;
+                }
                 for (auto id : variants) {
                     auto get = [&](const Frame& f) -> std::optional<Pose> {
                         auto it = std::find_if(f.sprites.begin(), f.sprites.end(),
                                                [&](const auto& p) { return p.sprite == id; });
-                        if (it == f.sprites.end()) return {};
+                        if (it == f.sprites.end()) {
+                            return {};
+                        }
                         return it->pose;
                     };
                     auto a = get(x), b = get(y);
-                    if (bool(a) != bool(b) || (a && !same(*a, *b))) return false;
+                    if (bool(a) != bool(b) || (a && !same(*a, *b))) {
+                        return false;
+                    }
                 }
                 return true;
             };
             bool layerUnchanged = sameTiming;
-            for (std::size_t i = 0; i < a.frames.size() && layerUnchanged; ++i)
-                layerUnchanged = sameLayer(a.frames[i], base.frames[i]) ||
-                                 sameLayer(a.frames[i], rawFrames[i]);
+            for (std::size_t i = 0; i < a.frames.size() && layerUnchanged; ++i) {
+                layerUnchanged =
+                    sameLayer(a.frames[i], base.frames[i]) || sameLayer(a.frames[i], rawFrames[i]);
+            }
             if (layerUnchanged) {
                 out.copy(bytes, layer.begin, layer.byteEnd);
                 continue;

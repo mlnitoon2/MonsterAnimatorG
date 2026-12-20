@@ -76,16 +76,33 @@ void layer(Bytes& b, const std::string& name, unsigned id, unsigned parent, floa
 void sampledLayer(Bytes& b, const std::string& name, unsigned id, unsigned parent,
                   const std::vector<mag::Pose>& poses, const std::string& artwork) {
     str(b, name);
-    put(b, 1); put(b, 0); put(b, (id << 16) | parent); put(b, 0); put(b, 0);
-    real(b, 0); real(b, 0); str(b, ""); put(b, static_cast<unsigned>(poses.size()));
+    put(b, 1);
+    put(b, 0);
+    put(b, (id << 16) | parent);
+    put(b, 0);
+    put(b, 0);
+    real(b, 0);
+    real(b, 0);
+    str(b, "");
+    put(b, static_cast<unsigned>(poses.size()));
     for (unsigned f = 0; f < poses.size(); ++f) {
         const auto& p = poses[f];
-        put(b, f ? 0xffffffffu : 0); real(b, float(f) / 60);
-        if (f) put(b, 1);
-        real(b, p.x); real(b, p.y); put(b, 1);
-        real(b, 100 * p.scaleX); real(b, 100 * p.scaleY); put(b, 1);
-        real(b, p.rotation * 180 / std::numbers::pi_v<float>); put(b, 1);
-        real(b, 100 * p.opacity); put(b, 1); str(b, artwork);
+        put(b, f ? 0xffffffffu : 0);
+        real(b, float(f) / 60);
+        if (f) {
+            put(b, 1);
+        }
+        real(b, p.x);
+        real(b, p.y);
+        put(b, 1);
+        real(b, 100 * p.scaleX);
+        real(b, 100 * p.scaleY);
+        put(b, 1);
+        real(b, p.rotation * 180 / std::numbers::pi_v<float>);
+        put(b, 1);
+        real(b, 100 * p.opacity);
+        put(b, 1);
+        str(b, artwork);
     }
     put(b, 0xffffffffu);
 }
@@ -165,11 +182,9 @@ int testMsmImport(const std::filesystem::path& fixture) {
                   first.pose.scaleX == 0.5f &&
                   std::abs(first.pose.rotation + std::numbers::pi_v<float> / 2) < 0.001f,
               "rotated high-resolution trim pivot");
-        check(a.sprites[f30.sprites.back().sprite].name.find("face02") !=
-                  std::string::npos,
+        check(a.sprites[f30.sprites.back().sprite].name.find("face02") != std::string::npos,
               "numbered artwork transition");
-        check(a.sprites[last.sprites.back().sprite].name.find("face03") !=
-                      std::string::npos &&
+        check(a.sprites[last.sprites.back().sprite].name.find("face03") != std::string::npos &&
                   std::abs(last.sprites.back().pose.opacity - 0.5f) < 0.001f,
               "final opacity/sprite switch");
         check(result.project.clips[1].animation.frames.size() == 1 &&
@@ -206,10 +221,10 @@ int testMsmImport(const std::filesystem::path& fixture) {
                   std::abs(reopened.project.clips[0].animation.frames[30].bones[1].x - 35) < 0.001f,
               "Native edited export round trip");
         const auto& reclip = reopened.project.clips[0];
-        auto reLast = mag::constrainedFrame(reclip.animation, reclip.animation.frames.size()-1,
+        auto reLast = mag::constrainedFrame(reclip.animation, reclip.animation.frames.size() - 1,
                                             reclip.ik, reclip.smart);
         check(std::abs(reLast.sprites.back().pose.opacity - 0.5f) < 0.001f,
-            "Native edited export keeps opacity");
+              "Native edited export keeps opacity");
         edited.clips[0].animation.sprites[0].pivotX += 1;
         bool invalidEdit = false;
         try {
@@ -235,20 +250,32 @@ int testMsmImport(const std::filesystem::path& fixture) {
         // A genuinely baked cubic and a planted, articulated two-link limb.
         // Both are intentionally sampled on all 61 frames.
         Bytes dense;
-        put(dense, 1); str(dense, "fixture.xml"); put(dense, 0); put(dense, 0);
-        put(dense, 1); str(dense, "Idle"); put(dense, (100u << 16) | 100u);
-        real(dense, 0); put(dense, 1); put(dense, 4);
+        put(dense, 1);
+        str(dense, "fixture.xml");
+        put(dense, 0);
+        put(dense, 0);
+        put(dense, 1);
+        str(dense, "Idle");
+        put(dense, (100u << 16) | 100u);
+        real(dense, 0);
+        put(dense, 1);
+        put(dense, 4);
         std::vector<mag::Pose> cubic, upper, lower, foot;
         for (unsigned f = 0; f <= 60; ++f) {
             const float t = float(f) / 60, x = 3 * t;
             const float bend = std::acos((x * x + 15 * 15 - 200) / 200);
             mag::Pose p;
-            p.x = 40 * t * t * (3 - 2 * t); cubic.push_back(p);
-            p.x = x; p.rotation = std::atan2(15.0f, -x) -
-                std::atan2(10 * std::sin(bend), 10 + 10 * std::cos(bend));
+            p.x = 40 * t * t * (3 - 2 * t);
+            cubic.push_back(p);
+            p.x = x;
+            p.rotation =
+                std::atan2(15.0f, -x) - std::atan2(10 * std::sin(bend), 10 + 10 * std::cos(bend));
             upper.push_back(p);
-            p.x = 10; p.rotation = bend; lower.push_back(p);
-            p.rotation = 0; foot.push_back(p);
+            p.x = 10;
+            p.rotation = bend;
+            lower.push_back(p);
+            p.rotation = 0;
+            foot.push_back(p);
         }
         sampledLayer(dense, "body", 1, 65535, cubic, "base");
         sampledLayer(dense, "left upper leg", 2, 65535, upper, "base");
@@ -260,8 +287,11 @@ int testMsmImport(const std::filesystem::path& fixture) {
         const auto& fittedClip = fitted.project.clips[0];
         const auto& fit = fittedClip.animation;
         auto boneId = [&](const std::string& name) {
-            for (unsigned i = 0; i < fit.bones.size(); ++i)
-                if (fit.bones[i].name == name) return i;
+            for (unsigned i = 0; i < fit.bones.size(); ++i) {
+                if (fit.bones[i].name == name) {
+                    return i;
+                }
+            }
             throw std::runtime_error("Missing fixture bone: " + name);
         };
         auto bodyId = boneId("body"), footId = boneId("left foot");
@@ -281,8 +311,8 @@ int testMsmImport(const std::filesystem::path& fixture) {
         check(mag::exportMsm(denseBin, fitted.project, {}, probe) == dense,
               "Inferred Bezier and IK round trip without changing original bytes");
         const auto& restClip = result.project.clips.back();
-        auto preview = mag::constrainedFrame(restClip.animation, 0, restClip.ik,
-                                             restClip.smart, 0, 1);
+        auto preview =
+            mag::constrainedFrame(restClip.animation, 0, restClip.ik, restClip.smart, 0, 1);
         check(preview.sprites.size() == 2 &&
                   restClip.animation.sprites[preview.sprites.back().sprite].name.find("face03") !=
                       std::string::npos,

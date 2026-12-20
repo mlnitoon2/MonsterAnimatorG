@@ -1,4 +1,5 @@
 #include "editor_internal.hpp"
+#include <avif/avif.h>
 
 namespace magwin {
 bool pick(wchar_t (&path)[32768], const wchar_t* filter, const wchar_t* ext, bool save) {
@@ -146,11 +147,60 @@ fs::path resolveTexture(const std::string& name) {
     if (!nearby.empty()) {
         return nearby;
     }
-    throw std::runtime_error("Texture missing. Relink the PNG in the Textures tab.");
+    throw std::runtime_error("Texture missing. Relink the PNG or AVIF in the Textures tab.");
 }
+namespace {
+std::unique_ptr<Bitmap> readAvifBitmap(const fs::path& path) {
+    std::error_code ec;
+    const auto size = fs::file_size(path, ec);
+    if (ec || !size || size > 128u * 1024u * 1024u)
+        throw std::runtime_error("Could not read AVIF or file exceeds 128 MiB.");
+    std::ifstream in(path, std::ios::binary);
+    std::vector<std::uint8_t> bytes(static_cast<std::size_t>(size));
+    if (!in.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(size)))
+        throw std::runtime_error("Could not read AVIF.");
+    std::unique_ptr<avifDecoder, decltype(&avifDecoderDestroy)> decoder(avifDecoderCreate(), avifDecoderDestroy);
+    std::unique_ptr<avifImage, decltype(&avifImageDestroy)> image(avifImageCreateEmpty(), avifImageDestroy);
+    if (!decoder || !image) throw std::runtime_error("Could not allocate AVIF decoder.");
+    decoder->maxThreads = 2;
+    decoder->imageDimensionLimit = 8192;
+    decoder->imageSizeLimit = 8192u * 8192u;
+    decoder->imageCountLimit = 1;
+    auto result = avifDecoderReadMemory(decoder.get(), image.get(), bytes.data(), bytes.size());
+    if (result != AVIF_RESULT_OK)
+        throw std::runtime_error(std::string("AVIF decode failed: ") + avifResultToString(result));
+    const auto w = image->width, h = image->height;
+    if (!w || !h || w > 8192 || h > 8192)
+        throw std::runtime_error("AVIF dimensions exceed MAG's 8192 px limit.");
+    avifRGBImage rgb;
+    avifRGBImageSetDefaults(&rgb, image.get());
+    rgb.depth = 8;
+    rgb.format = AVIF_RGB_FORMAT_BGRA;
+    rgb.alphaPremultiplied = AVIF_FALSE;
+    std::vector<std::uint8_t> pixels(std::size_t(w) * h * 4);
+    rgb.pixels = pixels.data();
+    rgb.rowBytes = w * 4;
+    result = avifImageYUVToRGB(image.get(), &rgb);
+    if (result != AVIF_RESULT_OK)
+        throw std::runtime_error(std::string("AVIF color conversion failed: ") + avifResultToString(result));
+    auto bitmap = std::make_unique<Bitmap>(static_cast<INT>(w), static_cast<INT>(h), PixelFormat32bppARGB);
+    Rect rect(0, 0, static_cast<INT>(w), static_cast<INT>(h));
+    BitmapData bits{};
+    if (bitmap->GetLastStatus() != Ok ||
+        bitmap->LockBits(&rect, ImageLockModeWrite, PixelFormat32bppARGB, &bits) != Ok)
+        throw std::runtime_error("Could not allocate AVIF bitmap.");
+    for (UINT y = 0; y < h; ++y)
+        std::memcpy(static_cast<std::uint8_t*>(bits.Scan0) + static_cast<std::ptrdiff_t>(y) * bits.Stride,
+                    pixels.data() + std::size_t(y) * rgb.rowBytes, rgb.rowBytes);
+    bitmap->UnlockBits(&bits);
+    return bitmap;
+}
+} // namespace
 Sheet readSheet(const fs::path& path) {
     Sheet s;
-    s.bitmap = std::make_unique<Bitmap>(path.c_str(), FALSE);
+    auto extension = path.extension().wstring();
+    for (auto& c : extension) if (c >= L'A' && c <= L'Z') c += L'a' - L'A';
+    s.bitmap = extension == L".avif" ? readAvifBitmap(path) : std::make_unique<Bitmap>(path.c_str(), FALSE);
     if (s.bitmap->GetLastStatus() != Ok) {
         throw std::runtime_error("Could not open sprite sheet.");
     }
@@ -211,7 +261,7 @@ INT_PTR CALLBACK textureMismatchDialog(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         };
         auto expected =
             L"Required by the existing rig: " + dimensions(info.atlas.width, info.atlas.height);
-        auto actual = L"Selected PNG: " + dimensions(info.width, info.height);
+        auto actual = L"Selected image: " + dimensions(info.width, info.height);
         control(L"STATIC", expected.c_str(), 0, 10, 8, 310, 13, -1);
         control(L"STATIC", actual.c_str(), 0, 10, 23, 310, 13, -1);
         auto paths = L"Texture: " + wide(info.atlas.path) + L"\r\nFile: " + info.file.wstring();
@@ -391,7 +441,7 @@ bool prepareReplacement(Sheet& sheet, fs::path& full, const mag::Atlas& atlas,
         }
         if (choice == TextureRepair::Browse) {
             wchar_t path[32768]{};
-            if (!pick(path, L"PNG sprite sheet (*.png)\0*.png\0\0", L"png", false)) {
+            if (!pick(path, L"Sprite sheet (*.png;*.avif)\0*.png;*.avif\0\0", L"png", false)) {
                 return false;
             }
             full = fs::weakly_canonical(path);
@@ -425,7 +475,7 @@ bool promptForMissingSheet(std::size_t index) {
     }
     for (;;) {
         wchar_t path[32768]{};
-        if (!pick(path, L"PNG sprite sheet (*.png)\0*.png\0\0", L"png", false)) {
+        if (!pick(path, L"Sprite sheet (*.png;*.avif)\0*.png;*.avif\0\0", L"png", false)) {
             return false;
         }
         try {
@@ -613,7 +663,7 @@ void relinkAtlas() {
         throw std::runtime_error("Select a missing or existing texture in Texture paths.");
     }
     wchar_t path[32768]{};
-    if (!pick(path, L"PNG sprite sheet (*.png)\0*.png\0\0", L"png", false)) {
+    if (!pick(path, L"Sprite sheet (*.png;*.avif)\0*.png;*.avif\0\0", L"png", false)) {
         return;
     }
     if (!relinkAtlasPath(static_cast<std::size_t>(atlasIndex), path)) {
@@ -627,7 +677,7 @@ void relinkAtlas() {
 }
 void importSheet() {
     wchar_t path[32768]{};
-    if (pick(path, L"PNG sprite sheet (*.png)\0*.png\0\0", L"png", false)) {
+    if (pick(path, L"Sprite sheet (*.png;*.avif)\0*.png;*.avif\0\0", L"png", false)) {
         importSheetPath(path);
     }
 }

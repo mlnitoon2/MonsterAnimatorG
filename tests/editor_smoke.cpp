@@ -98,78 +98,80 @@ int smokeTest(HWND w, const fs::path& fixture) {
     sheets[0] = {};
     dirty = false;
     const auto runtimePath = model.atlases[0].path;
-    localTextures[runtimePath] = fs::weakly_canonical(second);
-    reloadSheets(false);
-    if (sheets[0].bitmap || dirty) {
-        return 313;
-    }
-    localTextures[runtimePath] = fs::weakly_canonical(external);
-    // The real modal reports both dimensions and cancels without changing the
-    // source mapping or dirty state. A thread timer dismisses it in unattended CI.
-    mismatchDialogVerified = false;
-    const auto timer = SetTimer(nullptr, 0, 30, dismissTextureMismatch);
-    if (!timer) {
-        return 301;
-    }
-    const bool cancelled = !relinkAtlasPath(0, second);
-    KillTimer(nullptr, timer);
-    if (!cancelled || !mismatchDialogVerified || sheets[0].bitmap || dirty ||
-        resolveTexture(runtimePath) != fs::weakly_canonical(external)) {
-        return 301;
-    }
-    // Corrected copies keep the original atlas size/path, and survive reloading.
-    auto scaled = external.parent_path() / L"scaled_repair.png";
-    fs::remove(scaled);
-    if (!relinkAtlasPath(0, second, TextureRepair::ScaleImage, scaled)) {
-        return 305;
-    }
-    if (!dirty || model.atlases[0].path != runtimePath || model.atlases[0].width != 2 ||
-        model.atlases[0].height != 1 || sheets[0].bitmap->GetWidth() != 2 ||
-        sheets[0].bitmap->GetHeight() != 1 || sheets[0].pixels.size() != 8 ||
-        sheets[0].pixels[2] <= sheets[0].pixels[1] || sheets[0].pixels[5] <= sheets[0].pixels[6] ||
-        sheets[0].pixels[3] < 200 || sheets[0].pixels[7] < 200 ||
-        resolveTexture(runtimePath) != fs::weakly_canonical(scaled)) {
-        return 306;
-    }
-    auto unchanged = readSheet(second);
-    if (unchanged.bitmap->GetWidth() != 8 || unchanged.bitmap->GetHeight() != 4) {
-        return 307;
-    }
-    reloadSheets();
-    if (!sheets[0].bitmap || sheets[0].bitmap->GetWidth() != 2 ||
-        mag::decodeProject(mag::encodeProject(savedProject())).textureSources.at(runtimePath) !=
-            utf8(fs::weakly_canonical(scaled).wstring())) {
-        return 308;
-    }
-    auto cropped = external.parent_path() / L"cropped_repair.png";
-    fs::remove(cropped);
-    if (!relinkAtlasPath(0, second, TextureRepair::ResizeCanvas, cropped) ||
-        sheets[0].pixels[2] != 255 || sheets[0].pixels[6] != 255 ||
-        sheets[0].pixels[3] != 255 || sheets[0].pixels[7] != 255) {
-        return 309;
-    }
-    auto smallPath = external.parent_path() / L"smaller.png";
-    Bitmap smallerImage(1, 1, PixelFormat32bppARGB);
-    smallerImage.SetPixel(0, 0, Color(255, 17, 42, 90));
-    if (smallerImage.Save(smallPath.c_str(), &png) != Ok) {
-        return 310;
-    }
-    auto padded = external.parent_path() / L"padded_repair.png";
-    fs::remove(padded);
-    if (!relinkAtlasPath(0, smallPath, TextureRepair::ResizeCanvas, padded) ||
-        sheets[0].pixels != std::vector<std::uint8_t>{90, 42, 17, 255, 0, 0, 0, 0}) {
-        return 311;
-    }
-    dirty = false;
-    bool rejected = false;
-    try {
-        relinkAtlasPath(0, second, TextureRepair::ScaleImage, second);
-    } catch (const std::runtime_error&) {
-        rejected = true;
-    }
-    if (!rejected || dirty || resolveTexture(runtimePath) != fs::weakly_canonical(padded) ||
-        sheets[0].pixels != std::vector<std::uint8_t>{90, 42, 17, 255, 0, 0, 0, 0}) {
-        return 312;
+    {
+        localTextures[runtimePath] = fs::weakly_canonical(second);
+        reloadSheets(false);
+        if (sheets[0].bitmap || dirty) {
+            return 313;
+        }
+        localTextures[runtimePath] = fs::weakly_canonical(external);
+        // The real modal reports both dimensions and cancels without changing the
+        // source mapping or dirty state. A thread timer dismisses it in unattended CI.
+        mismatchDialogVerified = false;
+        const auto timer = SetTimer(nullptr, 0, 30, dismissTextureMismatch);
+        if (!timer) {
+            return 301;
+        }
+        const bool cancelled = !relinkAtlasPath(0, second);
+        KillTimer(nullptr, timer);
+        if (!cancelled || !mismatchDialogVerified || sheets[0].bitmap || dirty ||
+            resolveTexture(runtimePath) != fs::weakly_canonical(external)) {
+            return 301;
+        }
+        // Corrected copies keep the original atlas size/path, and survive reloading.
+        auto scaled = external.parent_path() / L"scaled_repair.png";
+        fs::remove(scaled);
+        if (!relinkAtlasPath(0, second, TextureRepair::ScaleImage, scaled)) {
+            return 305;
+        }
+        if (!dirty || model.atlases[0].path != runtimePath || model.atlases[0].width != 2 ||
+            model.atlases[0].height != 1 || sheets[0].bitmap->GetWidth() != 2 ||
+            sheets[0].bitmap->GetHeight() != 1 || sheets[0].pixels.size() != 8 ||
+            sheets[0].pixels[2] <= sheets[0].pixels[1] || sheets[0].pixels[5] <= sheets[0].pixels[6] ||
+            sheets[0].pixels[3] < 200 || sheets[0].pixels[7] < 200 ||
+            resolveTexture(runtimePath) != fs::weakly_canonical(scaled)) {
+            return 306;
+        }
+        auto unchanged = readSheet(second);
+        if (unchanged.bitmap->GetWidth() != 8 || unchanged.bitmap->GetHeight() != 4) {
+            return 307;
+        }
+        reloadSheets();
+        if (!sheets[0].bitmap || sheets[0].bitmap->GetWidth() != 2 ||
+            mag::decodeProject(mag::encodeProject(savedProject())).textureSources.at(runtimePath) !=
+                utf8(fs::weakly_canonical(scaled).wstring())) {
+            return 308;
+        }
+        auto cropped = external.parent_path() / L"cropped_repair.png";
+        fs::remove(cropped);
+        if (!relinkAtlasPath(0, second, TextureRepair::ResizeCanvas, cropped) ||
+            sheets[0].pixels[2] != 255 || sheets[0].pixels[6] != 255 ||
+            sheets[0].pixels[3] != 255 || sheets[0].pixels[7] != 255) {
+            return 309;
+        }
+        auto smallPath = external.parent_path() / L"smaller.png";
+        Bitmap smallerImage(1, 1, PixelFormat32bppARGB);
+        smallerImage.SetPixel(0, 0, Color(255, 17, 42, 90));
+        if (smallerImage.Save(smallPath.c_str(), &png) != Ok) {
+            return 310;
+        }
+        auto padded = external.parent_path() / L"padded_repair.png";
+        fs::remove(padded);
+        if (!relinkAtlasPath(0, smallPath, TextureRepair::ResizeCanvas, padded) ||
+            sheets[0].pixels != std::vector<std::uint8_t>{90, 42, 17, 255, 0, 0, 0, 0}) {
+            return 311;
+        }
+        dirty = false;
+        bool rejected = false;
+        try {
+            relinkAtlasPath(0, second, TextureRepair::ScaleImage, second);
+        } catch (const std::runtime_error&) {
+            rejected = true;
+        }
+        if (!rejected || dirty || resolveTexture(runtimePath) != fs::weakly_canonical(padded) ||
+            sheets[0].pixels != std::vector<std::uint8_t>{90, 42, 17, 255, 0, 0, 0, 0}) {
+            return 312;
+        }
     }
     relinkAtlasPath(0, relocatedSheet);
     if (!dirty || !sheets[0].bitmap || model.atlases[0].path != runtimePath ||

@@ -65,7 +65,8 @@ int main(int argc, char** argv) {
     if (auto result = testMAExport()) {
         return 210 + result;
     }
-    if (testMohoImport(argc > 1 ? std::filesystem::path(argv[1]) : std::filesystem::path("interop.bin"))) {
+    if (testMohoImport(argc > 1 ? std::filesystem::path(argv[1])
+                                : std::filesystem::path("interop.bin"))) {
         return 241;
     }
     auto a = mag::spriteSheet({"gfx/monsters/1_sheet.png", 2, 1}, 1, 1, 24, 0, false);

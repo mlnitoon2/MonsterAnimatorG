@@ -78,8 +78,8 @@ Bytes documentBytes(const fs::path& file) {
                 "Unsupported or oversized Moho ZIP project.");
         require(local <= b.size() && b.size() - local >= 30 && le(b, local, 4) == 0x04034b50,
                 "Invalid Moho ZIP entry header.");
-        const std::size_t start = std::size_t(local) + 30 + le(b, local + 26, 2) +
-                                  le(b, local + 28, 2);
+        const std::size_t start =
+            std::size_t(local) + 30 + le(b, local + 26, 2) + le(b, local + 28, 2);
         require(start <= b.size() && packed <= b.size() - start, "Truncated Moho ZIP data.");
         Bytes result(size);
         if (method == 0) {
@@ -134,8 +134,12 @@ struct Json {
         auto p = std::get_if<bool>(&data);
         return p ? *p : fallback;
     }
-    bool object() const { return std::holds_alternative<Object>(data); }
-    bool null() const { return std::holds_alternative<std::monostate>(data); }
+    bool object() const {
+        return std::holds_alternative<Object>(data);
+    }
+    bool null() const {
+        return std::holds_alternative<std::monostate>(data);
+    }
 };
 class Parser {
     std::string_view s;
@@ -153,14 +157,16 @@ class Parser {
         }
         return false;
     }
-    void need(char c) { require(take(c), "Invalid Moho JSON syntax."); }
+    void need(char c) {
+        require(take(c), "Invalid Moho JSON syntax.");
+    }
     unsigned hex() {
         unsigned v = 0;
         for (int i = 0; i < 4; ++i) {
             require(at < s.size(), "Truncated Moho JSON Unicode escape.");
             char c = s[at++];
-            require((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') ||
-                        (c >= 'A' && c <= 'F'), "Invalid Moho JSON Unicode escape.");
+            require((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'),
+                    "Invalid Moho JSON Unicode escape.");
             v = v * 16 + (c <= '9' ? c - '0' : (c | 32) - 'a' + 10);
         }
         return v;
@@ -198,27 +204,44 @@ class Parser {
             }
             require(at < s.size(), "Truncated Moho JSON string.");
             switch (s[at++]) {
-                case '"': out += '"'; break;
-                case '\\': out += '\\'; break;
-                case '/': out += '/'; break;
-                case 'b': out += '\b'; break;
-                case 'f': out += '\f'; break;
-                case 'n': out += '\n'; break;
-                case 'r': out += '\r'; break;
-                case 't': out += '\t'; break;
-                case 'u': {
-                    unsigned v = hex();
-                    if (v >= 0xd800 && v <= 0xdbff) {
-                        require(s.substr(at, 2) == "\\u", "Invalid JSON surrogate.");
-                        at += 2;
-                        unsigned low = hex();
-                        require(low >= 0xdc00 && low <= 0xdfff, "Invalid JSON surrogate.");
-                        v = 0x10000 + ((v - 0xd800) << 10) + low - 0xdc00;
-                    }
-                    utf8(out, v);
-                    break;
+            case '"':
+                out += '"';
+                break;
+            case '\\':
+                out += '\\';
+                break;
+            case '/':
+                out += '/';
+                break;
+            case 'b':
+                out += '\b';
+                break;
+            case 'f':
+                out += '\f';
+                break;
+            case 'n':
+                out += '\n';
+                break;
+            case 'r':
+                out += '\r';
+                break;
+            case 't':
+                out += '\t';
+                break;
+            case 'u': {
+                unsigned v = hex();
+                if (v >= 0xd800 && v <= 0xdbff) {
+                    require(s.substr(at, 2) == "\\u", "Invalid JSON surrogate.");
+                    at += 2;
+                    unsigned low = hex();
+                    require(low >= 0xdc00 && low <= 0xdfff, "Invalid JSON surrogate.");
+                    v = 0x10000 + ((v - 0xd800) << 10) + low - 0xdc00;
                 }
-                default: throw std::runtime_error("Invalid JSON escape.");
+                utf8(out, v);
+                break;
+            }
+            default:
+                throw std::runtime_error("Invalid JSON escape.");
             }
         }
         throw std::runtime_error("Unterminated Moho JSON string.");
@@ -272,6 +295,7 @@ class Parser {
         at = static_cast<std::size_t>(p.ptr - s.data());
         return {n};
     }
+
   public:
     explicit Parser(std::string_view text) : s(text) {}
     Json parse() {
@@ -323,8 +347,12 @@ struct Sample {
     double coord(std::string_view k, double fallback = 0) const {
         return a ? std::lerp(a->get(k).num(fallback), b->get(k).num(fallback), t) : fallback;
     }
-    bool flag(bool fallback) const { return a ? a->boolean(fallback) : fallback; }
-    std::string str() const { return a ? a->str() : std::string{}; }
+    bool flag(bool fallback) const {
+        return a ? a->boolean(fallback) : fallback;
+    }
+    std::string str() const {
+        return a ? a->str() : std::string{};
+    }
 };
 Sample sample(const Json& ch, const Action* action, double frame, bool discrete = false) {
     const auto& c = channel(ch, action);
@@ -356,47 +384,49 @@ struct Mat {
     double a = 1, b = 0, c = 0, d = 1, x = 0, y = 0;
 };
 Mat mul(Mat p, Mat q) {
-    return {p.a*q.a+p.c*q.b, p.b*q.a+p.d*q.b, p.a*q.c+p.c*q.d, p.b*q.c+p.d*q.d,
-            p.a*q.x+p.c*q.y+p.x, p.b*q.x+p.d*q.y+p.y};
+    return {p.a * q.a + p.c * q.b, p.b * q.a + p.d * q.b,       p.a * q.c + p.c * q.d,
+            p.b * q.c + p.d * q.d, p.a * q.x + p.c * q.y + p.x, p.b * q.x + p.d * q.y + p.y};
 }
 Mat inverse(Mat m) {
-    const auto det = m.a*m.d-m.b*m.c;
+    const auto det = m.a * m.d - m.b * m.c;
     require(std::abs(det) > 1e-10, "Moho rest bone has a singular transform.");
-    Mat p{m.d/det,-m.b/det,-m.c/det,m.a/det};
-    p.x = -p.a*m.x-p.c*m.y;
-    p.y = -p.b*m.x-p.d*m.y;
+    Mat p{m.d / det, -m.b / det, -m.c / det, m.a / det};
+    p.x = -p.a * m.x - p.c * m.y;
+    p.y = -p.b * m.x - p.d * m.y;
     return p;
 }
 Mat matrix(double x, double y, double angle, double sx, double sy) {
     double c = std::cos(angle), s = std::sin(angle);
-    return {c*sx,s*sx,-s*sy,c*sy,x,y};
+    return {c * sx, s * sx, -s * sy, c * sy, x, y};
 }
 Mat layerMatrix(const Json& l, const Action* action, double frame) {
     auto& tr = l.get("transforms");
-    auto p = sample(tr.get("translation"),action,frame);
-    auto scale = sample(tr.get("scale"),action,frame);
+    auto p = sample(tr.get("translation"), action, frame);
+    auto scale = sample(tr.get("scale"), action, frame);
     auto x = l.get("origin").get("x").num(), y = l.get("origin").get("y").num();
-    auto sx = scale.coord("x",1)*(sample(tr.get("flip_h"),action,frame,true).flag(false)?-1:1);
-    auto sy = scale.coord("y",1)*(sample(tr.get("flip_v"),action,frame,true).flag(false)?-1:1);
-    auto m = matrix(p.coord("x")+x,p.coord("y")+y,
-                    sample(tr.get("rotation_z"),action,frame).number(),sx,sy);
-    return mul(m, matrix(-x,-y,0,1,1));
+    auto sx =
+        scale.coord("x", 1) * (sample(tr.get("flip_h"), action, frame, true).flag(false) ? -1 : 1);
+    auto sy =
+        scale.coord("y", 1) * (sample(tr.get("flip_v"), action, frame, true).flag(false) ? -1 : 1);
+    auto m = matrix(p.coord("x") + x, p.coord("y") + y,
+                    sample(tr.get("rotation_z"), action, frame).number(), sx, sy);
+    return mul(m, matrix(-x, -y, 0, 1, 1));
 }
 Mat boneMatrix(const Json& b, const Action* action, double frame) {
-    auto p = sample(b.get("anim_pos"),action,frame);
-    auto scale = sample(b.get("anim_scale"),action,frame).number(1);
-    return matrix(p.coord("x"),p.coord("y"),sample(b.get("anim_angle"),action,frame).number(),
-                  scale,scale);
+    auto p = sample(b.get("anim_pos"), action, frame);
+    auto scale = sample(b.get("anim_scale"), action, frame).number(1);
+    return matrix(p.coord("x"), p.coord("y"), sample(b.get("anim_angle"), action, frame).number(),
+                  scale, scale);
 }
 Pose pose(Mat m, double unit, double opacity = 1) {
-    const double sx = std::hypot(m.a,m.b);
-    const double sy = sx > 1e-10 ? (m.a*m.d-m.b*m.c)/sx : std::hypot(m.c,m.d);
+    const double sx = std::hypot(m.a, m.b);
+    const double sy = sx > 1e-10 ? (m.a * m.d - m.b * m.c) / sx : std::hypot(m.c, m.d);
     auto f = [](double x) {
         require(std::isfinite(x) && std::abs(x) <= 1e6, "Moho transform exceeds MAG limits.");
         return static_cast<float>(x);
     };
-    return {f(m.x*unit),f(-m.y*unit),f(-std::atan2(m.b,m.a)),f(sx),f(sy),
-            f(std::clamp(opacity,0.0,1.0))};
+    return {f(m.x * unit), f(-m.y * unit), f(-std::atan2(m.b, m.a)),
+            f(sx),         f(sy),          f(std::clamp(opacity, 0.0, 1.0))};
 }
 std::string pathString(const fs::path& path) {
     auto s = path.generic_u8string();
@@ -417,7 +447,7 @@ std::string cleanName(std::string s, std::string fallback) {
     return s;
 }
 std::string uniqueName(std::set<std::string>& names, std::string s, std::string fallback) {
-    s = cleanName(std::move(s),std::move(fallback));
+    s = cleanName(std::move(s), std::move(fallback));
     auto base = s;
     for (unsigned n = 2; !names.insert(s).second; ++n) {
         s = base + " " + std::to_string(n);
@@ -427,7 +457,7 @@ std::string uniqueName(std::set<std::string>& names, std::string s, std::string 
 std::string lower(std::string s) {
     for (char& c : s) {
         if (c >= 'A' && c <= 'Z') {
-            c = static_cast<char>(c-'A'+'a');
+            c = static_cast<char>(c - 'A' + 'a');
         }
     }
     return s;
@@ -440,18 +470,22 @@ struct ImageFile {
 class Assets {
     fs::path root;
     const MohoImageLoader& loader;
-    std::map<std::string,std::vector<fs::path>> byName;
-    std::map<fs::path,std::size_t> ids;
+    std::map<std::string, std::vector<fs::path>> byName;
+    std::map<fs::path, std::size_t> ids;
     std::size_t bytes = 0;
+
   public:
     std::vector<ImageFile> images;
-    Assets(const fs::path& file, const MohoImageLoader& read) :
-        root(fs::weakly_canonical(fs::absolute(file)).parent_path()),loader(read) {
+    Assets(const fs::path& file, const MohoImageLoader& read)
+        : root(fs::weakly_canonical(fs::absolute(file)).parent_path()), loader(read) {
         std::error_code ec;
-        fs::recursive_directory_iterator it(root,fs::directory_options::skip_permission_denied,ec),end;
+        fs::recursive_directory_iterator it(root, fs::directory_options::skip_permission_denied,
+                                            ec),
+            end;
         unsigned seen = 0;
         while (!ec && it != end) {
-            require(++seen <= 30000, "Too many files next to Moho project; move it into a smaller folder.");
+            require(++seen <= 30000,
+                    "Too many files next to Moho project; move it into a smaller folder.");
             if (it.depth() >= 8 || it->is_symlink(ec)) {
                 it.disable_recursion_pending();
             }
@@ -464,20 +498,21 @@ class Assets {
         }
     }
     std::size_t get(std::string ref) {
-        std::replace(ref.begin(),ref.end(),'\\','/');
+        std::replace(ref.begin(), ref.end(), '\\', '/');
         auto relative = fs::path(std::u8string(ref.begin(), ref.end()));
         auto name = lower(pathString(relative.filename()));
         require(!name.empty() && lower(pathString(relative.extension())) == ".png",
                 "Moho importer currently requires external PNG image layers.");
         auto candidates = byName.find(name);
         if (candidates == byName.end()) {
-            throw std::runtime_error("Missing Moho sprite: "+ref+
+            throw std::runtime_error("Missing Moho sprite: " + ref +
                                      ". Put the PNGs in a Sprites folder next to the project.");
         }
         fs::path file;
         // Prefer the exact project-relative path only if enumerated inside the local project tree.
-        if (!relative.is_absolute() && !relative.has_root_name() && ref.find(':') == std::string::npos) {
-            auto expected = (root/relative).lexically_normal();
+        if (!relative.is_absolute() && !relative.has_root_name() &&
+            ref.find(':') == std::string::npos) {
+            auto expected = (root / relative).lexically_normal();
             for (const auto& c : candidates->second) {
                 if (c.lexically_normal() == expected) {
                     file = c;
@@ -487,7 +522,7 @@ class Assets {
         }
         if (file.empty()) {
             if (candidates->second.size() != 1) {
-                throw std::runtime_error("Ambiguous Moho sprite filename: "+name);
+                throw std::runtime_error("Ambiguous Moho sprite filename: " + name);
             }
             file = candidates->second.front();
         }
@@ -496,46 +531,60 @@ class Assets {
         }
         auto im = loader(file);
         require(im.width && im.height && im.width <= 8190 && im.height <= 8190 &&
-                im.pixels.size() == std::uint64_t(im.width)*im.height*4 &&
-                im.pixels.size() <= maxImageBytes-bytes, "Moho images exceed atlas limits.");
+                    im.pixels.size() == std::uint64_t(im.width) * im.height * 4 &&
+                    im.pixels.size() <= maxImageBytes - bytes,
+                "Moho images exceed atlas limits.");
         bytes += im.pixels.size();
         auto i = images.size();
-        ids.emplace(file,i);
-        images.push_back({file,std::move(im),{}});
+        ids.emplace(file, i);
+        images.push_back({file, std::move(im), {}});
         return i;
     }
     MohoImage pack() {
         require(!images.empty(), "No supported PNG image layers in Moho document.");
         std::vector<std::size_t> order(images.size());
-        std::iota(order.begin(),order.end(),0);
-        std::stable_sort(order.begin(),order.end(),[&](auto a,auto b) {
-            return images[a].image.height>images[b].image.height;
+        std::iota(order.begin(), order.end(), 0);
+        std::stable_sort(order.begin(), order.end(), [&](auto a, auto b) {
+            return images[a].image.height > images[b].image.height;
         });
-        unsigned w = 256,h = 0;
-        for (;w<=8192;w*=2) {
-            unsigned x=1,y=1,row=0;
-            bool fits=true;
+        unsigned w = 256, h = 0;
+        for (; w <= 8192; w *= 2) {
+            unsigned x = 1, y = 1, row = 0;
+            bool fits = true;
             for (auto i : order) {
-                auto& image=images[i];
-                unsigned iw=image.image.width, ih=image.image.height;
-                if (iw+2>w) { fits=false; break; }
-                if (x+iw+1>w) { x=1; y+=row+2; row=0; }
-                if (y+ih+1>8192) { fits=false; break; }
-                image.crop={x,y,iw,ih};
-                x+=iw+2; row=std::max(row,ih);
+                auto& image = images[i];
+                unsigned iw = image.image.width, ih = image.image.height;
+                if (iw + 2 > w) {
+                    fits = false;
+                    break;
+                }
+                if (x + iw + 1 > w) {
+                    x = 1;
+                    y += row + 2;
+                    row = 0;
+                }
+                if (y + ih + 1 > 8192) {
+                    fits = false;
+                    break;
+                }
+                image.crop = {x, y, iw, ih};
+                x += iw + 2;
+                row = std::max(row, ih);
             }
-            h=y+row+1;
-            if (fits && h<=8192 && std::uint64_t(w)*h*4<=maxImageBytes &&
-                (h<=w*2 || w==8192)) { break; }
+            h = y + row + 1;
+            if (fits && h <= 8192 && std::uint64_t(w) * h * 4 <= maxImageBytes &&
+                (h <= w * 2 || w == 8192)) {
+                break;
+            }
         }
-        require(w<=8192, "Moho sprites cannot fit one 8192x8192 MAG atlas.");
-        MohoImage out{w,h,Bytes(std::size_t(w)*h*4)};
+        require(w <= 8192, "Moho sprites cannot fit one 8192x8192 MAG atlas.");
+        MohoImage out{w, h, Bytes(std::size_t(w) * h * 4)};
         for (auto& im : images) {
-            auto c=im.crop;
-            for (unsigned y=0;y<c.height;++y) {
-                std::copy_n(im.image.pixels.data()+std::size_t(y)*c.width*4,
-                            std::size_t(c.width)*4,
-                            out.pixels.data()+(std::size_t(c.y+y)*w+c.x)*4);
+            auto c = im.crop;
+            for (unsigned y = 0; y < c.height; ++y) {
+                std::copy_n(im.image.pixels.data() + std::size_t(y) * c.width * 4,
+                            std::size_t(c.width) * 4,
+                            out.pixels.data() + (std::size_t(c.y + y) * w + c.x) * 4);
             }
         }
         return out;
@@ -569,323 +618,377 @@ void scanActionFrames(const Json& j, std::map<std::string, unsigned>& durations)
         for (const auto& a : j.get("actions").list()) {
             auto id = a.get("uuid").str();
             if (a.get("pose").object() && durations.contains(id)) {
-                durations[id] = std::max(durations[id],lastFrame(a.get("pose")));
+                durations[id] = std::max(durations[id], lastFrame(a.get("pose")));
             }
         }
-        for (const auto& [key,value] : *object) {
+        for (const auto& [key, value] : *object) {
             if (key != "actions" && key != "thumbnail") {
-                scanActionFrames(value,durations);
+                scanActionFrames(value, durations);
             }
         }
-    } else if (auto list=std::get_if<Json::List>(&j.data)) {
+    } else if (auto list = std::get_if<Json::List>(&j.data)) {
         for (const auto& value : *list) {
-            scanActionFrames(value,durations);
+            scanActionFrames(value, durations);
         }
     }
 }
 bool layerVisible(const LayerNode& node, const Action* action, double frame) {
-    auto& l=*node.layer;
+    auto& l = *node.layer;
     if (!l.get("visible").boolean(true) || l.get("edit_only").boolean()) {
         return false;
     }
-    if (!sample(l.get("layer_effects").get("visibility"),action,frame,true).flag(true)) {
+    if (!sample(l.get("layer_effects").get("visibility"), action, frame, true).flag(true)) {
         return false;
     }
     if (node.selectedChild) {
-        auto name=sample(l.get("switch_keys"),action,frame,true).str();
+        auto name = sample(l.get("switch_keys"), action, frame, true).str();
         return name == node.selectedChild->get("name").str();
     }
     return true;
 }
-void addEvents(const Json& ch,const Action& action,std::set<unsigned>& events,unsigned duration) {
-    const auto& c=channel(ch,&action);
+void addEvents(const Json& ch, const Action& action, std::set<unsigned>& events,
+               unsigned duration) {
+    const auto& c = channel(ch, &action);
     if (&c == &ch) {
         return;
     }
     for (auto& w : c.get("when").list()) {
-        auto f=w.num();
-        if (f>=0 && f<=duration) {
+        auto f = w.num();
+        if (f >= 0 && f <= duration) {
             events.insert(static_cast<unsigned>(f));
         }
     }
 }
-bool changed(const Pose& a,const Pose& b) {
-    return std::abs(a.x-b.x)>0.005f || std::abs(a.y-b.y)>0.005f ||
-           std::abs(std::remainder(a.rotation-b.rotation,6.283185307f))>0.0001f ||
-           std::abs(a.scaleX-b.scaleX)>0.0001f || std::abs(a.scaleY-b.scaleY)>0.0001f ||
-           std::abs(a.opacity-b.opacity)>0.001f;
+bool changed(const Pose& a, const Pose& b) {
+    return std::abs(a.x - b.x) > 0.005f || std::abs(a.y - b.y) > 0.005f ||
+           std::abs(std::remainder(a.rotation - b.rotation, 6.283185307f)) > 0.0001f ||
+           std::abs(a.scaleX - b.scaleX) > 0.0001f || std::abs(a.scaleY - b.scaleY) > 0.0001f ||
+           std::abs(a.opacity - b.opacity) > 0.001f;
 }
-Pose offset(const Pose& a,const Pose& b) {
-    auto ratio=[](float x,float y) {
-        return std::abs(x)>0.00001f ? std::clamp(y/x,0.001f,10.0f) : 1.0f;
+Pose offset(const Pose& a, const Pose& b) {
+    auto ratio = [](float x, float y) {
+        return std::abs(x) > 0.00001f ? std::clamp(y / x, 0.001f, 10.0f) : 1.0f;
     };
-    return {b.x-a.x,b.y-a.y,std::remainder(b.rotation-a.rotation,6.283185307f),
-            ratio(a.scaleX,b.scaleX),ratio(a.scaleY,b.scaleY),b.opacity-a.opacity};
+    return {b.x - a.x,
+            b.y - a.y,
+            std::remainder(b.rotation - a.rotation, 6.283185307f),
+            ratio(a.scaleX, b.scaleX),
+            ratio(a.scaleY, b.scaleY),
+            b.opacity - a.opacity};
 }
 class Scene {
     Assets& assets;
-    std::set<std::string> warnings,boneNames,spriteNames;
+    std::set<std::string> warnings, boneNames, spriteNames;
     std::vector<Rig> rigs;
     std::vector<Flat> flats;
     std::vector<const Json*> boneSources;
     Animation geometry;
     double unit = 1;
     std::size_t work = 0;
-    void warn(std::string s) { warnings.insert(std::move(s)); }
-    std::uint32_t addBone(std::string name,std::uint32_t parent,const Json* source) {
-        require(geometry.bones.size()<1024,"Too many bones in Moho document.");
-        auto id=static_cast<std::uint32_t>(geometry.bones.size());
-        geometry.bones.push_back({uniqueName(boneNames,std::move(name),"Bone"),parent});
+    void warn(std::string s) {
+        warnings.insert(std::move(s));
+    }
+    std::uint32_t addBone(std::string name, std::uint32_t parent, const Json* source) {
+        require(geometry.bones.size() < 1024, "Too many bones in Moho document.");
+        auto id = static_cast<std::uint32_t>(geometry.bones.size());
+        geometry.bones.push_back({uniqueName(boneNames, std::move(name), "Bone"), parent});
         boneSources.push_back(source);
         return id;
     }
-    void buildRig(const Json& layer,const Chain& chain) {
+    void buildRig(const Json& layer, const Chain& chain) {
         Rig rig;
-        rig.chain=chain;
-        rig.bones=&layer.get("skeleton").get("bones").list();
-        const auto& bs=*rig.bones;
-        require(bs.size()<1024,"Moho skeleton exceeds MAG bone limit.");
-        rig.root=addBone(layer.get("name").str()+" rig",noBone,nullptr);
-        rig.ids.assign(bs.size(),noBone);
+        rig.chain = chain;
+        rig.bones = &layer.get("skeleton").get("bones").list();
+        const auto& bs = *rig.bones;
+        require(bs.size() < 1024, "Moho skeleton exceeds MAG bone limit.");
+        rig.root = addBone(layer.get("name").str() + " rig", noBone, nullptr);
+        rig.ids.assign(bs.size(), noBone);
         rig.rest.resize(bs.size());
         std::vector<bool> visiting(bs.size());
-        std::function<std::uint32_t(std::size_t)> insert=[&](std::size_t i) {
-            if (rig.ids[i]!=noBone) { return rig.ids[i]; }
-            require(!visiting[i],"Moho skeleton contains a parent cycle.");
-            visiting[i]=true;
-            const auto& b=bs[i];
-            auto parent=b.get("parent").num(-1);
-            require(parent>=-1 && parent<static_cast<double>(bs.size()) && std::floor(parent)==parent,
+        std::function<std::uint32_t(std::size_t)> insert = [&](std::size_t i) {
+            if (rig.ids[i] != noBone) {
+                return rig.ids[i];
+            }
+            require(!visiting[i], "Moho skeleton contains a parent cycle.");
+            visiting[i] = true;
+            const auto& b = bs[i];
+            auto parent = b.get("parent").num(-1);
+            require(parent >= -1 && parent < static_cast<double>(bs.size()) &&
+                        std::floor(parent) == parent,
                     "Moho bone parent is invalid.");
-            auto p=parent<0 ? rig.root : insert(static_cast<std::size_t>(parent));
-            rig.ids[i]=addBone(b.get("name").str(),p,&b);
-            auto local=boneMatrix(b,nullptr,0);
-            rig.rest[i]=parent<0 ? local : mul(rig.rest[static_cast<std::size_t>(parent)],local);
-            if (b.get("anim_parent").get("when").list().size()>1 ||
-                b.get("angle_control_parent").num(-1)>=0 ||
-                b.get("pos_control_parent").num(-1)>=0 || b.get("scale_control_parent").num(-1)>=0 ||
-                b.get("fixed_angle").boolean()) {
-                warn("Advanced Moho constraints, fixed-angle behavior, animated parenting and linked-bone controllers are approximated or not solved.");
+            auto p = parent < 0 ? rig.root : insert(static_cast<std::size_t>(parent));
+            rig.ids[i] = addBone(b.get("name").str(), p, &b);
+            auto local = boneMatrix(b, nullptr, 0);
+            rig.rest[i] =
+                parent < 0 ? local : mul(rig.rest[static_cast<std::size_t>(parent)], local);
+            if (b.get("anim_parent").get("when").list().size() > 1 ||
+                b.get("angle_control_parent").num(-1) >= 0 ||
+                b.get("pos_control_parent").num(-1) >= 0 ||
+                b.get("scale_control_parent").num(-1) >= 0 || b.get("fixed_angle").boolean()) {
+                warn("Advanced Moho constraints, fixed-angle behavior, animated parenting and "
+                     "linked-bone controllers are approximated or not solved.");
             }
             return rig.ids[i];
         };
-        for (std::size_t i=0;i<bs.size();++i) {
+        for (std::size_t i = 0; i < bs.size(); ++i) {
             insert(i);
         }
         rigs.push_back(std::move(rig));
     }
-    void walk(const Json::List& layers,Chain chain,int rig,int bound,unsigned depth) {
-        require(depth<64,"Moho layer nesting is too deep.");
-        for (const auto& l:layers) {
-            auto kind=l.get("type").str();
-            auto current=chain;
-            if (!current.empty() && current.back().layer->get("type").str()=="SwitchLayer") {
-                current.back().selectedChild=&l;
+    void walk(const Json::List& layers, Chain chain, int rig, int bound, unsigned depth) {
+        require(depth < 64, "Moho layer nesting is too deep.");
+        for (const auto& l : layers) {
+            auto kind = l.get("type").str();
+            auto current = chain;
+            if (!current.empty() && current.back().layer->get("type").str() == "SwitchLayer") {
+                current.back().selectedChild = &l;
             }
             current.push_back({&l});
-            if (l.get("masking").num()!=0 || l.get("group_mask").num()!=0) {
+            if (l.get("masking").num() != 0 || l.get("group_mask").num() != 0) {
                 warn("Layer masks/clipping are not reproduced; masked artwork may look different.");
             }
-            if (l.get("blend_mode").num()!=0 || l.get("animated_layer_effects").boolean()) {
+            if (l.get("blend_mode").num() != 0 || l.get("animated_layer_effects").boolean()) {
                 warn("Moho blend modes and advanced layer effects are not reproduced.");
             }
-            int nextBound=bound;
-            double parent=l.get("parent_bone").num(-1);
-            if (rig>=0 && parent>=0) {
-                require(parent<static_cast<double>(rigs[rig].ids.size()) && std::floor(parent)==parent,
+            int nextBound = bound;
+            double parent = l.get("parent_bone").num(-1);
+            if (rig >= 0 && parent >= 0) {
+                require(parent < static_cast<double>(rigs[rig].ids.size()) &&
+                            std::floor(parent) == parent,
                         "Moho layer references an invalid bone.");
-                nextBound=static_cast<int>(parent);
+                nextBound = static_cast<int>(parent);
             }
-            if (kind=="BoneLayer") {
-                if (rig>=0) {
+            if (kind == "BoneLayer") {
+                if (rig >= 0) {
                     warn("Nested bone layers are imported as independent rigs.");
                 }
                 // Retain transforms of the actual rig root. Group folders are not sprites/bones.
-                buildRig(l,current);
-                walk(l.get("layers").list(),{},static_cast<int>(rigs.size()-1),-1,depth+1);
-            } else if (kind=="ImageLayer") {
-                require(flats.size()<10000,"Too many Moho image layers.");
-                auto ref=l.get("image_fileref").get("path").str(l.get("image_path").str());
-                auto image=assets.get(ref);
-                auto name=uniqueName(spriteNames,l.get("name").str(),"Sprite");
-                auto bone=rig<0 ? noBone : nextBound<0 ? rigs[rig].root : rigs[rig].ids[nextBound];
-                const auto& im=assets.images[image].image;
-                geometry.sprites.push_back({name,0,bone,{0,0,im.width,im.height},
-                                            float(im.width)/2,float(im.height)/2});
-                flats.push_back({std::move(current),rig,nextBound,image});
-                if (parent==-1 && rig>=0 && nextBound<0) {
+                buildRig(l, current);
+                walk(l.get("layers").list(), {}, static_cast<int>(rigs.size() - 1), -1, depth + 1);
+            } else if (kind == "ImageLayer") {
+                require(flats.size() < 10000, "Too many Moho image layers.");
+                auto ref = l.get("image_fileref").get("path").str(l.get("image_path").str());
+                auto image = assets.get(ref);
+                auto name = uniqueName(spriteNames, l.get("name").str(), "Sprite");
+                auto bone = rig < 0         ? noBone
+                            : nextBound < 0 ? rigs[rig].root
+                                            : rigs[rig].ids[nextBound];
+                const auto& im = assets.images[image].image;
+                geometry.sprites.push_back({name,
+                                            0,
+                                            bone,
+                                            {0, 0, im.width, im.height},
+                                            float(im.width) / 2,
+                                            float(im.height) / 2});
+                flats.push_back({std::move(current), rig, nextBound, image});
+                if (parent == -1 && rig >= 0 && nextBound < 0) {
                     warn("Flexi/weighted Moho bindings are approximated as rigid layer bindings.");
                 }
             } else if (!l.get("layers").list().empty()) {
-                walk(l.get("layers").list(),std::move(current),rig,nextBound,depth+1);
-            } else if (kind!="MeshLayer" || !l.get("mesh").get("shapes").list().empty()) {
+                walk(l.get("layers").list(), std::move(current), rig, nextBound, depth + 1);
+            } else if (kind != "MeshLayer" || !l.get("mesh").get("shapes").list().empty()) {
                 warn("Non-image Moho layers are skipped (vectors, text, particles, etc.).");
             }
         }
     }
-    Mat chainMatrix(const Chain& chain,const Action* action,double f) const {
+    Mat chainMatrix(const Chain& chain, const Action* action, double f) const {
         Mat m;
         for (auto& n : chain) {
-            m=mul(m,layerMatrix(*n.layer,action,f));
+            m = mul(m, layerMatrix(*n.layer, action, f));
         }
         return m;
     }
     void rootOffset(Pose& p) const {
-        p.x+=geometry.width/2.0f;
-        p.y+=geometry.height/2.0f;
+        p.x += geometry.width / 2.0f;
+        p.y += geometry.height / 2.0f;
     }
-    bool visibility(const Flat& f,const Action* action,double frame) const {
-        auto visible=[&](const Chain& c) {
-            return std::all_of(c.begin(),c.end(),[&](auto& n){return layerVisible(n,action,frame);});
+    bool visibility(const Flat& f, const Action* action, double frame) const {
+        auto visible = [&](const Chain& c) {
+            return std::all_of(c.begin(), c.end(),
+                               [&](auto& n) { return layerVisible(n, action, frame); });
         };
-        return visible(f.chain) && (f.rig<0 || visible(rigs[f.rig].chain));
+        return visible(f.chain) && (f.rig < 0 || visible(rigs[f.rig].chain));
     }
-    double opacity(const Flat& f,const Action* action,double frame) const {
-        double alpha=1;
-        auto add=[&](const Chain& c) {
-            for (auto& n:c) {
-                alpha*=sample(n.layer->get("layer_effects").get("alpha"),action,frame).number(1);
+    double opacity(const Flat& f, const Action* action, double frame) const {
+        double alpha = 1;
+        auto add = [&](const Chain& c) {
+            for (auto& n : c) {
+                alpha *=
+                    sample(n.layer->get("layer_effects").get("alpha"), action, frame).number(1);
             }
         };
         add(f.chain);
-        if (f.rig>=0) {add(rigs[f.rig].chain);}
+        if (f.rig >= 0) {
+            add(rigs[f.rig].chain);
+        }
         return alpha;
     }
-    std::set<unsigned> visibilityEvents(const Flat& f,const Action& action) const {
-        std::set<unsigned> events{0,action.duration};
-        auto add=[&](const Chain& c) {
-            for (auto& n:c) {
-                addEvents(n.layer->get("layer_effects").get("visibility"),action,events,action.duration);
+    std::set<unsigned> visibilityEvents(const Flat& f, const Action& action) const {
+        std::set<unsigned> events{0, action.duration};
+        auto add = [&](const Chain& c) {
+            for (auto& n : c) {
+                addEvents(n.layer->get("layer_effects").get("visibility"), action, events,
+                          action.duration);
                 if (n.selectedChild) {
-                    addEvents(n.layer->get("switch_keys"),action,events,action.duration);
+                    addEvents(n.layer->get("switch_keys"), action, events, action.duration);
                 }
             }
         };
         add(f.chain);
-        if (f.rig>=0) {add(rigs[f.rig].chain);}
+        if (f.rig >= 0) {
+            add(rigs[f.rig].chain);
+        }
         return events;
     }
-    Pose spritePose(std::size_t i,const Action* action,double frame) const {
-        auto& f=flats[i];
-        Mat m=chainMatrix(f.chain,action,frame);
-        if (f.rig>=0 && f.bone>=0) {
-            m=mul(inverse(rigs[f.rig].rest[f.bone]),m);
+    Pose spritePose(std::size_t i, const Action* action, double frame) const {
+        auto& f = flats[i];
+        Mat m = chainMatrix(f.chain, action, frame);
+        if (f.rig >= 0 && f.bone >= 0) {
+            m = mul(inverse(rigs[f.rig].rest[f.bone]), m);
         }
-        const auto& l=*f.chain.back().layer;
-        auto& s=geometry.sprites[i];
-        m=mul(m,matrix(0,0,0,l.get("width").num(s.crop.width/unit)*unit/s.crop.width,
-                      l.get("height").num(s.crop.height/unit)*unit/s.crop.height));
-        auto p=pose(m,unit,opacity(f,action,frame));
-        if (f.rig<0) {rootOffset(p);}
+        const auto& l = *f.chain.back().layer;
+        auto& s = geometry.sprites[i];
+        m = mul(m, matrix(0, 0, 0, l.get("width").num(s.crop.width / unit) * unit / s.crop.width,
+                          l.get("height").num(s.crop.height / unit) * unit / s.crop.height));
+        auto p = pose(m, unit, opacity(f, action, frame));
+        if (f.rig < 0) {
+            rootOffset(p);
+        }
         return p;
     }
-    double driverValue(const Action& a,const Action* clip,double frame) const {
-        if (a.driver<0 || std::abs(a.span)<0.00001) {return 0;}
-        const auto& angle=boneSources[a.driver]->get("anim_angle");
-        return std::clamp((sample(angle,clip,frame).number()-a.neutral)/a.span,0.0,1.0);
-    }
-    double actionValue(const Action& a,unsigned frame) const {
-        if (a.driver<0 || std::abs(a.span)<0.00001) {
-            return double(frame)/std::max(1u,a.duration);
+    double driverValue(const Action& a, const Action* clip, double frame) const {
+        if (a.driver < 0 || std::abs(a.span) < 0.00001) {
+            return 0;
         }
-        const auto& ch=boneSources[a.driver]->get("anim_angle");
-        return std::clamp((sample(ch,&a,frame).number()-a.neutral)/a.span,0.0,1.0);
+        const auto& angle = boneSources[a.driver]->get("anim_angle");
+        return std::clamp((sample(angle, clip, frame).number() - a.neutral) / a.span, 0.0, 1.0);
+    }
+    double actionValue(const Action& a, unsigned frame) const {
+        if (a.driver < 0 || std::abs(a.span) < 0.00001) {
+            return double(frame) / std::max(1u, a.duration);
+        }
+        const auto& ch = boneSources[a.driver]->get("anim_angle");
+        return std::clamp((sample(ch, &a, frame).number() - a.neutral) / a.span, 0.0, 1.0);
     }
     void findDriver(Action& a) {
-        std::string target=a.name;
-        if (target.ends_with(" 2")) {target.resize(target.size()-2);}
-        int fallback=-1;
-        for (std::size_t i=0;i<boneSources.size();++i) {
-            const auto* b=boneSources[i];
-            if (!b) {continue;}
-            auto& ch=b->get("anim_angle");
-            auto& c=channel(ch,&a);
-            if (&c==&ch) {continue;}
-            auto end=sample(ch,&a,a.duration).number();
-            auto neutral=sample(ch,nullptr,0).number();
-            if (std::abs(end-neutral)<0.00001) {continue;}
-            if (b->get("name").str()==target) {
-                a.driver=static_cast<int>(i);
-                a.span=end-neutral;
-                a.neutral=neutral;
+        std::string target = a.name;
+        if (target.ends_with(" 2")) {
+            target.resize(target.size() - 2);
+        }
+        int fallback = -1;
+        for (std::size_t i = 0; i < boneSources.size(); ++i) {
+            const auto* b = boneSources[i];
+            if (!b) {
+                continue;
+            }
+            auto& ch = b->get("anim_angle");
+            auto& c = channel(ch, &a);
+            if (&c == &ch) {
+                continue;
+            }
+            auto end = sample(ch, &a, a.duration).number();
+            auto neutral = sample(ch, nullptr, 0).number();
+            if (std::abs(end - neutral) < 0.00001) {
+                continue;
+            }
+            if (b->get("name").str() == target) {
+                a.driver = static_cast<int>(i);
+                a.span = end - neutral;
+                a.neutral = neutral;
                 return;
             }
-            if (fallback<0 && b->get("parent").num(-1)<0) {
-                fallback=static_cast<int>(i);
+            if (fallback < 0 && b->get("parent").num(-1) < 0) {
+                fallback = static_cast<int>(i);
             }
         }
-        if (fallback>=0) {
-            a.driver=fallback;
-            auto& ch=boneSources[fallback]->get("anim_angle");
-            a.neutral=sample(ch,nullptr,0).number();
-            a.span=sample(ch,&a,a.duration).number()-a.neutral;
+        if (fallback >= 0) {
+            a.driver = fallback;
+            auto& ch = boneSources[fallback]->get("anim_angle");
+            a.neutral = sample(ch, nullptr, 0).number();
+            a.span = sample(ch, &a, a.duration).number() - a.neutral;
         }
     }
     std::vector<Mat> world(const Frame& frame) const {
         std::vector<Mat> result(geometry.bones.size());
-        for (std::size_t i=0;i<geometry.bones.size();++i) {
-            const auto& p=frame.bones[i];
-            auto m=matrix(p.x,p.y,p.rotation,p.scaleX,p.scaleY);
-            auto parent=geometry.bones[i].parent;
-            result[i]=parent==noBone ? m : mul(result[parent],m);
+        for (std::size_t i = 0; i < geometry.bones.size(); ++i) {
+            const auto& p = frame.bones[i];
+            auto m = matrix(p.x, p.y, p.rotation, p.scaleX, p.scaleY);
+            auto parent = geometry.bones[i].parent;
+            result[i] = parent == noBone ? m : mul(result[parent], m);
         }
         return result;
     }
-    void importIK(Clip& clip,const Action* action,unsigned start) {
-        auto& a=clip.animation;
-        for (const auto& rig:rigs) {
-            const auto& bones=*rig.bones;
-            for (std::size_t i=0;i<bones.size();++i) {
-                const auto& targetChannel=bones[i].get("target_bone");
-                if (sample(targetChannel,action,start,true).number(-1)<0 &&
-                    lastFrame(channel(targetChannel,action))==0) {continue;}
+    void importIK(Clip& clip, const Action* action, unsigned start) {
+        auto& a = clip.animation;
+        for (const auto& rig : rigs) {
+            const auto& bones = *rig.bones;
+            for (std::size_t i = 0; i < bones.size(); ++i) {
+                const auto& targetChannel = bones[i].get("target_bone");
+                if (sample(targetChannel, action, start, true).number(-1) < 0 &&
+                    lastFrame(channel(targetChannel, action)) == 0) {
+                    continue;
+                }
                 // Moho pins the tip of a lower bone. MAG pins the origin of its
                 // child joint. Only convert a two-link chain with a matching tip.
-                auto middle=rig.ids[i];
-                auto root=a.bones[middle].parent;
-                if (root==noBone || root==rig.root) {continue;}
-                std::uint32_t tip=noBone;
-                double nearest=0.025;
-                double length=bones[i].get("length").num();
-                for (std::size_t j=0;j<bones.size();++j) {
-                    if (bones[j].get("parent").num(-1)!=static_cast<double>(i)) {continue;}
-                    auto p=sample(bones[j].get("anim_pos"),nullptr,0);
-                    double distance=std::hypot(p.coord("x")-length,p.coord("y"));
-                    if (distance<nearest) {nearest=distance;tip=rig.ids[j];}
+                auto middle = rig.ids[i];
+                auto root = a.bones[middle].parent;
+                if (root == noBone || root == rig.root) {
+                    continue;
                 }
-                if (tip==noBone || clip.ik.contains(tip)) {
+                std::uint32_t tip = noBone;
+                double nearest = 0.025;
+                double length = bones[i].get("length").num();
+                for (std::size_t j = 0; j < bones.size(); ++j) {
+                    if (bones[j].get("parent").num(-1) != static_cast<double>(i)) {
+                        continue;
+                    }
+                    auto p = sample(bones[j].get("anim_pos"), nullptr, 0);
+                    double distance = std::hypot(p.coord("x") - length, p.coord("y"));
+                    if (distance < nearest) {
+                        nearest = distance;
+                        tip = rig.ids[j];
+                    }
+                }
+                if (tip == noBone || clip.ik.contains(tip)) {
                     warn("Some Moho IK targets cannot be mapped to a two-link MAG limb.");
                     continue;
                 }
                 KeyTrack keys;
-                bool pinned=false;
-                const auto& first=a.frames.front();
-                const auto& mid=first.bones[middle];
-                const auto& end=first.bones[tip];
-                const float bend=std::remainder(mid.rotation+std::atan2(end.y,end.x)-
-                                                std::atan2(mid.y,mid.x),6.283185307f);
-                const bool reverse=bend<0;
-                for (std::size_t f=0;f<a.frames.size();++f) {
-                    auto target=sample(targetChannel,action,start+double(f),true).number(-1);
-                    if (target<0 || target>=static_cast<double>(rig.ids.size()) || std::floor(target)!=target) {
-                        keys[f]=std::nullopt;
+                bool pinned = false;
+                const auto& first = a.frames.front();
+                const auto& mid = first.bones[middle];
+                const auto& end = first.bones[tip];
+                const float bend = std::remainder(mid.rotation + std::atan2(end.y, end.x) -
+                                                      std::atan2(mid.y, mid.x),
+                                                  6.283185307f);
+                const bool reverse = bend < 0;
+                for (std::size_t f = 0; f < a.frames.size(); ++f) {
+                    auto target = sample(targetChannel, action, start + double(f), true).number(-1);
+                    if (target < 0 || target >= static_cast<double>(rig.ids.size()) ||
+                        std::floor(target) != target) {
+                        keys[f] = std::nullopt;
                         continue;
                     }
-                    auto id=rig.ids[static_cast<std::size_t>(target)];
-                    if (id==tip || id==middle || id==root) {keys[f]=std::nullopt;continue;}
-                    auto w=world(a.frames[f])[id];
-                    Pose p{static_cast<float>(w.x),static_cast<float>(w.y),0,1,1,reverse?1.0f:0.0f};
+                    auto id = rig.ids[static_cast<std::size_t>(target)];
+                    if (id == tip || id == middle || id == root) {
+                        keys[f] = std::nullopt;
+                        continue;
+                    }
+                    auto w = world(a.frames[f])[id];
+                    Pose p{static_cast<float>(w.x), static_cast<float>(w.y), 0, 1, 1,
+                           reverse ? 1.0f : 0.0f};
                     try {
-                        (void)solveIK(a,f,tip,p.x,p.y,reverse);
-                        keys[f]=p;
-                        pinned=true;
+                        (void)solveIK(a, f, tip, p.x, p.y, reverse);
+                        keys[f] = p;
+                        pinned = true;
                     } catch (const std::exception&) {
-                        keys[f]=std::nullopt;
-                        warn("Some Moho IK samples cannot be solved using MAG's two-link constraints.");
+                        keys[f] = std::nullopt;
+                        warn("Some Moho IK samples cannot be solved using MAG's two-link "
+                             "constraints.");
                     }
                 }
                 if (pinned) {
-                    clip.ik.emplace(tip,std::move(keys));
+                    clip.ik.emplace(tip, std::move(keys));
                 }
             }
         }
@@ -893,64 +996,75 @@ class Scene {
             // Fixed-angle foot bones keep their sampled global orientation as
             // the parent chain solves. This is a baked approximation, not a
             // separate live fixed-angle constraint.
-            auto neutral=evaluate(nullptr,0).frame;
-            auto restWorld=world(neutral);
-            for (std::size_t f=0;f<a.frames.size();++f) {
-                auto solved=constrainedFrame(a,f,clip.ik);
-                for (std::size_t i=0;i<boneSources.size();++i) {
-                    if (!boneSources[i] || !boneSources[i]->get("fixed_angle").boolean()) {continue;}
-                    auto parent=a.bones[i].parent;
-                    if (parent==noBone) {continue;}
-                    auto w=world(solved);
-                    double desired=std::atan2(restWorld[i].b,restWorld[i].a)+
-                        std::remainder(a.frames[f].bones[i].rotation-neutral.bones[i].rotation,6.283185307f);
-                    double angle=desired-std::atan2(w[parent].b,w[parent].a);
-                    auto& p=a.frames[f].bones[i];
-                    p.rotation+=static_cast<float>(std::remainder(angle-p.rotation,6.283185307));
-                    solved.bones[i].rotation=p.rotation;
+            auto neutral = evaluate(nullptr, 0).frame;
+            auto restWorld = world(neutral);
+            for (std::size_t f = 0; f < a.frames.size(); ++f) {
+                auto solved = constrainedFrame(a, f, clip.ik);
+                for (std::size_t i = 0; i < boneSources.size(); ++i) {
+                    if (!boneSources[i] || !boneSources[i]->get("fixed_angle").boolean()) {
+                        continue;
+                    }
+                    auto parent = a.bones[i].parent;
+                    if (parent == noBone) {
+                        continue;
+                    }
+                    auto w = world(solved);
+                    double desired =
+                        std::atan2(restWorld[i].b, restWorld[i].a) +
+                        std::remainder(a.frames[f].bones[i].rotation - neutral.bones[i].rotation,
+                                       6.283185307f);
+                    double angle = desired - std::atan2(w[parent].b, w[parent].a);
+                    auto& p = a.frames[f].bones[i];
+                    p.rotation +=
+                        static_cast<float>(std::remainder(angle - p.rotation, 6.283185307));
+                    solved.bones[i].rotation = p.rotation;
                 }
             }
         }
     }
+
   public:
-    Scene(const Json& doc,Assets& source):assets(source) {
-        auto& pd=doc.get("project_data");
-        auto width=pd.get("width").num(),height=pd.get("height").num(),fps=pd.get("fps").num(24);
-        require(width>=1 && width<=8192 && height>=1 && height<=8192 && fps>=1 && fps<=240,
+    Scene(const Json& doc, Assets& source) : assets(source) {
+        auto& pd = doc.get("project_data");
+        auto width = pd.get("width").num(), height = pd.get("height").num(),
+             fps = pd.get("fps").num(24);
+        require(width >= 1 && width <= 8192 && height >= 1 && height <= 8192 && fps >= 1 &&
+                    fps <= 240,
                 "Moho project stage or FPS outside MAG limits.");
-        geometry.width=static_cast<unsigned>(width);
-        geometry.height=static_cast<unsigned>(height);
-        geometry.fps=static_cast<unsigned>(std::lround(fps));
-        unit=geometry.height/2.0;
-        walk(doc.get("layers").list(),{},-1,-1,0);
-        require(!flats.empty(),"Moho project contains no supported PNG image layers.");
+        geometry.width = static_cast<unsigned>(width);
+        geometry.height = static_cast<unsigned>(height);
+        geometry.fps = static_cast<unsigned>(std::lround(fps));
+        unit = geometry.height / 2.0;
+        walk(doc.get("layers").list(), {}, -1, -1, 0);
+        require(!flats.empty(), "Moho project contains no supported PNG image layers.");
         warn("2D layer transforms and numeric interpolation are approximated; camera, shear, "
              "3D rotations, physics and Moho-specific deformers are not reproduced.");
     }
-    void atlas(const std::string& path,const MohoImage& im) {
-        geometry.atlases={{path,im.width,im.height}};
-        for (std::size_t i=0;i<flats.size();++i) {
-            geometry.sprites[i].crop=assets.images[flats[i].image].crop;
+    void atlas(const std::string& path, const MohoImage& im) {
+        geometry.atlases = {{path, im.width, im.height}};
+        for (std::size_t i = 0; i < flats.size(); ++i) {
+            geometry.sprites[i].crop = assets.images[flats[i].image].crop;
         }
     }
-    Evaluated evaluate(const Action* action,double frame) const {
+    Evaluated evaluate(const Action* action, double frame) const {
         Evaluated out;
         out.frame.bones.resize(geometry.bones.size());
-        for (const auto& rig:rigs) {
-            auto p=pose(chainMatrix(rig.chain,action,frame),unit);
+        for (const auto& rig : rigs) {
+            auto p = pose(chainMatrix(rig.chain, action, frame), unit);
             rootOffset(p);
-            out.frame.bones[rig.root]=p;
-            for (std::size_t i=0;i<rig.ids.size();++i) {
-                out.frame.bones[rig.ids[i]]=pose(boneMatrix((*rig.bones)[i],action,frame),unit);
+            out.frame.bones[rig.root] = p;
+            for (std::size_t i = 0; i < rig.ids.size(); ++i) {
+                out.frame.bones[rig.ids[i]] =
+                    pose(boneMatrix((*rig.bones)[i], action, frame), unit);
             }
         }
-        for (std::size_t i=0;i<flats.size();++i) {
-            auto p=spritePose(i,action,frame);
-            bool visible=visibility(flats[i],action,frame);
+        for (std::size_t i = 0; i < flats.size(); ++i) {
+            auto p = spritePose(i, action, frame);
+            bool visible = visibility(flats[i], action, frame);
             out.sprites.push_back(p);
             out.visible.push_back(visible);
             if (visible) {
-                out.frame.sprites.push_back({static_cast<std::uint32_t>(i),p});
+                out.frame.sprites.push_back({static_cast<std::uint32_t>(i), p});
             }
         }
         return out;
@@ -959,65 +1073,79 @@ class Scene {
         std::vector<SmartControl> out;
         std::vector<Action> retained;
         std::set<std::string> names;
-        auto base=evaluate(nullptr,0);
-        for (auto& action:actions) {
-            if (!action.duration) {continue;}
+        auto base = evaluate(nullptr, 0);
+        for (auto& action : actions) {
+            if (!action.duration) {
+                continue;
+            }
             findDriver(action);
             SmartControl control;
-            control.name=uniqueName(names,action.name,"Moho dial");
-            auto end=evaluate(&action,action.duration);
-            for (std::size_t i=0;i<geometry.bones.size();++i) {
-                if (static_cast<int>(i)==action.driver) {continue;}
-                if (changed(base.frame.bones[i],end.frame.bones[i])) {
+            control.name = uniqueName(names, action.name, "Moho dial");
+            auto end = evaluate(&action, action.duration);
+            for (std::size_t i = 0; i < geometry.bones.size(); ++i) {
+                if (static_cast<int>(i) == action.driver) {
+                    continue;
+                }
+                if (changed(base.frame.bones[i], end.frame.bones[i])) {
                     SmartEffect e;
-                    e.bone=true;
-                    e.target=geometry.bones[i].name;
-                    e.delta=offset(base.frame.bones[i],end.frame.bones[i]);
-                    e.reference=base.frame.bones[i];
+                    e.bone = true;
+                    e.target = geometry.bones[i].name;
+                    e.delta = offset(base.frame.bones[i], end.frame.bones[i]);
+                    e.reference = base.frame.bones[i];
                     control.effects.push_back(e);
                 }
             }
-            for (std::size_t i=0;i<flats.size();++i) {
-                auto times=visibilityEvents(flats[i],action);
+            for (std::size_t i = 0; i < flats.size(); ++i) {
+                auto times = visibilityEvents(flats[i], action);
                 // Transform/alpha offsets use the neutral and full-strength endpoints.
                 // Switch variants become discrete visibility intervals along the action.
-                std::vector<std::pair<double,double>> runs;
-                bool active=false, visibilityChanges=false;
-                double begin=0;
-                for (auto t:times) {
-                    bool v=visibility(flats[i],&action,t);
-                    visibilityChanges|=v!=base.visible[i];
-                    double q=actionValue(action,t);
-                    if (v && !active) {begin=q;}
-                    if (!v && active) {runs.emplace_back(begin,q);}
-                    active=v;
+                std::vector<std::pair<double, double>> runs;
+                bool active = false, visibilityChanges = false;
+                double begin = 0;
+                for (auto t : times) {
+                    bool v = visibility(flats[i], &action, t);
+                    visibilityChanges |= v != base.visible[i];
+                    double q = actionValue(action, t);
+                    if (v && !active) {
+                        begin = q;
+                    }
+                    if (!v && active) {
+                        runs.emplace_back(begin, q);
+                    }
+                    active = v;
                 }
-                if (active) {runs.emplace_back(begin,1.0);}
-                if (!visibilityChanges && !changed(base.sprites[i],end.sprites[i])) {continue;}
-                if (!base.visible[i] && runs.empty() && !changed(base.sprites[i],end.sprites[i])) {continue;}
+                if (active) {
+                    runs.emplace_back(begin, 1.0);
+                }
+                if (!visibilityChanges && !changed(base.sprites[i], end.sprites[i])) {
+                    continue;
+                }
+                if (!base.visible[i] && runs.empty() && !changed(base.sprites[i], end.sprites[i])) {
+                    continue;
+                }
                 SmartEffect e;
-                e.target=geometry.sprites[i].name;
-                e.delta=offset(base.sprites[i],end.sprites[i]);
-                e.reference=base.sprites[i];
+                e.target = geometry.sprites[i].name;
+                e.delta = offset(base.sprites[i], end.sprites[i]);
+                e.reference = base.sprites[i];
                 if (visibilityChanges) {
                     if (runs.empty()) {
                         // A visible sprite that is immediately hidden by this action.
-                        runs.emplace_back(0,0.00001);
+                        runs.emplace_back(0, 0.00001);
                     }
-                    if (runs.size()>1) {
+                    if (runs.size() > 1) {
                         warn("Some disjoint smart-bone visibility ranges were approximated.");
                     }
-                    auto best=*std::max_element(runs.begin(),runs.end(),[](auto a,auto b){
-                        return a.second-a.first<b.second-b.first;
+                    auto best = *std::max_element(runs.begin(), runs.end(), [](auto a, auto b) {
+                        return a.second - a.first < b.second - b.first;
                     });
-                    e.visibility=3;
-                    e.rangeStart=static_cast<float>(std::clamp(best.first,base.visible[i]?0.0:0.000001,0.99999));
-                    e.rangeEnd=static_cast<float>(std::clamp(best.second,
-                                                     double(e.rangeStart)+0.000001,1.0));
+                    e.visibility = 3;
+                    e.rangeStart = static_cast<float>(
+                        std::clamp(best.first, base.visible[i] ? 0.0 : 0.000001, 0.99999));
+                    e.rangeEnd = static_cast<float>(
+                        std::clamp(best.second, double(e.rangeStart) + 0.000001, 1.0));
                     if (!base.visible[i]) {
-                        e.reference=spritePose(i,&action,
-                                               best.first*action.duration);
-                        e.delta={0,0,0,1,1,0};
+                        e.reference = spritePose(i, &action, best.first * action.duration);
+                        e.delta = {0, 0, 0, 1, 1, 0};
                     }
                 }
                 control.effects.push_back(e);
@@ -1025,9 +1153,9 @@ class Scene {
             if (control.effects.empty()) {
                 continue;
             }
-            require(control.effects.size()<=1024 && out.size()<128,
+            require(control.effects.size() <= 1024 && out.size() < 128,
                     "Moho smart actions exceed MAG dial limits.");
-            if (action.driver<0) {
+            if (action.driver < 0) {
                 warn("Some smart actions have no identifiable driver; those dials start at zero.");
             }
             retained.push_back(action);
@@ -1035,211 +1163,251 @@ class Scene {
         }
         // A master smart bone may itself turn other smart bones (e.g. synchronizing
         // many individual controls). Flatten one level of supported transform drivers.
-        const auto direct=out;
-        for (std::size_t master=0;master<retained.size();++master) {
-            auto& target=out[master];
-            for (std::size_t child=0;child<retained.size();++child) {
-                if (master==child || retained[child].driver<0) {continue;}
-                const auto& driver=retained[child];
-                const float strength=static_cast<float>(driverValue(driver,&retained[master],
-                                                                    retained[master].duration));
-                if (strength<=0.0001f) {continue;}
-                const auto& driverName=geometry.bones[driver.driver].name;
+        const auto direct = out;
+        for (std::size_t master = 0; master < retained.size(); ++master) {
+            auto& target = out[master];
+            for (std::size_t child = 0; child < retained.size(); ++child) {
+                if (master == child || retained[child].driver < 0) {
+                    continue;
+                }
+                const auto& driver = retained[child];
+                const float strength = static_cast<float>(
+                    driverValue(driver, &retained[master], retained[master].duration));
+                if (strength <= 0.0001f) {
+                    continue;
+                }
+                const auto& driverName = geometry.bones[driver.driver].name;
                 // Only a driver actually authored by the parent action is a dependency.
-                if (std::none_of(direct[master].effects.begin(),direct[master].effects.end(),
-                                 [&](const SmartEffect& e){return e.bone && e.target==driverName;})) {
+                if (std::none_of(
+                        direct[master].effects.begin(), direct[master].effects.end(),
+                        [&](const SmartEffect& e) { return e.bone && e.target == driverName; })) {
                     continue;
                 }
                 for (const auto& source : direct[child].effects) {
-                    if (source.visibility!=0) {continue;}
-                    auto existing=std::find_if(target.effects.begin(),target.effects.end(),
-                        [&](const SmartEffect& e){return e.bone==source.bone && e.target==source.target;});
+                    if (source.visibility != 0) {
+                        continue;
+                    }
+                    auto existing = std::find_if(
+                        target.effects.begin(), target.effects.end(), [&](const SmartEffect& e) {
+                            return e.bone == source.bone && e.target == source.target;
+                        });
                     // Directly authored master motion wins; avoid applying the same effect twice.
-                    if (existing!=target.effects.end() || target.effects.size()>=1024) {continue;}
-                    auto effect=source;
-                    effect.delta.x*=strength;
-                    effect.delta.y*=strength;
-                    effect.delta.rotation*=strength;
-                    effect.delta.scaleX=std::lerp(1.0f,effect.delta.scaleX,strength);
-                    effect.delta.scaleY=std::lerp(1.0f,effect.delta.scaleY,strength);
-                    effect.delta.opacity*=strength;
+                    if (existing != target.effects.end() || target.effects.size() >= 1024) {
+                        continue;
+                    }
+                    auto effect = source;
+                    effect.delta.x *= strength;
+                    effect.delta.y *= strength;
+                    effect.delta.rotation *= strength;
+                    effect.delta.scaleX = std::lerp(1.0f, effect.delta.scaleX, strength);
+                    effect.delta.scaleY = std::lerp(1.0f, effect.delta.scaleY, strength);
+                    effect.delta.opacity *= strength;
                     target.effects.push_back(std::move(effect));
                 }
             }
         }
-        if (out.size()!=actions.size()) {
+        if (out.size() != actions.size()) {
             warn("Empty or unsupported smart-bone actions were omitted.");
         }
         if (!out.empty()) {
-            warn("Smart-bone actions use MAG endpoint transforms and switch intervals; nonlinear or nested "
+            warn("Smart-bone actions use MAG endpoint transforms and switch intervals; nonlinear "
+                 "or nested "
                  "actions, mirrored scales and multiple overlapping switch drivers may differ.");
         }
-        actions=std::move(retained);
+        actions = std::move(retained);
         return out;
     }
-    Clip clip(std::string name,const Action* action,unsigned start,unsigned end,
-              const std::vector<SmartControl>& dials,const std::vector<Action>& smart,
-              bool rest=false) {
-        require(end>=start && end<=100000,"Moho animation frame range exceeds MAG limits.");
-        const std::size_t count=std::size_t(end)-start+1;
-        const auto cost=count*(geometry.bones.size()+geometry.sprites.size());
-        require(cost<=1500000-work,"Moho animation is too large to convert safely.");
-        work+=cost;
+    Clip clip(std::string name, const Action* action, unsigned start, unsigned end,
+              const std::vector<SmartControl>& dials, const std::vector<Action>& smart,
+              bool rest = false) {
+        require(end >= start && end <= 100000, "Moho animation frame range exceeds MAG limits.");
+        const std::size_t count = std::size_t(end) - start + 1;
+        const auto cost = count * (geometry.bones.size() + geometry.sprites.size());
+        require(cost <= 1500000 - work, "Moho animation is too large to convert safely.");
+        work += cost;
         Clip c;
-        c.name=std::move(name);
-        c.sharedRig=true;
-        c.animation=geometry;
-        auto& a=c.animation;
-        a.loop=!rest;
-        for (unsigned f=start;f<=end;++f) {
-            auto next=evaluate(action,f).frame;
+        c.name = std::move(name);
+        c.sharedRig = true;
+        c.animation = geometry;
+        auto& a = c.animation;
+        a.loop = !rest;
+        for (unsigned f = start; f <= end; ++f) {
+            auto next = evaluate(action, f).frame;
             if (!a.frames.empty()) {
                 // Unwrap local rotations between consecutive samples.
-                auto& old=a.frames.back();
-                auto near=[](float v,float previous){return previous+std::remainder(v-previous,6.283185307f);};
-                for (std::size_t i=0;i<next.bones.size();++i) {
-                    next.bones[i].rotation=near(next.bones[i].rotation,old.bones[i].rotation);
+                auto& old = a.frames.back();
+                auto near = [](float v, float previous) {
+                    return previous + std::remainder(v - previous, 6.283185307f);
+                };
+                for (std::size_t i = 0; i < next.bones.size(); ++i) {
+                    next.bones[i].rotation = near(next.bones[i].rotation, old.bones[i].rotation);
                 }
-                for (auto& s:next.sprites) {
-                    auto it=std::lower_bound(old.sprites.begin(),old.sprites.end(),s.sprite,
-                                            [](const SpritePose& p,unsigned id){return p.sprite<id;});
-                    if (it!=old.sprites.end() && it->sprite==s.sprite) {
-                        s.pose.rotation=near(s.pose.rotation,it->pose.rotation);
+                for (auto& s : next.sprites) {
+                    auto it = std::lower_bound(
+                        old.sprites.begin(), old.sprites.end(), s.sprite,
+                        [](const SpritePose& p, unsigned id) { return p.sprite < id; });
+                    if (it != old.sprites.end() && it->sprite == s.sprite) {
+                        s.pose.rotation = near(s.pose.rotation, it->pose.rotation);
                     }
                 }
             }
             a.frames.push_back(std::move(next));
         }
         initialize(a);
-        importIK(c,action,start);
-        for (std::uint32_t i=0;i<a.bones.size();++i) {
-            a.boneKeys.push_back(captureTrack(a,{true,i}));
+        importIK(c, action, start);
+        for (std::uint32_t i = 0; i < a.bones.size(); ++i) {
+            a.boneKeys.push_back(captureTrack(a, {true, i}));
         }
-        for (std::uint32_t i=0;i<a.sprites.size();++i) {
-            a.spriteKeys.push_back(captureTrack(a,{false,i}));
+        for (std::uint32_t i = 0; i < a.sprites.size(); ++i) {
+            a.spriteKeys.push_back(captureTrack(a, {false, i}));
         }
-        c.smart=dials;
-        for (std::size_t i=0;i<smart.size();++i) {
-            auto& keys=c.smart[i].keys;
+        c.smart = dials;
+        for (std::size_t i = 0; i < smart.size(); ++i) {
+            auto& keys = c.smart[i].keys;
             keys.clear();
-            float previous=-1;
-            for (unsigned f=start;f<=end;++f) {
-                float v=rest?0.0f:static_cast<float>(driverValue(smart[i],action,f));
-                if (f==start || std::abs(v-previous)>0.00001f) {
-                    if (f>start && !keys.contains(f-start-1)) {
-                        keys[f-start-1]=previous;
+            float previous = -1;
+            for (unsigned f = start; f <= end; ++f) {
+                float v = rest ? 0.0f : static_cast<float>(driverValue(smart[i], action, f));
+                if (f == start || std::abs(v - previous) > 0.00001f) {
+                    if (f > start && !keys.contains(f - start - 1)) {
+                        keys[f - start - 1] = previous;
                     }
-                    keys[f-start]=v;
+                    keys[f - start] = v;
                 }
-                previous=v;
+                previous = v;
             }
         }
         if (!c.ik.empty()) {
             try {
-                for (std::size_t f=0;f<a.frames.size();++f) {
-                    (void)constrainedFrame(a,f,c.ik,c.smart);
+                for (std::size_t f = 0; f < a.frames.size(); ++f) {
+                    (void)constrainedFrame(a, f, c.ik, c.smart);
                 }
-                for (std::size_t i=0;i<c.smart.size();++i) {
-                    (void)constrainedFrame(a,0,c.ik,c.smart,static_cast<int>(i),1);
+                for (std::size_t i = 0; i < c.smart.size(); ++i) {
+                    (void)constrainedFrame(a, 0, c.ik, c.smart, static_cast<int>(i), 1);
                 }
             } catch (const std::exception&) {
                 c.ik.clear();
-                warn("A converted IK chain conflicts with a dial's transforms; its clip retains editable FK instead.");
+                warn("A converted IK chain conflicts with a dial's transforms; its clip retains "
+                     "editable FK instead.");
             }
         }
         return c;
     }
-    std::vector<std::string> report() const {return {warnings.begin(),warnings.end()};}
+    std::vector<std::string> report() const {
+        return {warnings.begin(), warnings.end()};
+    }
 };
-void be(Bytes& out,std::uint32_t n) {
-    for (int shift=24;shift>=0;shift-=8) {out.push_back(static_cast<std::uint8_t>(n>>shift));}
+void be(Bytes& out, std::uint32_t n) {
+    for (int shift = 24; shift >= 0; shift -= 8) {
+        out.push_back(static_cast<std::uint8_t>(n >> shift));
+    }
 }
-void chunk(Bytes& out,std::string_view name,const Bytes& bytes) {
-    be(out,static_cast<std::uint32_t>(bytes.size()));
-    auto start=out.size();
-    out.insert(out.end(),name.begin(),name.end());
-    out.insert(out.end(),bytes.begin(),bytes.end());
-    be(out,static_cast<std::uint32_t>(crc32(0,out.data()+start,static_cast<uInt>(out.size()-start))));
+void chunk(Bytes& out, std::string_view name, const Bytes& bytes) {
+    be(out, static_cast<std::uint32_t>(bytes.size()));
+    auto start = out.size();
+    out.insert(out.end(), name.begin(), name.end());
+    out.insert(out.end(), bytes.begin(), bytes.end());
+    be(out, static_cast<std::uint32_t>(
+                crc32(0, out.data() + start, static_cast<uInt>(out.size() - start))));
 }
 } // namespace
 
-MohoImport importMoho(const fs::path& path,std::string atlasPath,const MohoImageLoader& loadImage) {
-    require(validAssetPath(atlasPath),"Invalid destination atlas path.");
-    require(bool(loadImage),"Moho image loader is not available.");
-    auto data=documentBytes(path);
-    auto doc=Parser(std::string_view(reinterpret_cast<const char*>(data.data()),data.size())).parse();
-    require(doc.get("mime_type").str()=="application/x-vnd.lm_mohodoc" &&
-            doc.get("project_data").object(),"Unsupported Moho document. Save it in modern Moho format.");
-    Assets assets(path,loadImage);
-    Scene scene(doc,assets);
+MohoImport importMoho(const fs::path& path, std::string atlasPath,
+                      const MohoImageLoader& loadImage) {
+    require(validAssetPath(atlasPath), "Invalid destination atlas path.");
+    require(bool(loadImage), "Moho image loader is not available.");
+    auto data = documentBytes(path);
+    auto doc =
+        Parser(std::string_view(reinterpret_cast<const char*>(data.data()), data.size())).parse();
+    require(doc.get("mime_type").str() == "application/x-vnd.lm_mohodoc" &&
+                doc.get("project_data").object(),
+            "Unsupported Moho document. Save it in modern Moho format.");
+    Assets assets(path, loadImage);
+    Scene scene(doc, assets);
     MohoImport result;
-    result.atlas=assets.pack();
-    result.images=assets.images.size();
-    scene.atlas(atlasPath,result.atlas);
-    std::vector<Action> smart,regular;
-    std::map<std::string,unsigned> durations;
-    for (const auto& x:doc.get("actions_list").list()) {
-        auto type=x.get("type").str();
-        if (type!="smart_bone" && type!="regular") {continue;}
-        Action a{x.get("name").str(),x.get("uuid").str()};
-        if (a.id.empty() || a.name.empty()) {continue;}
-        if (!durations.emplace(a.id,0).second) {continue;}
-        (type=="smart_bone"?smart:regular).push_back(std::move(a));
+    result.atlas = assets.pack();
+    result.images = assets.images.size();
+    scene.atlas(atlasPath, result.atlas);
+    std::vector<Action> smart, regular;
+    std::map<std::string, unsigned> durations;
+    for (const auto& x : doc.get("actions_list").list()) {
+        auto type = x.get("type").str();
+        if (type != "smart_bone" && type != "regular") {
+            continue;
+        }
+        Action a{x.get("name").str(), x.get("uuid").str()};
+        if (a.id.empty() || a.name.empty()) {
+            continue;
+        }
+        if (!durations.emplace(a.id, 0).second) {
+            continue;
+        }
+        (type == "smart_bone" ? smart : regular).push_back(std::move(a));
     }
-    require(smart.size()<=256 && regular.size()<=126,"Too many Moho actions.");
-    scanActionFrames(doc,durations);
-    for (auto* list:{&smart,&regular}) {
-        for (auto& a:*list) {a.duration=durations[a.id];}
-    }
-    auto dials=scene.controls(smart);
-    result.smartActions=dials.size();
-    auto& pd=doc.get("project_data");
-    double start=pd.get("start_frame").num(1),end=pd.get("end_frame").num(1);
-    require(start>=0 && end>=start && end<=100000,"Invalid Moho project frame range.");
-    auto& p=result.project;
-    p.clips.push_back(scene.clip("Main",nullptr,static_cast<unsigned>(start),
-                                 static_cast<unsigned>(end),dials,smart));
-    for (auto& a:regular) {
-        if (a.duration) {
-            p.clips.push_back(scene.clip(uniqueClipName(p,cleanName(a.name,"Action")),&a,1,
-                                         a.duration,dials,smart));
+    require(smart.size() <= 256 && regular.size() <= 126, "Too many Moho actions.");
+    scanActionFrames(doc, durations);
+    for (auto* list : {&smart, &regular}) {
+        for (auto& a : *list) {
+            a.duration = durations[a.id];
         }
     }
-    p.clips.push_back(scene.clip(defaultPoseName,nullptr,0,0,dials,smart,true));
-    result.warnings=scene.report();
+    auto dials = scene.controls(smart);
+    result.smartActions = dials.size();
+    auto& pd = doc.get("project_data");
+    double start = pd.get("start_frame").num(1), end = pd.get("end_frame").num(1);
+    require(start >= 0 && end >= start && end <= 100000, "Invalid Moho project frame range.");
+    auto& p = result.project;
+    p.clips.push_back(scene.clip("Main", nullptr, static_cast<unsigned>(start),
+                                 static_cast<unsigned>(end), dials, smart));
+    for (auto& a : regular) {
+        if (a.duration) {
+            p.clips.push_back(scene.clip(uniqueClipName(p, cleanName(a.name, "Action")), &a, 1,
+                                         a.duration, dials, smart));
+        }
+    }
+    p.clips.push_back(scene.clip(defaultPoseName, nullptr, 0, 0, dials, smart, true));
+    result.warnings = scene.report();
     // Validate with MAGX's own writer before exposing the result to the editor.
-    (void)encodeProject(p,true);
+    (void)encodeProject(p, true);
     return result;
 }
-void writeMohoAtlas(const fs::path& destination,const MohoImage& image) {
-    require(image.width && image.height && image.width<=8192 && image.height<=8192 &&
-            image.pixels.size()==std::uint64_t(image.width)*image.height*4,
+void writeMohoAtlas(const fs::path& destination, const MohoImage& image) {
+    require(image.width && image.height && image.width <= 8192 && image.height <= 8192 &&
+                image.pixels.size() == std::uint64_t(image.width) * image.height * 4,
             "Invalid Moho atlas.");
-    require(!fs::exists(destination),"Atlas destination already exists; choose another name.");
-    Bytes raw((std::size_t(image.width)*4+1)*image.height);
-    for (unsigned y=0;y<image.height;++y) {
-        auto* row=raw.data()+std::size_t(y)*(std::size_t(image.width)*4+1);
-        for (unsigned x=0;x<image.width;++x) {
-            const auto* p=image.pixels.data()+(std::size_t(y)*image.width+x)*4;
-            auto* q=row+1+x*4;
-            q[0]=p[2]; q[1]=p[1]; q[2]=p[0]; q[3]=p[3];
+    require(!fs::exists(destination), "Atlas destination already exists; choose another name.");
+    Bytes raw((std::size_t(image.width) * 4 + 1) * image.height);
+    for (unsigned y = 0; y < image.height; ++y) {
+        auto* row = raw.data() + std::size_t(y) * (std::size_t(image.width) * 4 + 1);
+        for (unsigned x = 0; x < image.width; ++x) {
+            const auto* p = image.pixels.data() + (std::size_t(y) * image.width + x) * 4;
+            auto* q = row + 1 + x * 4;
+            q[0] = p[2];
+            q[1] = p[1];
+            q[2] = p[0];
+            q[3] = p[3];
         }
     }
-    uLongf size=compressBound(static_cast<uLong>(raw.size()));
+    uLongf size = compressBound(static_cast<uLong>(raw.size()));
     Bytes compressed(size);
-    require(compress2(compressed.data(),&size,raw.data(),static_cast<uLong>(raw.size()),Z_BEST_SPEED)==Z_OK,
+    require(compress2(compressed.data(), &size, raw.data(), static_cast<uLong>(raw.size()),
+                      Z_BEST_SPEED) == Z_OK,
             "Cannot compress Moho atlas.");
     compressed.resize(size);
-    Bytes output{137,80,78,71,13,10,26,10},header;
-    be(header,image.width); be(header,image.height);
-    header.insert(header.end(),{8,6,0,0,0});
-    chunk(output,"IHDR",header); chunk(output,"IDAT",compressed); chunk(output,"IEND",{});
-    std::ofstream out(destination,std::ios::binary|std::ios::trunc);
-    out.write(reinterpret_cast<const char*>(output.data()),static_cast<std::streamsize>(output.size()));
+    Bytes output{137, 80, 78, 71, 13, 10, 26, 10}, header;
+    be(header, image.width);
+    be(header, image.height);
+    header.insert(header.end(), {8, 6, 0, 0, 0});
+    chunk(output, "IHDR", header);
+    chunk(output, "IDAT", compressed);
+    chunk(output, "IEND", {});
+    std::ofstream out(destination, std::ios::binary | std::ios::trunc);
+    out.write(reinterpret_cast<const char*>(output.data()),
+              static_cast<std::streamsize>(output.size()));
     out.close();
     if (!out) {
         std::error_code ec;
-        fs::remove(destination,ec);
+        fs::remove(destination, ec);
         throw std::runtime_error("Could not save the packed Moho atlas.");
     }
 }

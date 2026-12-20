@@ -111,7 +111,8 @@ int smokeTest(HWND w, const fs::path& fixture) {
     {
         auto mohoFolder = folder / L"moho_import";
         fs::create_directories(mohoFolder / L"Sprites");
-        fs::copy_file(sheet, mohoFolder / L"Sprites" / L"part.png", fs::copy_options::overwrite_existing);
+        fs::copy_file(sheet, mohoFolder / L"Sprites" / L"part.png",
+                      fs::copy_options::overwrite_existing);
         auto moho = mohoFolder / L"fixture.mohoproj";
         std::ofstream doc(moho, std::ios::binary | std::ios::trunc);
         doc << R"JSON({"mime_type":"application/x-vnd.lm_mohodoc",

@@ -45,6 +45,8 @@ Before animating, arrange your character in a neutral, relaxed pose. Use **Defau
 
 Save the project as a BIN with **Ctrl+S**. Keep your original PNG files nearby; if a texture goes missing, use **Assets → Relink selected texture**.
 
+If a selected or automatically located PNG has different dimensions from the existing atlas, MAG displays the required and actual sizes. Choose **Resize image to required size** to resample the entire sheet, **Resize canvas only** to keep pixels at their original top-left coordinates (transparent padding or cropping on the right/bottom), **Choose another PNG**, or **Cancel**. Both repair options save a new PNG and automatically link it to the existing atlas; no source file, sprite crop, pivot, bone or animation key is overwritten. Use the repaired PNG in your exported game's original runtime texture location and save BIN to retain its editor-side path. If the layout itself changed, verify sprite crops after repairing. Required sizes are also shown in the Textures list.
+
 ### 3. Animate!
 
 1. Choose the animation clip you want to work on.

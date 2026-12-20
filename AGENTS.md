@@ -45,7 +45,7 @@ The Windows code lives in namespace `magwin`. The shared internal interface, con
 
 | Module in src/win/ | Start here for |
 | --- | --- |
-| assets.cpp | PNG import, crop/source texture lookup, local texture registry, relinking and bitmap reload. |
+| assets.cpp | PNG import, crop/source texture lookup, local texture registry, dimension-mismatch repair, relinking and bitmap reload. |
 | controls.cpp, layout.cpp | Native control wrappers, themes, tabs, pane sizing, construction and responsive layout. |
 | window.cpp | Window message routing, menu commands, shortcuts, mouse events and tool dispatch. |
 | inspector.cpp | Inspector fields and refreshing selected object/pose settings. |
@@ -169,6 +169,7 @@ Read `include/mag/animation.hpp`, `include/mag/editor.hpp` and `include/mag/proj
 - Test export cancellation, partial/output cleanup and useful errors (unavailable encoders, file permissions, missing textures). Do not introduce an external encoder requirement for the portable download without an explicit product decision.
 - MA conversion (`writeMA`) exports the selected clip as Roblox Monster Animator format v3 with numeric image IDs in atlas order. Respect stable layer handling, hidden sprite variants, project-wide padded bounds, atlas scaling and limitations for shear/mesh deformation. Keep the existing warnings when fidelity cannot be guaranteed; do not promise lossless conversion to a more limited format.
 - Moho import lives in src/moho_import.cpp and include/mag/moho_import.hpp; the Win32 entry point is openMohoPath() in project_io.cpp. Keep ZIP/JSON reads bounded, restrict automatic image discovery to the source directory tree, preserve original files, deduplicate images and validate generated project data before replacing the editor state. Use source action UUIDs for virtual controllers, preserve declared empty dials, retain only hierarchy/binding-critical controller bones, and convert eligible IK target-only anchors to editable pins. Generated endpoint joints and the [Single IK] marker enable one-link constraints without rotating the rig root. Do not commit test rigs or private artwork.
+- Texture size mismatch repair belongs in assets.cpp. Show stored and selected dimensions and offer resampling or a top-left canvas resize and alternate-file selection. Keep the existing runtime atlas name/dimensions and all rig/crop/key data; only publish new PNG copies and update editor source mappings after they decode successfully. Noninteractive reloads must never open dialogs or write repairs.
 - For new import/conversion tools, treat external input as untrusted; do not execute embedded scripts, trust arbitrary local paths, or silently overwrite the source. Keep import and export formats explicit.
 
 ## Testing and verification

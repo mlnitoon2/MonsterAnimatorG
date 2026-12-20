@@ -53,11 +53,56 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "clang-format verification failed" }
           git diff --stat
 
-      - name: Configure
-        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DBUILD_TESTING=ON
+      - name: Identify native toolchain
+        id: native-toolchain
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$vs) { throw "Visual Studio C++ toolchain not found" }
+          $vc = (Get-Content "$vs/VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt" -Raw).Trim()
+          $ninja = (Get-Command ninja.exe -ErrorAction SilentlyContinue).Source
+          if (!$ninja) { $ninja = "$vs/Common7/IDE/CommonExtensions/Microsoft/CMake/Ninja/ninja.exe" }
+          if (!(Test-Path $ninja)) { throw "Ninja not found" }
+          $cmakeVersion = ((cmake --version | Select-Object -First 1) -split ' ')[-1]
+          $ninjaVersion = & $ninja --version
+          $vsVersion = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationVersion
+          "vs=$vs" >> $env:GITHUB_OUTPUT
+          "ninja=$ninja" >> $env:GITHUB_OUTPUT
+          "key=$vsVersion-$vc-$cmakeVersion-$ninjaVersion-$env:ImageVersion" >> $env:GITHUB_OUTPUT
 
-      - name: Build
-        run: cmake --build build --config Release --parallel --target MonsterAnimatorG MonsterAnimatorGUpdater mag_tests
+      - name: Cache pinned native dependencies
+        id: native-deps
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4
+        with:
+          # Cache only source/build files for pinned dependencies and Ninja's
+          # incremental log. Editor executables and MAG objects are always built fresh.
+          path: |
+            build/_deps
+            build/.ninja_log
+            build/.ninja_deps
+          key: mag-native-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.native-toolchain.outputs.key }}-${{ hashFiles('CMakeLists.txt') }}
+
+      - name: Configure and build (Ninja)
+        shell: pwsh
+        env:
+          MAG_VS: ${{ steps.native-toolchain.outputs.vs }}
+          MAG_NINJA: ${{ steps.native-toolchain.outputs.ninja }}
+          MAG_DEPS_CACHE_HIT: ${{ steps.native-deps.outputs.cache-hit }}
+        run: |
+          Import-Module "$env:MAG_VS/Common7/Tools/Microsoft.VisualStudio.DevShell.dll"
+          Enter-VsDevShell -VsInstallPath $env:MAG_VS -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
+          # An exact cache hit contains the matching, hash/pin-verified sources.
+          # A missing or partial cache must still be allowed to fetch dependencies.
+          $cached = $env:MAG_DEPS_CACHE_HIT -eq 'true'
+          foreach ($dependency in @('zlib', 'stb', 'libavif', 'libaom')) {
+            if (!(Test-Path "build/_deps/$dependency-src")) { $cached = $false }
+          }
+          $offline = if ($cached) { 'ON' } else { 'OFF' }
+          cmake -S . -B build -G "Ninja Multi-Config" "-DCMAKE_MAKE_PROGRAM=$env:MAG_NINJA" -DCMAKE_CONFIGURATION_TYPES=Release -DBUILD_TESTING=ON -DFETCHCONTENT_UPDATES_DISCONNECTED=ON "-DFETCHCONTENT_FULLY_DISCONNECTED=$offline"
+          if ($LASTEXITCODE -ne 0) { throw "Configure failed" }
+          cmake --build build --config Release --parallel --target MonsterAnimatorG MonsterAnimatorGUpdater mag_tests
+          if ($LASTEXITCODE -ne 0) { throw "Build failed" }
 
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure

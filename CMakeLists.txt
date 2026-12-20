@@ -3,8 +3,10 @@ project(MonsterAnimatorG VERSION 1.2.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
-if(MSVC)
-    add_compile_options($<$<COMPILE_LANGUAGE:CXX>:/MP>)
+# Ninja parallelizes individual source files itself. With Visual Studio/MSBuild,
+# enable multi-process compilation for both C (codecs) and C++ (editor/core).
+if(MSVC AND CMAKE_GENERATOR MATCHES "Visual Studio")
+    add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:/MP>)
 endif()
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
@@ -38,6 +40,24 @@ if(WIN32)
     set(AVIF_BUILD_APPS OFF CACHE BOOL "" FORCE)
     set(AVIF_BUILD_TESTS OFF CACHE BOOL "" FORCE)
     set(AOM_TARGET_CPU generic CACHE STRING "" FORCE)
+    # Declare libaom before libavif: FetchContent's first declaration wins.
+    # libavif's default gitiles archive endpoint intermittently returns HTTP 503.
+    # The official 3.12.1 release tarball (also mirrored by Gentoo) is pinned to
+    # the SHA-512 recorded by pkgsrc. Both mirrors must match that same hash.
+    if(POLICY CMP0135)
+        cmake_policy(SET CMP0135 NEW)
+    endif()
+    FetchContent_Declare(libaom
+        BINARY_DIR "${FETCHCONTENT_BASE_DIR}/aom-build"
+        URL
+            https://storage.googleapis.com/aom-releases/libaom-3.12.1.tar.gz
+            https://distfiles.gentoo.org/distfiles/c5/libaom-3.12.1.tar.gz
+            https://mirror.hs-esslingen.de/Mirrors/gentoo/distfiles/c5/libaom-3.12.1.tar.gz
+        URL_HASH SHA512=27521fe1cffd89a8875552f1758de89c19a47aa1640ee20930ac420a03d964eb9ae10c4b0f55e518c37d4d59f06657aee2bfa84eedad35683648bd658e06da73
+        TLS_VERIFY TRUE
+        TIMEOUT 60
+        INACTIVITY_TIMEOUT 20
+        UPDATE_COMMAND "")
     FetchContent_Declare(libavif GIT_REPOSITORY https://github.com/AOMediaCodec/libavif.git
         GIT_TAG 1aadfad932c98c069a1204261b1856f81f3bc199) # v1.3.0
     FetchContent_MakeAvailable(libavif)

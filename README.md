@@ -25,6 +25,20 @@ Target-only IK anchor bones become editable world-space pin tracks rather than e
 
 This is a best-effort modern image-layer import, not a full Moho renderer: nonlinear smart-bone curves, overlapping/nested switch actions, masks, vectors, arbitrary meshes/flexi weights, advanced bone constraints, camera animation, 3D, physics and layer effects can differ or be unsupported. Verify the rig in Default pose, test dials, and check imported clips before exporting. Legacy text/binary Anime Studio formats and non-PNG image layers are not supported.
 
+## Import a My Singing Monsters BIN
+
+Use **File → Import My Singing Monsters BIN…**, **Open BIN**, or drag a supported game BIN onto the editor. MAG recognizes the source table instead of treating it as a MAGX file. The default Steam folder is:
+
+```text
+C:\Program Files (x86)\Steam\steamapps\common\My Singing Monsters\data
+```
+
+Select a BIN from `xml_bin`. MAG reads its named sources, finds the XML in the sibling `xml_resources` directory, and follows its `imagePath` (normally `gfx/monsters/*.png`). Other Steam libraries work when you select a BIN directly from their installation. For copied files, put the XML/PNG beside the BIN or choose the missing resource in the prompt. Incorrect texture sizes display the XML's required dimensions and the selected dimensions before offering another file.
+
+The importer preserves all named clips, including empty clips, independent stage sizes, source layer hierarchy, anchors, signed scales, rotations, opacity and artwork variants. The original sheet stays intact: rotated TexturePacker regions are corrected by sprite transforms and high-resolution/trim offsets are applied. A bone is reconstructed for each source layer with its actual parent and editable sampled 60 FPS pose keys; variants share that layer's bone. Default pose is taken from Idle when available. Each clip retains its own rig definitions because some clips have different layers or artwork. Save BIN as a **new MAGX project**, not over the game file.
+
+This is an importer for the compact little-endian MSM BIN layout used by the tested Steam samples, not a game runtime or universal revision converter. RGB tints, custom blending and polygon atlas meshes are approximated or omitted, partial loop points become whole-clip loops, and source IK/smart-bone controls cannot be recovered when absent from the compiled data. Missing sprite regions are reported and hidden rather than substituted. The original animation XML, spritesheet and BIN are never automatically changed. Only PNG textures are supported by this workflow.
+
 ## Your first animation
 
 ### 1. Import your artwork

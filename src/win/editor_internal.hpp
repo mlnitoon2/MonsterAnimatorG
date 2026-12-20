@@ -291,7 +291,8 @@ enum Id {
     SpringPhysics,
     ExportMP4,
     ExportMedia,
-    ImportMoho
+    ImportMoho,
+    ImportMsm
 };
 struct Sheet {
     std::unique_ptr<Bitmap> bitmap;
@@ -557,6 +558,8 @@ void appendClips();
 void openProjectPath(const fs::path& path);
 void importBin();
 void importMoho();
+void importMsm();
+void openMsmPath(const fs::path& path, bool interactive = true);
 void openMohoPath(const fs::path& path, bool interactive = true);
 std::uint32_t number(int id, std::uint32_t limit);
 void applyStageSize();

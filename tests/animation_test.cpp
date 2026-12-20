@@ -10,8 +10,10 @@
 
 int testMAExport();
 int testMohoImport(const std::filesystem::path& fixture);
+int testMsmImport(const std::filesystem::path& fixture);
 
 int main(int argc, char** argv) {
+    if (testMsmImport(argc > 1 ? std::filesystem::path(argv[1]) : std::filesystem::path("interop.bin"))) return 1;
     {
         std::vector<mag::SpringSample> samples(96, {0, 0, 0, -40});
         const auto still = mag::springOffsets(samples, 24, false, {});

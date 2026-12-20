@@ -24,6 +24,7 @@ Priorities, in order:
 | src/animation.cpp | Animation payload codec, sparse frame encoding, validation, atlas paths and spritesheet helpers. |
 | src/editor.cpp | Key interpolation/easing, track editing/baking, pivots, binding, layer operations and spring simulation. |
 | src/project.cpp | MAGX project container, shared rig definitions, default pose, clip metadata, IK, dials, meshes, follows, springs, rig mutations, retargeting and WAV analysis. |
+| src/msm_import.cpp | Bounded MSM BIN/TexturePacker XML importer; local Steam asset discovery and layer-to-bone reconstruction. |
 | src/moho_import.cpp | Bounded modern Moho ZIP/JSON importer, flattened layers, PNG atlas packing and editable smart dials. |
 | src/gif.cpp | Streaming GIF89a encoder; palette, alpha transparency and frame compression. |
 | src/ma_export.cpp | Roblox Monster Animator v3 conversion; sampled world poses, atlas IDs, bounds and layer conversion. |
@@ -170,6 +171,7 @@ Read `include/mag/animation.hpp`, `include/mag/editor.hpp` and `include/mag/proj
 - MA conversion (`writeMA`) exports the selected clip as Roblox Monster Animator format v3 with numeric image IDs in atlas order. Respect stable layer handling, hidden sprite variants, project-wide padded bounds, atlas scaling and limitations for shear/mesh deformation. Keep the existing warnings when fidelity cannot be guaranteed; do not promise lossless conversion to a more limited format.
 - Moho import lives in src/moho_import.cpp and include/mag/moho_import.hpp; the Win32 entry point is openMohoPath() in project_io.cpp. Keep ZIP/JSON reads bounded, restrict automatic image discovery to the source directory tree, preserve original files, deduplicate images and validate generated project data before replacing the editor state. Use source action UUIDs for virtual controllers, preserve declared empty dials, retain only hierarchy/binding-critical controller bones, and convert eligible IK target-only anchors to editable pins. Generated endpoint joints and the [Single IK] marker enable one-link constraints without rotating the rig root. Do not commit test rigs or private artwork.
 - Texture size mismatch repair belongs in assets.cpp. Show stored and selected dimensions and offer resampling or a top-left canvas resize and alternate-file selection. Keep the existing runtime atlas name/dimensions and all rig/crop/key data; only publish new PNG copies and update editor source mappings after they decode successfully. Noninteractive reloads must never open dialogs or write repairs.
+- MSM import lives in src/msm_import.cpp and include/mag/msm_import.hpp; openMsmPath() routes detected source BINs without overwriting game files. Preserve explicit source layer IDs, topologically sorted parents, trim and rotation transforms, 60 FPS sampled hold tracks and independent clip dimensions. Test with synthetic XML/PNG fixtures; do not commit game artwork or BIN samples.
 - For new import/conversion tools, treat external input as untrusted; do not execute embedded scripts, trust arbitrary local paths, or silently overwrite the source. Keep import and export formats explicit.
 
 ## Testing and verification

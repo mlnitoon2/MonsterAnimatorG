@@ -416,6 +416,7 @@ void setupMenus() {
                        {0, L""},
                        {ImportSheet, L"Import &PNG..."},
                        {ImportMoho, L"Import Moho project..."},
+                       {ImportMsm, L"Import My Singing Monsters BIN..."},
                        {ImportClips, L"Add BIN clips..."},
                        {AudioImport, L"Import audio..."},
                        {0, L""},

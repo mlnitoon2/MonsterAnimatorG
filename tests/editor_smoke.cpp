@@ -1562,6 +1562,32 @@ int smokeTest(HWND w, const fs::path& fixture) {
     if (smartControls()[0].keys.contains(18) || !smartControls()[0].keys.contains(10)) {
         return 238;
     }
+    // Import the synthetic Steam-style fixture produced by mag_tests through
+    // the native editor path, with a real PNG replacing the dimension-probe stub.
+    {
+        auto fixtureName = fixture.wstring();
+        const std::wstring suffix = L".magx.bin";
+        if (!fixtureName.ends_with(suffix)) return 321;
+        auto root = fs::path(fixtureName.substr(0, fixtureName.size() - suffix.size()) + L".msm_fixture");
+        auto texture = root / L"gfx" / L"monsters" / L"fixture.png";
+        fs::remove(texture);
+        Bitmap atlasImage(128, 128, PixelFormat32bppARGB);
+        atlasImage.SetPixel(0, 0, Color(255, 255, 0, 0));
+        if (atlasImage.Save(texture.c_str(), &png) != Ok) return 322;
+        dirty = false;
+        openMsmPath(root / L"xml_bin" / L"fixture.bin", false);
+        if (!dirty || !currentBinPath.empty() || project.clips.size() != 3 ||
+            model.bones.size() != 2 || model.bones[1].parent != 0 ||
+            model.frames.size() != 61 || sheets.size() != 1 || !sheets[0].bitmap ||
+            !boneKeys[1].contains(30) || std::abs(model.frames[30].bones[1].x - 10) > 0.001f ||
+            model.sprites.size() != 4) return 323;
+        switchClip(1);
+        if (!model.bones.empty() || model.frames.size() != 1) return 324;
+        switchClip(0);
+        if (model.bones.size() != 2 || model.frames.size() != 61 ||
+            savedProject().textureSources.at("gfx/monsters/fixture.png") != utf8(fs::absolute(texture).wstring()))
+            return 325;
+    }
     return 0;
 }
 

@@ -1,6 +1,7 @@
 #include "editor_internal.hpp"
 #include "mag/ma_export.hpp"
 #include "mag/moho_import.hpp"
+#include "mag/msm_import.hpp"
 #include <sstream>
 
 namespace magwin {
@@ -369,6 +370,10 @@ void openProjectPath(const fs::path& path) {
         openMohoPath(path);
         return;
     }
+    if (mag::isMsmBin(path)) {
+        openMsmPath(path);
+        return;
+    }
     if (!discard()) {
         return;
     }
@@ -395,12 +400,96 @@ void importBin() {
     wchar_t path[32768]{};
     if (!pick(path,
               L"Animation projects "
-              L"(*.bin;*.moho;*.mohoproj)\0*.bin;*.moho;*.mohoproj\0MonsterAnimatorG "
+              L"(*.bin;*.moho;*.mohoproj)\0*.bin;*.moho;*.mohoproj\0MAG / My Singing Monsters "
               L"(*.bin)\0*.bin\0Moho (*.moho;*.mohoproj)\0*.moho;*.mohoproj\0\0",
               L"bin", false)) {
         return;
     }
     openProjectPath(path);
+}
+namespace {
+fs::path defaultMsmData() {
+    return LR"(C:\Program Files (x86)\Steam\steamapps\common\My Singing Monsters\data)";
+}
+}
+void importMsm() {
+    wchar_t path[32768]{};
+    auto folder = defaultMsmData() / L"xml_bin";
+    std::error_code ec;
+    if (fs::is_directory(folder, ec)) {
+        auto suggested = (folder / L"*.bin").wstring();
+        if (suggested.size() < 32768) std::copy(suggested.begin(), suggested.end(), path);
+    }
+    if (pick(path, L"My Singing Monsters BIN (*.bin)\0*.bin\0\0", L"bin", false)) {
+        openMsmPath(path);
+    }
+}
+void openMsmPath(const fs::path& path, bool interactive) {
+    if (!discard()) return;
+    mag::MsmOptions options;
+    options.dataRoot = defaultMsmData();
+    mag::MsmImport imported;
+    std::map<fs::path, std::pair<unsigned, unsigned>> sizes;
+    auto input = fs::absolute(path).lexically_normal();
+    status(L"Reading MSM animation clips and locating atlas...");
+    for (;;) {
+        try {
+            imported = mag::importMsm(input, options, [&](const fs::path& file) {
+                auto it = sizes.find(file);
+                if (it != sizes.end()) return it->second;
+                auto sheet = readSheet(file);
+                auto size = std::pair<unsigned, unsigned>{sheet.bitmap->GetWidth(), sheet.bitmap->GetHeight()};
+                sizes.emplace(file, size);
+                return size;
+            });
+            break;
+        } catch (const mag::MsmAssetError& e) {
+            if (!interactive) throw;
+            auto message = wide(e.what()) + L"\n\nSelect the matching " +
+                           (e.kind == mag::MsmAssetKind::Xml ? L"XML resource" : L"PNG spritesheet") +
+                           L" manually? The original project will remain unchanged if you cancel.";
+            if (MessageBoxW(mainWindow, message.c_str(), L"Locate MSM asset",
+                            MB_OKCANCEL | MB_ICONWARNING) != IDOK) {
+                status(L"MSM import canceled.");
+                return;
+            }
+            wchar_t selected[32768]{};
+            const bool xml = e.kind == mag::MsmAssetKind::Xml;
+            if (!pick(selected, xml ? L"XML resource (*.xml)\0*.xml\0\0" : L"PNG spritesheet (*.png)\0*.png\0\0",
+                      xml ? L"xml" : L"png", false)) {
+                status(L"MSM import canceled.");
+                return;
+            }
+            (xml ? options.xmlOverrides : options.textureOverrides)[e.reference] = fs::path(selected);
+        }
+    }
+    std::wstring report = L"Imported " + std::to_wstring(imported.clips) + L" named clips, " +
+                          std::to_wstring(imported.layers) + L" layer instances and an editable default pose.\n"
+                          L"Recovered source parent links, pivots and timed sprite switches at 60 FPS.\n\n";
+    for (const auto& warning : imported.warnings) report += L"- " + wide(warning) + L"\n";
+    report += L"\nThe game BIN, XML and textures are read-only. Save BIN to a new file.\n\nContinue?";
+    if (interactive && MessageBoxW(mainWindow, report.c_str(), L"MSM import report",
+                                   MB_OKCANCEL | MB_ICONINFORMATION) != IDOK) {
+        status(L"MSM import canceled.");
+        return;
+    }
+    clearHistory();
+    closeAudio();
+    audioPath.clear();
+    wave = {};
+    localTextures.clear();
+    lastRecovery.clear();
+    sheets.clear();
+    projectDirectory = input.parent_path();
+    currentBinPath.clear();
+    project = std::move(imported.project);
+    // Remember only in this project; opening a game file must not rewrite the game directory.
+    for (const auto& [runtime, file] : project.textureSources) localTextures[runtime] = fs::path(wide(file));
+    activateClip(project.active, false, true);
+    dirty = true;
+    refreshHistory();
+    repaint();
+    status(L"MSM BIN imported. Save BIN as a new MAG project.");
 }
 void importMoho() {
     wchar_t path[32768]{};

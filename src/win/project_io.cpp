@@ -411,21 +411,25 @@ namespace {
 fs::path defaultMsmData() {
     return LR"(C:\Program Files (x86)\Steam\steamapps\common\My Singing Monsters\data)";
 }
-}
+} // namespace
 void importMsm() {
     wchar_t path[32768]{};
     auto folder = defaultMsmData() / L"xml_bin";
     std::error_code ec;
     if (fs::is_directory(folder, ec)) {
         auto suggested = (folder / L"*.bin").wstring();
-        if (suggested.size() < 32768) std::copy(suggested.begin(), suggested.end(), path);
+        if (suggested.size() < 32768) {
+            std::copy(suggested.begin(), suggested.end(), path);
+        }
     }
     if (pick(path, L"My Singing Monsters BIN (*.bin)\0*.bin\0\0", L"bin", false)) {
         openMsmPath(path);
     }
 }
 void openMsmPath(const fs::path& path, bool interactive) {
-    if (!discard()) return;
+    if (!discard()) {
+        return;
+    }
     mag::MsmOptions options;
     options.dataRoot = defaultMsmData();
     mag::MsmImport imported;
@@ -436,18 +440,24 @@ void openMsmPath(const fs::path& path, bool interactive) {
         try {
             imported = mag::importMsm(input, options, [&](const fs::path& file) {
                 auto it = sizes.find(file);
-                if (it != sizes.end()) return it->second;
+                if (it != sizes.end()) {
+                    return it->second;
+                }
                 auto sheet = readSheet(file);
-                auto size = std::pair<unsigned, unsigned>{sheet.bitmap->GetWidth(), sheet.bitmap->GetHeight()};
+                auto size = std::pair<unsigned, unsigned>{sheet.bitmap->GetWidth(),
+                                                          sheet.bitmap->GetHeight()};
                 sizes.emplace(file, size);
                 return size;
             });
             break;
         } catch (const mag::MsmAssetError& e) {
-            if (!interactive) throw;
-            auto message = wide(e.what()) + L"\n\nSelect the matching " +
-                           (e.kind == mag::MsmAssetKind::Xml ? L"XML resource" : L"PNG spritesheet") +
-                           L" manually? The original project will remain unchanged if you cancel.";
+            if (!interactive) {
+                throw;
+            }
+            auto message =
+                wide(e.what()) + L"\n\nSelect the matching " +
+                (e.kind == mag::MsmAssetKind::Xml ? L"XML resource" : L"PNG spritesheet") +
+                L" manually? The original project will remain unchanged if you cancel.";
             if (MessageBoxW(mainWindow, message.c_str(), L"Locate MSM asset",
                             MB_OKCANCEL | MB_ICONWARNING) != IDOK) {
                 status(L"MSM import canceled.");
@@ -455,19 +465,27 @@ void openMsmPath(const fs::path& path, bool interactive) {
             }
             wchar_t selected[32768]{};
             const bool xml = e.kind == mag::MsmAssetKind::Xml;
-            if (!pick(selected, xml ? L"XML resource (*.xml)\0*.xml\0\0" : L"PNG spritesheet (*.png)\0*.png\0\0",
+            if (!pick(selected,
+                      xml ? L"XML resource (*.xml)\0*.xml\0\0"
+                          : L"PNG spritesheet (*.png)\0*.png\0\0",
                       xml ? L"xml" : L"png", false)) {
                 status(L"MSM import canceled.");
                 return;
             }
-            (xml ? options.xmlOverrides : options.textureOverrides)[e.reference] = fs::path(selected);
+            (xml ? options.xmlOverrides : options.textureOverrides)[e.reference] =
+                fs::path(selected);
         }
     }
-    std::wstring report = L"Imported " + std::to_wstring(imported.clips) + L" named clips, " +
-                          std::to_wstring(imported.layers) + L" layer instances and an editable default pose.\n"
-                          L"Recovered source parent links, pivots and timed sprite switches at 60 FPS.\n\n";
-    for (const auto& warning : imported.warnings) report += L"- " + wide(warning) + L"\n";
-    report += L"\nThe game BIN, XML and textures are read-only. Save BIN to a new file.\n\nContinue?";
+    std::wstring report =
+        L"Imported " + std::to_wstring(imported.clips) + L" named clips, " +
+        std::to_wstring(imported.layers) +
+        L" layer instances and an editable default pose.\n"
+        L"Recovered source parent links, pivots and timed sprite switches at 60 FPS.\n\n";
+    for (const auto& warning : imported.warnings) {
+        report += L"- " + wide(warning) + L"\n";
+    }
+    report +=
+        L"\nThe game BIN, XML and textures are read-only. Save BIN to a new file.\n\nContinue?";
     if (interactive && MessageBoxW(mainWindow, report.c_str(), L"MSM import report",
                                    MB_OKCANCEL | MB_ICONINFORMATION) != IDOK) {
         status(L"MSM import canceled.");
@@ -484,7 +502,9 @@ void openMsmPath(const fs::path& path, bool interactive) {
     currentBinPath.clear();
     project = std::move(imported.project);
     // Remember only in this project; opening a game file must not rewrite the game directory.
-    for (const auto& [runtime, file] : project.textureSources) localTextures[runtime] = fs::path(wide(file));
+    for (const auto& [runtime, file] : project.textureSources) {
+        localTextures[runtime] = fs::path(wide(file));
+    }
     activateClip(project.active, false, true);
     dirty = true;
     refreshHistory();

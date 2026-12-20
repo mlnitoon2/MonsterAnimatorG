@@ -15,7 +15,8 @@ struct MsmAssetError : std::runtime_error {
     std::string reference;
     MsmAssetError(MsmAssetKind kind, std::string reference, const std::string& message);
 };
-using MsmImageSize = std::function<std::pair<std::uint32_t, std::uint32_t>(const std::filesystem::path&)>;
+using MsmImageSize =
+    std::function<std::pair<std::uint32_t, std::uint32_t>(const std::filesystem::path&)>;
 struct MsmOptions {
     std::filesystem::path dataRoot;
     std::map<std::string, std::filesystem::path> xmlOverrides, textureOverrides;

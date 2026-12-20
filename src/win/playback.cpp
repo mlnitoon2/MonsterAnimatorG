@@ -520,7 +520,7 @@ void importAudio() {
 }
 void importDropped(const fs::path& path) {
     auto ext = audioExtension(path);
-    if (ext == L".bin") {
+    if (ext == L".bin" || ext == L".moho" || ext == L".mohoproj") {
         openProjectPath(path);
     } else if (ext == L".png") {
         importSheetPath(path);

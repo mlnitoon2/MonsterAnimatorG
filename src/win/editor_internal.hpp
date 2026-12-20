@@ -290,7 +290,8 @@ enum Id {
     CleanBakedKeys,
     SpringPhysics,
     ExportMP4,
-    ExportMedia
+    ExportMedia,
+    ImportMoho
 };
 struct Sheet {
     std::unique_ptr<Bitmap> bitmap;
@@ -553,6 +554,8 @@ void removeClip();
 void appendClips();
 void openProjectPath(const fs::path& path);
 void importBin();
+void importMoho();
+void openMohoPath(const fs::path& path, bool interactive = true);
 std::uint32_t number(int id, std::uint32_t limit);
 void applyStageSize();
 void applySettings();

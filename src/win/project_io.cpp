@@ -1,5 +1,6 @@
 #include "editor_internal.hpp"
 #include "mag/ma_export.hpp"
+#include "mag/moho_import.hpp"
 #include <sstream>
 
 namespace magwin {
@@ -361,6 +362,12 @@ void appendClips() {
     status(L"Clips imported. Removed " + std::to_wstring(removed) + L" keys.");
 }
 void openProjectPath(const fs::path& path) {
+    auto ext = path.extension().wstring();
+    std::transform(ext.begin(), ext.end(), ext.begin(), [](wchar_t c) { return wchar_t(std::towlower(c)); });
+    if (ext == L".moho" || ext == L".mohoproj") {
+        openMohoPath(path);
+        return;
+    }
     if (!discard()) {
         return;
     }
@@ -385,10 +392,72 @@ void openProjectPath(const fs::path& path) {
 }
 void importBin() {
     wchar_t path[32768]{};
-    if (!pick(path, L"MonsterAnimatorG (*.bin)\0*.bin\0\0", L"bin", false)) {
+    if (!pick(path, L"Animation projects (*.bin;*.moho;*.mohoproj)\0*.bin;*.moho;*.mohoproj\0MonsterAnimatorG (*.bin)\0*.bin\0Moho (*.moho;*.mohoproj)\0*.moho;*.mohoproj\0\0", L"bin", false)) {
         return;
     }
     openProjectPath(path);
+}
+void importMoho() {
+    wchar_t path[32768]{};
+    if (pick(path, L"Moho project (*.moho;*.mohoproj)\0*.moho;*.mohoproj\0\0", L"moho", false)) {
+        openMohoPath(path);
+    }
+}
+void openMohoPath(const fs::path& path, bool interactive) {
+    if (!discard()) {
+        return;
+    }
+    auto input = fs::absolute(path).lexically_normal();
+    const auto stem = input.stem().wstring() + L"_MAG_atlas";
+    auto atlas = input.parent_path() / (stem + L".png");
+    for (unsigned i = 2; fs::exists(atlas); ++i) {
+        if (i > 10000) {
+            throw std::runtime_error("Too many imported atlas files in this folder.");
+        }
+        atlas = input.parent_path() / (stem + L"_" + std::to_wstring(i) + L".png");
+    }
+    const auto runtime = texturePath(atlas);
+    status(L"Converting Moho project and packing sprites...");
+    auto imported = mag::importMoho(input, runtime, [](const fs::path& source) {
+        auto sheet = readSheet(source);
+        return mag::MohoImage{sheet.bitmap->GetWidth(), sheet.bitmap->GetHeight(),
+                              std::move(sheet.pixels)};
+    });
+    std::wstring report = L"Converted " + std::to_wstring(imported.images) + L" unique PNGs into one " +
+                          std::to_wstring(imported.atlas.width) + L" x " +
+                          std::to_wstring(imported.atlas.height) + L" atlas. Imported " +
+                          std::to_wstring(imported.smartActions) + L" editable dials.\n\n";
+    for (const auto& warning : imported.warnings) {
+        report += L"- " + wide(warning) + L"\n";
+    }
+    report += L"\nThe original Moho file and PNGs will not be changed. The packed atlas will be saved beside the Moho file. Save BIN after opening.\n\nContinue?";
+    if (interactive && MessageBoxW(mainWindow, report.c_str(), L"Moho import report", MB_OKCANCEL | MB_ICONINFORMATION) != IDOK) {
+        status(L"Moho import canceled.");
+        return;
+    }
+    // Do not replace the active workspace until the conversion and PNG write have succeeded.
+    mag::writeMohoAtlas(atlas, imported.atlas);
+    auto packed = readSheet(atlas);
+    imported.project.textureSources[runtime] = utf8(atlas.wstring());
+    clearHistory();
+    closeAudio();
+    audioPath.clear();
+    wave = {};
+    localTextures.clear();
+    lastRecovery.clear();
+    sheets.clear();
+    projectDirectory = input.parent_path();
+    currentBinPath.clear();
+    project = std::move(imported.project);
+    rememberTexture(runtime, atlas);
+    // Preload the generated PNG so activation does not need to prompt for its source.
+    model = project.clips[project.active].animation;
+    sheets.push_back(std::move(packed));
+    activateClip(project.active);
+    dirty = true;
+    refreshHistory();
+    repaint();
+    status(L"Moho project imported. Save BIN to keep the converted rig.");
 }
 std::uint32_t number(int id, std::uint32_t limit) {
     BOOL ok = FALSE;

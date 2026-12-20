@@ -25,6 +25,18 @@ Target-only IK anchor bones become editable world-space pin tracks rather than e
 
 This is a best-effort modern image-layer import, not a full Moho renderer: nonlinear smart-bone curves, overlapping/nested switch actions, masks, vectors, arbitrary meshes/flexi weights, advanced bone constraints, camera animation, 3D, physics and layer effects can differ or be unsupported. Verify the rig in Default pose, test dials, and check imported clips before exporting. Legacy text/binary Anime Studio formats and non-PNG image layers are not supported.
 
+## Faster Windows source builds
+
+From an x64 Developer PowerShell for Visual Studio 2022 (C++ desktop tools, Windows SDK, CMake and Ninja installed):
+
+```powershell
+cmake -S . -B build-fast -G "Ninja Multi-Config" -DCMAKE_CONFIGURATION_TYPES=Release -DBUILD_TESTING=ON -DFETCHCONTENT_UPDATES_DISCONNECTED=ON
+cmake --build build-fast --config Release --parallel --target MonsterAnimatorG MonsterAnimatorGUpdater mag_tests
+ctest --test-dir build-fast -C Release --output-on-failure
+```
+
+On later edits, run only the build command (CMake automatically regenerates when needed). Keep the build directory so unchanged translation units and third-party libraries are reused. The original Visual Studio generator remains supported; use a separate build directory when changing generators. Windows CI uses Ninja file-level parallelism and a toolchain/configuration-keyed dependency cache, without skipping tests, package verification or security scans. The AVIF decoder uses the same pinned AOM version, from its hash-verified release archive with mirrors rather than the unreliable Gitiles snapshot endpoint.
+
 ## Import a My Singing Monsters BIN
 
 Use **File → Import My Singing Monsters BIN…**, **Open BIN**, or drag a supported game BIN onto the editor. MAG recognizes the source table instead of treating it as a MAGX file. The default Steam folder is:

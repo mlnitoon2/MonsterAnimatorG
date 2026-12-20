@@ -67,14 +67,14 @@ The Windows code lives in namespace `magwin`. The shared internal interface, con
 - Primary platform: Windows 10/11 x64, Visual Studio 2022/MSVC, CMake 3.21 or newer.
 - Language: standard C++20, no compiler extensions. Native Win32/GDI+ UI; Windows Media Foundation for MP4 encoding/MP3 decoding; stb_vorbis for OGG. The portable core uses zlib.
 - CMake targets: `mag_format` (static core library), `mag_tests` (portable CTest executable), `MonsterAnimatorG` (Windows GUI), `MonsterAnimatorGUpdater` (Windows updater). The GUI and updater are only defined on Windows.
-- Build dependencies are pinned in CMake: zlib v1.3.1 (system zlib may be used on non-Windows) and stb at a fixed commit on Windows. Do not casually change pins or replace native media paths with an FFmpeg runtime dependency.
+- Build dependencies are pinned in CMake: zlib v1.3.1 (system zlib may be used on non-Windows), stb, libavif v1.3.0 and AOM v3.12.1 on Windows. AOM uses the SHA-512-pinned official release archive with mirror fallback; declare it before libavif to override the unreliable Gitiles snapshot endpoint. Do not casually change pins or replace native media paths with an FFmpeg runtime dependency.
 
 ### Windows — PowerShell, from repository root
 
-Run in a terminal with Visual Studio 2022 C++ desktop tools, the Windows SDK, and CMake available. Use the same generator/configuration as CI.
+Run in an x64 Developer PowerShell for VS 2022 with C++ desktop tools, the Windows SDK, Ninja, and CMake available. Use the same Ninja Multi-Config generator/configuration as CI. If an existing build directory was configured with the Visual Studio generator, use a separate build directory or remove the old cache once; keep the new directory for incremental builds. Visual Studio generator builds remain supported and use /MP for both C and C++.
 
 ```powershell
-cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DBUILD_TESTING=ON
+cmake -S . -B build -G "Ninja Multi-Config" -DCMAKE_CONFIGURATION_TYPES=Release -DBUILD_TESTING=ON -DFETCHCONTENT_UPDATES_DISCONNECTED=ON
 cmake --build build --config Release --parallel --target MonsterAnimatorG MonsterAnimatorGUpdater mag_tests
 ctest --test-dir build -C Release --output-on-failure
 
@@ -204,7 +204,7 @@ If a test fails, inspect the first meaningful error, fix its root cause and reru
 
 ## CI, releases and update safety
 
-- `.github/workflows/build.yml` runs on Windows Server 2022. It triggers on main pushes (excluding generated ZIP/checksum/update-only pushes), PRs targeting main and manual dispatch. It formats with pinned clang-format 18.1.8, builds Release x64, runs CTest and native smoke tests, validates exports, and verifies Godot 4.4.1 with a checked download hash.
+- `.github/workflows/build.yml` runs on Windows Server 2022. It triggers on main pushes (excluding generated ZIP/checksum/update-only pushes), PRs targeting main and manual dispatch. It formats with pinned clang-format 18.1.8, builds Release x64 using Ninja Multi-Config and caches pinned native dependency source/build directories and Ninja logs under an exact compiler, runner image and CMake configuration key. Cache hits may configure FetchContent offline; explicit editor/core outputs are always fresh and all verification steps still run. It runs CTest and native smoke tests, validates exports, and verifies Godot 4.4.1 with a checked download hash.
 - It installs/packages exactly `MonsterAnimatorG.exe`, `MonsterAnimatorG.gd` and `MonsterAnimatorGUpdater.exe` at the portable ZIP root. It verifies installed/extracted bytes, scans with Microsoft Defender, computes SHA-256, attests build provenance and uploads the `MonsterAnimatorG` Actions artifact.
 - Main-branch publication is performed by the workflow, not by hand. It checks that main has not advanced, stages generated outputs and formatted sources, verifies the actual staged Git blobs, then commits/pushes with a [skip ci] message. A docs-only main push can still start this workflow.
 - Do not hand-edit or regenerate committed `MonsterAnimatorG.zip`, `MonsterAnimatorG.zip.sha256`, `update/MonsterAnimatorG.exe`, `update/MonsterAnimatorG.gd`, `update/MonsterAnimatorGUpdater.exe` or `update/manifest.txt` as a workaround for a failing build. Modify the source runtime at the repository root. Let verified CI publish the distribution.

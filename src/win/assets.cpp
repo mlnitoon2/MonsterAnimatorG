@@ -209,28 +209,31 @@ INT_PTR CALLBACK textureMismatchDialog(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                          reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)), TRUE);
             return child;
         };
-        auto expected = L"Required by the existing rig: " + dimensions(info.atlas.width, info.atlas.height);
+        auto expected =
+            L"Required by the existing rig: " + dimensions(info.atlas.width, info.atlas.height);
         auto actual = L"Selected PNG: " + dimensions(info.width, info.height);
         control(L"STATIC", expected.c_str(), 0, 10, 8, 310, 13, -1);
         control(L"STATIC", actual.c_str(), 0, 10, 23, 310, 13, -1);
         auto paths = L"Texture: " + wide(info.atlas.path) + L"\r\nFile: " + info.file.wstring();
         control(L"EDIT", paths.c_str(), ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL,
                 10, 39, 310, 33, -1, WS_EX_CLIENTEDGE);
-        control(L"STATIC", L"Repair a copy of the PNG without changing sprite crops, pivots or keys.",
-                0, 10, 79, 310, 21, -1);
-        control(L"BUTTON", L"Resize image to required size", WS_TABSTOP | BS_PUSHBUTTON,
-                10, 105, 310, 19, RepairScale);
-        control(L"STATIC", L"Scales the whole sheet (can stretch artwork if its aspect ratio changed).",
-                0, 16, 127, 304, 22, -1);
-        control(L"BUTTON", L"Resize canvas only", WS_TABSTOP | BS_PUSHBUTTON,
-                10, 154, 310, 19, RepairCanvas);
         control(L"STATIC",
-                L"Preserves pixels and their top-left coordinates. Adds transparent space or crops the right/bottom edges.",
+                L"Repair a copy of the PNG without changing sprite crops, pivots or keys.", 0, 10,
+                79, 310, 21, -1);
+        control(L"BUTTON", L"Resize image to required size", WS_TABSTOP | BS_PUSHBUTTON, 10, 105,
+                310, 19, RepairScale);
+        control(L"STATIC",
+                L"Scales the whole sheet (can stretch artwork if its aspect ratio changed).", 0, 16,
+                127, 304, 22, -1);
+        control(L"BUTTON", L"Resize canvas only", WS_TABSTOP | BS_PUSHBUTTON, 10, 154, 310, 19,
+                RepairCanvas);
+        control(L"STATIC",
+                L"Preserves pixels and their top-left coordinates. Adds transparent space or crops "
+                L"the right/bottom edges.",
                 0, 16, 176, 304, 29, -1);
-        control(L"BUTTON", L"Choose another PNG", WS_TABSTOP | BS_PUSHBUTTON,
-                10, 214, 150, 19, RepairBrowse);
-        control(L"BUTTON", L"Cancel", WS_TABSTOP | BS_DEFPUSHBUTTON,
-                245, 214, 75, 19, IDCANCEL);
+        control(L"BUTTON", L"Choose another PNG", WS_TABSTOP | BS_PUSHBUTTON, 10, 214, 150, 19,
+                RepairBrowse);
+        control(L"BUTTON", L"Cancel", WS_TABSTOP | BS_DEFPUSHBUTTON, 245, 214, 75, 19, IDCANCEL);
         SetFocus(GetDlgItem(w, IDCANCEL));
         return FALSE;
     }
@@ -257,23 +260,27 @@ TextureRepair askTextureRepair(const mag::Atlas& atlas, const fs::path& file, co
     t.dialog.cx = 330;
     t.dialog.cy = 244;
     auto choice = DialogBoxIndirectParamW(GetModuleHandleW(nullptr), &t.dialog, mainWindow,
-                                         textureMismatchDialog, reinterpret_cast<LPARAM>(&info));
+                                          textureMismatchDialog, reinterpret_cast<LPARAM>(&info));
     switch (choice) {
-    case RepairScale: return TextureRepair::ScaleImage;
-    case RepairCanvas: return TextureRepair::ResizeCanvas;
-    case RepairBrowse: return TextureRepair::Browse;
+    case RepairScale:
+        return TextureRepair::ScaleImage;
+    case RepairCanvas:
+        return TextureRepair::ResizeCanvas;
+    case RepairBrowse:
+        return TextureRepair::Browse;
     case -1: {
         // Even if the native dialog fails, report both sizes.
         auto error = L"Required: " + dimensions(atlas.width, atlas.height) + L"\nSelected: " +
                      dimensions(info.width, info.height);
         throw std::runtime_error(utf8(error));
     }
-    default: return TextureRepair::Cancel;
+    default:
+        return TextureRepair::Cancel;
     }
 }
 fs::path suggestedRepairPath(const fs::path& source, const mag::Atlas& atlas) {
-    auto stem = source.stem().wstring() + L"_MAG_" + std::to_wstring(atlas.width) +
-                L"x" + std::to_wstring(atlas.height);
+    auto stem = source.stem().wstring() + L"_MAG_" + std::to_wstring(atlas.width) + L"x" +
+                std::to_wstring(atlas.height);
     auto folder = source.parent_path();
     auto output = folder / (stem + L".png");
     for (unsigned n = 2; fs::exists(output); ++n) {
@@ -297,11 +304,14 @@ std::optional<fs::path> pickRepairDestination(const fs::path& source, const mag:
         }
         auto dest = fs::absolute(path).lexically_normal();
         auto ext = dest.extension().wstring();
-        std::transform(ext.begin(), ext.end(), ext.begin(), [](wchar_t c) {return wchar_t(std::towlower(c));});
+        std::transform(ext.begin(), ext.end(), ext.begin(),
+                       [](wchar_t c) { return wchar_t(std::towlower(c)); });
         if (ext == L".png" && !fs::exists(dest)) {
             return dest;
         }
-        MessageBoxW(mainWindow, L"Choose a new .png filename. MAG never overwrites the original or an existing file during a texture repair.",
+        MessageBoxW(mainWindow,
+                    L"Choose a new .png filename. MAG never overwrites the original or an existing "
+                    L"file during a texture repair.",
                     L"Save corrected texture", MB_OK | MB_ICONWARNING);
         suggested = suggestedRepairPath(source, atlas).wstring();
     }
@@ -364,7 +374,8 @@ void writeRepairedSheet(const Sheet& source, const mag::Atlas& atlas, TextureRep
         !MoveFileExW(temp.c_str(), output.c_str(), MOVEFILE_WRITE_THROUGH)) {
         std::error_code ec;
         fs::remove(temp, ec);
-        throw std::runtime_error("Could not save the corrected PNG. Choose a writable new filename.");
+        throw std::runtime_error(
+            "Could not save the corrected PNG. Choose a writable new filename.");
     }
 }
 // The path and decoded sheet are changed only after successfully writing and
@@ -373,7 +384,8 @@ bool prepareReplacement(Sheet& sheet, fs::path& full, const mag::Atlas& atlas,
                         TextureRepair repair = TextureRepair::Ask,
                         const fs::path& destination = {}) {
     while (!matches(sheet, atlas)) {
-        const auto choice = repair == TextureRepair::Ask ? askTextureRepair(atlas, full, sheet) : repair;
+        const auto choice =
+            repair == TextureRepair::Ask ? askTextureRepair(atlas, full, sheet) : repair;
         if (choice == TextureRepair::Cancel) {
             return false;
         }
@@ -386,8 +398,9 @@ bool prepareReplacement(Sheet& sheet, fs::path& full, const mag::Atlas& atlas,
             sheet = readSheet(full);
             continue;
         }
-        auto output = destination.empty() ? pickRepairDestination(full, atlas)
-                                          : std::optional<fs::path>{fs::absolute(destination).lexically_normal()};
+        auto output = destination.empty()
+                          ? pickRepairDestination(full, atlas)
+                          : std::optional<fs::path>{fs::absolute(destination).lexically_normal()};
         if (!output) {
             return false;
         }
@@ -479,7 +492,8 @@ void reloadSheets(bool promptMissing) {
         } catch (const std::exception& e) {
             if (prompted[i]) {
                 auto msg = wide(e.what()) + L"\nYou can relink this texture manually.";
-                MessageBoxW(mainWindow, msg.c_str(), L"Texture repair failed", MB_OK | MB_ICONWARNING);
+                MessageBoxW(mainWindow, msg.c_str(), L"Texture repair failed",
+                            MB_OK | MB_ICONWARNING);
             }
             ++missing;
         }
@@ -505,11 +519,14 @@ void importSheetPath(const fs::path& input) {
     std::optional<mag::Atlas> expected;
     std::optional<std::size_t> existing;
     auto collect = [&](const mag::Atlas& a) {
-        if (a.path != relative) {return;}
+        if (a.path != relative) {
+            return;
+        }
         if (expected && (expected->width != a.width || expected->height != a.height)) {
             auto msg = L"Clips disagree about the dimensions required for this texture: " +
                        dimensions(expected->width, expected->height) + L" and " +
-                       dimensions(a.width, a.height) + L". Import the PNG under a different filename or folder.";
+                       dimensions(a.width, a.height) +
+                       L". Import the PNG under a different filename or folder.";
             throw std::runtime_error(utf8(msg));
         }
         expected = a;
@@ -521,7 +538,9 @@ void importSheetPath(const fs::path& input) {
         }
     }
     for (std::size_t i = 0; i < project.clips.size(); ++i) {
-        if (i == project.active) {continue;}
+        if (i == project.active) {
+            continue;
+        }
         for (const auto& atlas : project.clips[i].animation.atlases) {
             collect(atlas);
         }
@@ -539,7 +558,8 @@ void importSheetPath(const fs::path& input) {
         }
         if (!mismatch && !same && (!existing || sheets[*existing].bitmap) &&
             MessageBoxW(mainWindow,
-                        L"A different PNG already uses this runtime path. Use the selected PNG for all matching clips?",
+                        L"A different PNG already uses this runtime path. Use the selected PNG for "
+                        L"all matching clips?",
                         L"Duplicate texture path", MB_YESNO | MB_ICONQUESTION) != IDYES) {
             return;
         }
@@ -571,7 +591,8 @@ void importSheetPath(const fs::path& input) {
         set(CanvasW, std::to_wstring(model.width));
         set(CanvasH, std::to_wstring(model.height));
     }
-    model.atlases.push_back({relative, replacement.bitmap->GetWidth(), replacement.bitmap->GetHeight()});
+    model.atlases.push_back(
+        {relative, replacement.bitmap->GetWidth(), replacement.bitmap->GetHeight()});
     sheets.push_back(std::move(replacement));
     atlasIndex = static_cast<int>(sheets.size() - 1);
     showSheet = true;

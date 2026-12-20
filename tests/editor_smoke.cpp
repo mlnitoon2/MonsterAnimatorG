@@ -25,8 +25,8 @@ void CALLBACK dismissTextureMismatch(HWND, UINT, UINT_PTR, DWORD) {
         expected |= label.find(L"Required by the existing rig: 2 x 1 px") != label.npos;
         actual |= label.find(L"Selected PNG: 8 x 4 px") != label.npos;
     }
-    mismatchDialogVerified = std::wstring_view(title) == L"Texture dimensions do not match" &&
-                             expected && actual;
+    mismatchDialogVerified =
+        std::wstring_view(title) == L"Texture dimensions do not match" && expected && actual;
     PostMessageW(dialog, WM_COMMAND, IDCANCEL, 0);
 }
 } // namespace
@@ -127,8 +127,9 @@ int smokeTest(HWND w, const fs::path& fixture) {
         if (!dirty || model.atlases[0].path != runtimePath || model.atlases[0].width != 2 ||
             model.atlases[0].height != 1 || sheets[0].bitmap->GetWidth() != 2 ||
             sheets[0].bitmap->GetHeight() != 1 || sheets[0].pixels.size() != 8 ||
-            sheets[0].pixels[2] <= sheets[0].pixels[1] || sheets[0].pixels[5] <= sheets[0].pixels[6] ||
-            sheets[0].pixels[3] < 200 || sheets[0].pixels[7] < 200 ||
+            sheets[0].pixels[2] <= sheets[0].pixels[1] ||
+            sheets[0].pixels[5] <= sheets[0].pixels[6] || sheets[0].pixels[3] < 200 ||
+            sheets[0].pixels[7] < 200 ||
             resolveTexture(runtimePath) != fs::weakly_canonical(scaled)) {
             return 306;
         }

@@ -541,8 +541,8 @@ fs::path resolveTexture(const std::string& name);
 Sheet readSheet(const fs::path& path);
 void reloadSheets(bool promptMissing = false);
 enum class TextureRepair { Ask, Cancel, ScaleImage, ResizeCanvas, Browse };
-bool relinkAtlasPath(std::size_t index, const fs::path& path, TextureRepair repair = TextureRepair::Ask,
-                     const fs::path& destination = {});
+bool relinkAtlasPath(std::size_t index, const fs::path& path,
+                     TextureRepair repair = TextureRepair::Ask, const fs::path& destination = {});
 void importSheetPath(const fs::path& input);
 void relinkAtlas();
 void importSheet();

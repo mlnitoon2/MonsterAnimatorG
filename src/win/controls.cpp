@@ -447,7 +447,8 @@ void refreshLists() {
         parents{L"Parent: None (root)"};
     for (std::size_t i = 0; i < model.atlases.size(); ++i) {
         const auto& a = model.atlases[i];
-        auto name = std::to_wstring(a.width) + L"x" + std::to_wstring(a.height) + L"  " + wide(a.path);
+        auto name =
+            std::to_wstring(a.width) + L"x" + std::to_wstring(a.height) + L"  " + wide(a.path);
         if (i >= sheets.size() || !sheets[i].bitmap) {
             name = L"[Missing] " + name;
         }

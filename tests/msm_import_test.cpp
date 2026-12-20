@@ -320,12 +320,19 @@ int testMsmImport(const std::filesystem::path& fixture) {
         // Different clips contribute different artwork. None of these static
         // clips has local sprite swaps, yet both dials must be available in all.
         Bytes shared;
-        put(shared, 1); str(shared, "fixture.xml"); put(shared, 0); put(shared, 0); put(shared, 4);
+        put(shared, 1);
+        str(shared, "fixture.xml");
+        put(shared, 0);
+        put(shared, 0);
+        put(shared, 4);
         for (unsigned ci = 0; ci < 4; ++ci) {
             const std::string names[] = {"Idle", "Sing", "Gesture", "Hidden"};
             const std::string faces[] = {"face01", "face02", "face03", ""};
-            str(shared, names[ci]); put(shared, (100u << 16) | 100u);
-            real(shared, 0); put(shared, 1); put(shared, 3);
+            str(shared, names[ci]);
+            put(shared, (100u << 16) | 100u);
+            real(shared, 0);
+            put(shared, 1);
+            put(shared, 3);
             // Different pivots on the same named layer must use each clip's own
             // geometry rather than copying another clip's sprite definition.
             layer(shared, "Face", 7, 42, 5 + float(ci), 4, 14, 17, faces[ci], false);
@@ -348,7 +355,8 @@ int testMsmImport(const std::filesystem::path& fixture) {
                 for (unsigned e = 0; e < c.smart[d].effects.size(); ++e) {
                     const auto& actual = c.smart[d].effects[e];
                     const auto& expected = catalogClip.smart[d].effects[e];
-                    check(actual.target == expected.target && actual.rangeStart == expected.rangeStart &&
+                    check(actual.target == expected.target &&
+                              actual.rangeStart == expected.rangeStart &&
                               actual.rangeEnd == expected.rangeEnd,
                           "Shared dial artwork order and intervals match across clips");
                 }
@@ -377,9 +385,10 @@ int testMsmImport(const std::filesystem::path& fixture) {
         write(switched, mag::exportMsm(sharedBin, dialEdited, {}, probe));
         auto switchedImport = mag::importMsm(switched, {}, probe);
         const auto& switchedClip = switchedImport.project.clips[0];
-        auto switchedFrame = mag::constrainedFrame(switchedClip.animation, 0,
-                                                   switchedClip.ik, switchedClip.smart);
-        check(switchedClip.animation.sprites[switchedFrame.sprites.back().sprite].name == "Face:face03",
+        auto switchedFrame =
+            mag::constrainedFrame(switchedClip.animation, 0, switchedClip.ik, switchedClip.smart);
+        check(switchedClip.animation.sprites[switchedFrame.sprites.back().sprite].name ==
+                  "Face:face03",
               "Native export supports switching to artwork originally used only by another clip");
         bool mismatch = false;
         try {

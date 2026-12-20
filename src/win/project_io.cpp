@@ -486,7 +486,8 @@ void openMsmPath(const fs::path& path, bool interactive) {
                           L"Recovered source parent links and pivots at 60 FPS.\n" +
                           std::to_wstring(imported.sampledKeys) + L" sampled transform keys → " +
                           std::to_wstring(imported.editableKeys) + L" editable transform keys.\n" +
-                          std::to_wstring(imported.sharedDials) + L" shared variant dial groups across clips (" +
+                          std::to_wstring(imported.sharedDials) +
+                          L" shared variant dial groups across clips (" +
                           std::to_wstring(imported.dials) + L" dial instances).\n" +
                           std::to_wstring(imported.ikTracks) +
                           L" inferred IK pin tracks (including Default pose).\n\n";

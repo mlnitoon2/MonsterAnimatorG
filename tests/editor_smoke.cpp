@@ -1654,14 +1654,16 @@ int smokeTest(HWND w, const fs::path& fixture) {
         dirty = false;
         openMsmPath(root / L"xml_bin" / L"shared.bin", false);
         if (project.clips.size() != 5 || smartControls().size() != 2 ||
-            smartControls()[0].name != "Face variants" || smartControls()[1].name != "Hand variants") {
+            smartControls()[0].name != "Face variants" ||
+            smartControls()[1].name != "Hand variants") {
             return 328;
         }
         switchClip(1);
-        if (smartControls().size() != 2 || std::abs(mag::smartValue(smartControls()[0], 0) - 1.0f/3) > 0.001f) {
+        if (smartControls().size() != 2 ||
+            std::abs(mag::smartValue(smartControls()[0], 0) - 1.0f / 3) > 0.001f) {
             return 329;
         }
-        auto preview = mag::constrainedFrame(model, 0, ikTracks, smartControls(), 0, 2.0f/3);
+        auto preview = mag::constrainedFrame(model, 0, ikTracks, smartControls(), 0, 2.0f / 3);
         if (model.sprites[preview.sprites.back().sprite].name != "Face:face03") {
             return 330;
         }
@@ -1678,12 +1680,14 @@ int smokeTest(HWND w, const fs::path& fixture) {
         openMsmPath(root / L"xml_bin" / L"baked.bin", false);
         auto body = std::find_if(model.bones.begin(), model.bones.end(),
                                  [](const auto& b) { return b.name == "body"; });
-        if (body == model.bones.end()) return 333;
+        if (body == model.bones.end()) {
+            return 333;
+        }
         auto bodyIndex = static_cast<unsigned>(body - model.bones.begin());
-        if (boneKeys[bodyIndex].size() != 2 || boneKeys[bodyIndex].curve(0).ease != mag::Ease::Bezier) {
+        if (boneKeys[bodyIndex].size() != 2 ||
+            boneKeys[bodyIndex].curve(0).ease != mag::Ease::Bezier) {
             return 334;
         }
-
     }
     return 0;
 }

@@ -859,72 +859,81 @@ static IKResult solveFrame(const Animation& a, const Frame& f, std::uint32_t tip
         auto m = world(a, f, root);
         const double det = m.a * m.d - m.b * m.c;
         check(std::abs(det) > 1e-10, "IK parent transform is singular");
-        const double wx = targetX-m.x, wy = targetY-m.y;
-        const double dx=(m.d*wx-m.c*wy)/det-q.x, dy=(-m.b*wx+m.a*wy)/det-q.y;
-        const double bx=e.x*q.scaleX, by=e.y*q.scaleY;
-        const double length=std::hypot(bx,by), distance=std::hypot(dx,dy);
-        check(length>1e-5, "IK bone must have nonzero length");
-        if (distance>1e-8) {
-            q.rotation=nearAngle(std::atan2(dy,dx)-std::atan2(by,bx),q.rotation);
+        const double wx = targetX - m.x, wy = targetY - m.y;
+        const double dx = (m.d * wx - m.c * wy) / det - q.x,
+                     dy = (-m.b * wx + m.a * wy) / det - q.y;
+        const double bx = e.x * q.scaleX, by = e.y * q.scaleY;
+        const double length = std::hypot(bx, by), distance = std::hypot(dx, dy);
+        check(length > 1e-5, "IK bone must have nonzero length");
+        if (distance > 1e-8) {
+            q.rotation = nearAngle(std::atan2(dy, dx) - std::atan2(by, bx), q.rotation);
         }
-        return {p,q,std::abs(distance-length)<1e-4};
+        return {p, q, std::abs(distance - length) < 1e-4};
     }
-    check(std::abs(p.scaleX)>0.00001f && std::abs(p.scaleY)>0.00001f,
+    check(std::abs(p.scaleX) > 0.00001f && std::abs(p.scaleY) > 0.00001f,
           "IK upper-bone scale must be nonzero");
     auto m = world(a, f, a.bones[root].parent);
     auto det = m.a * m.d - m.b * m.c;
     check(std::abs(det) > 1e-10, "IK parent transform is singular");
     double wx = targetX - m.x, wy = targetY - m.y;
     double x = (m.d * wx - m.c * wy) / det - p.x, y = (-m.b * wx + m.a * wy) / det - p.y;
-    if (p.scaleX<0 || std::abs(p.scaleX-p.scaleY)>=0.00001f) {
+    if (p.scaleX < 0 || std::abs(p.scaleX - p.scaleY) >= 0.00001f) {
         // For nonuniform or reflected upper scale, the usual cosine law
         // doesn't apply. Search the chosen bend branch in local coordinates,
         // then rotate the upper bone to aim the resulting endpoint.
-        const double bx=e.x*q.scaleX, by=e.y*q.scaleY;
-        check(std::hypot(q.x,q.y)>1e-5 && std::hypot(bx,by)>1e-5,
+        const double bx = e.x * q.scaleX, by = e.y * q.scaleY;
+        check(std::hypot(q.x, q.y) > 1e-5 && std::hypot(bx, by) > 1e-5,
               "IK bones must have nonzero lengths");
-        const double base=std::atan2(q.y,q.x)-std::atan2(by,bx);
-        const double distance=std::hypot(x,y);
-        const double pi=3.141592653589793;
-        const double sign=reverse?-1:1;
-        auto vector=[&](double t) {
-            const double angle=base+sign*t, c=std::cos(angle), s=std::sin(angle);
-            return std::pair{p.scaleX*(q.x+c*bx-s*by),p.scaleY*(q.y+s*bx+c*by)};
+        const double base = std::atan2(q.y, q.x) - std::atan2(by, bx);
+        const double distance = std::hypot(x, y);
+        const double pi = 3.141592653589793;
+        const double sign = reverse ? -1 : 1;
+        auto vector = [&](double t) {
+            const double angle = base + sign * t, c = std::cos(angle), s = std::sin(angle);
+            return std::pair{p.scaleX * (q.x + c * bx - s * by),
+                             p.scaleY * (q.y + s * bx + c * by)};
         };
-        auto error=[&](double t) {
-            auto [vx,vy]=vector(t);
-            return std::hypot(vx,vy)-distance;
+        auto error = [&](double t) {
+            auto [vx, vy] = vector(t);
+            return std::hypot(vx, vy) - distance;
         };
-        double best=0, bestError=std::abs(error(0));
-        double previous=error(0);
-        double preferred=std::abs(std::remainder(q.rotation-base,2*pi));
-        double closestRoot=std::numeric_limits<double>::infinity();
-        constexpr unsigned steps=96;
-        for (unsigned i=1;i<=steps;++i) {
-            const double t=pi*i/steps, err=error(t);
-            if (std::abs(err)<bestError) {best=t;bestError=std::abs(err);}
-            if ((previous<=0 && err>=0) || (previous>=0 && err<=0)) {
-                double lo=pi*(i-1)/steps, hi=t, left=previous;
-                for (unsigned k=0;k<32;++k) {
-                    double mid=(lo+hi)/2, value=error(mid);
-                    if ((left<=0 && value>=0) || (left>=0 && value<=0)) {hi=mid;}
-                    else {lo=mid;left=value;}
+        double best = 0, bestError = std::abs(error(0));
+        double previous = error(0);
+        double preferred = std::abs(std::remainder(q.rotation - base, 2 * pi));
+        double closestRoot = std::numeric_limits<double>::infinity();
+        constexpr unsigned steps = 96;
+        for (unsigned i = 1; i <= steps; ++i) {
+            const double t = pi * i / steps, err = error(t);
+            if (std::abs(err) < bestError) {
+                best = t;
+                bestError = std::abs(err);
+            }
+            if ((previous <= 0 && err >= 0) || (previous >= 0 && err <= 0)) {
+                double lo = pi * (i - 1) / steps, hi = t, left = previous;
+                for (unsigned k = 0; k < 32; ++k) {
+                    double mid = (lo + hi) / 2, value = error(mid);
+                    if ((left <= 0 && value >= 0) || (left >= 0 && value <= 0)) {
+                        hi = mid;
+                    } else {
+                        lo = mid;
+                        left = value;
+                    }
                 }
-                double rootAngle=(lo+hi)/2;
-                if (std::abs(rootAngle-preferred)<closestRoot) {
-                    closestRoot=std::abs(rootAngle-preferred);
-                    best=rootAngle;
-                    bestError=std::abs(error(best));
+                double rootAngle = (lo + hi) / 2;
+                if (std::abs(rootAngle - preferred) < closestRoot) {
+                    closestRoot = std::abs(rootAngle - preferred);
+                    best = rootAngle;
+                    bestError = std::abs(error(best));
                 }
             }
-            previous=err;
+            previous = err;
         }
-        auto [vx,vy]=vector(best);
-        q.rotation=nearAngle(base+sign*best,q.rotation);
-        if (distance>1e-8 && std::hypot(vx,vy)>1e-8) {
-            p.rotation=nearAngle(std::atan2(y,x)-std::atan2(vy,vx),p.rotation);
+        auto [vx, vy] = vector(best);
+        q.rotation = nearAngle(base + sign * best, q.rotation);
+        if (distance > 1e-8 && std::hypot(vx, vy) > 1e-8) {
+            p.rotation = nearAngle(std::atan2(y, x) - std::atan2(vy, vx), p.rotation);
         }
-        return {p,q,bestError<0.001};
+        return {p, q, bestError < 0.001};
     }
     double ax = q.x * p.scaleX, ay = q.y * p.scaleX, bx = e.x * q.scaleX * p.scaleX,
            by = e.y * q.scaleY * p.scaleX;
@@ -1006,10 +1015,14 @@ void applySmart(const Animation& a, Frame& f, const std::vector<SmartControl>& c
     std::vector<std::size_t> order;
     order.reserve(controls.size());
     for (std::size_t i = 0; i < controls.size(); ++i) {
-        if (values[i] == 0) { order.push_back(i); }
+        if (values[i] == 0) {
+            order.push_back(i);
+        }
     }
     for (std::size_t i = 0; i < controls.size(); ++i) {
-        if (values[i] != 0) { order.push_back(i); }
+        if (values[i] != 0) {
+            order.push_back(i);
+        }
     }
     for (auto i : order) {
         const auto& control = controls[i];

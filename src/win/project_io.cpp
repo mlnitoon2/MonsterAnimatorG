@@ -363,7 +363,8 @@ void appendClips() {
 }
 void openProjectPath(const fs::path& path) {
     auto ext = path.extension().wstring();
-    std::transform(ext.begin(), ext.end(), ext.begin(), [](wchar_t c) { return wchar_t(std::towlower(c)); });
+    std::transform(ext.begin(), ext.end(), ext.begin(),
+                   [](wchar_t c) { return wchar_t(std::towlower(c)); });
     if (ext == L".moho" || ext == L".mohoproj") {
         openMohoPath(path);
         return;
@@ -392,7 +393,11 @@ void openProjectPath(const fs::path& path) {
 }
 void importBin() {
     wchar_t path[32768]{};
-    if (!pick(path, L"Animation projects (*.bin;*.moho;*.mohoproj)\0*.bin;*.moho;*.mohoproj\0MonsterAnimatorG (*.bin)\0*.bin\0Moho (*.moho;*.mohoproj)\0*.moho;*.mohoproj\0\0", L"bin", false)) {
+    if (!pick(path,
+              L"Animation projects "
+              L"(*.bin;*.moho;*.mohoproj)\0*.bin;*.moho;*.mohoproj\0MonsterAnimatorG "
+              L"(*.bin)\0*.bin\0Moho (*.moho;*.mohoproj)\0*.moho;*.mohoproj\0\0",
+              L"bin", false)) {
         return;
     }
     openProjectPath(path);
@@ -423,9 +428,9 @@ void openMohoPath(const fs::path& path, bool interactive) {
         return mag::MohoImage{sheet.bitmap->GetWidth(), sheet.bitmap->GetHeight(),
                               std::move(sheet.pixels)};
     });
-    std::wstring report = L"Converted " + std::to_wstring(imported.images) + L" unique PNGs into one " +
-                          std::to_wstring(imported.atlas.width) + L" x " +
-                          std::to_wstring(imported.atlas.height) + L" atlas. Imported " +
+    std::wstring report = L"Converted " + std::to_wstring(imported.images) +
+                          L" unique PNGs into one " + std::to_wstring(imported.atlas.width) +
+                          L" x " + std::to_wstring(imported.atlas.height) + L" atlas. Imported " +
                           std::to_wstring(imported.smartActions) + L" editable dials.";
     const auto& main = imported.project.clips.front();
     const auto empty = std::count_if(main.smart.begin(), main.smart.end(),
@@ -435,8 +440,10 @@ void openMohoPath(const fs::path& path, bool interactive) {
     for (const auto& warning : imported.warnings) {
         report += L"- " + wide(warning) + L"\n";
     }
-    report += L"\nThe original Moho file and PNGs will not be changed. The packed atlas will be saved beside the Moho file. Save BIN after opening.\n\nContinue?";
-    if (interactive && MessageBoxW(mainWindow, report.c_str(), L"Moho import report", MB_OKCANCEL | MB_ICONINFORMATION) != IDOK) {
+    report += L"\nThe original Moho file and PNGs will not be changed. The packed atlas will be "
+              L"saved beside the Moho file. Save BIN after opening.\n\nContinue?";
+    if (interactive && MessageBoxW(mainWindow, report.c_str(), L"Moho import report",
+                                   MB_OKCANCEL | MB_ICONINFORMATION) != IDOK) {
         status(L"Moho import canceled.");
         return;
     }

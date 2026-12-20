@@ -153,25 +153,33 @@ namespace {
 std::unique_ptr<Bitmap> readAvifBitmap(const fs::path& path) {
     std::error_code ec;
     const auto size = fs::file_size(path, ec);
-    if (ec || !size || size > 128u * 1024u * 1024u)
+    if (ec || !size || size > 128u * 1024u * 1024u) {
         throw std::runtime_error("Could not read AVIF or file exceeds 128 MiB.");
+    }
     std::ifstream in(path, std::ios::binary);
     std::vector<std::uint8_t> bytes(static_cast<std::size_t>(size));
-    if (!in.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(size)))
+    if (!in.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(size))) {
         throw std::runtime_error("Could not read AVIF.");
-    std::unique_ptr<avifDecoder, decltype(&avifDecoderDestroy)> decoder(avifDecoderCreate(), avifDecoderDestroy);
-    std::unique_ptr<avifImage, decltype(&avifImageDestroy)> image(avifImageCreateEmpty(), avifImageDestroy);
-    if (!decoder || !image) throw std::runtime_error("Could not allocate AVIF decoder.");
+    }
+    std::unique_ptr<avifDecoder, decltype(&avifDecoderDestroy)> decoder(avifDecoderCreate(),
+                                                                        avifDecoderDestroy);
+    std::unique_ptr<avifImage, decltype(&avifImageDestroy)> image(avifImageCreateEmpty(),
+                                                                  avifImageDestroy);
+    if (!decoder || !image) {
+        throw std::runtime_error("Could not allocate AVIF decoder.");
+    }
     decoder->maxThreads = 2;
     decoder->imageDimensionLimit = 8192;
     decoder->imageSizeLimit = 8192u * 8192u;
     decoder->imageCountLimit = 1;
     auto result = avifDecoderReadMemory(decoder.get(), image.get(), bytes.data(), bytes.size());
-    if (result != AVIF_RESULT_OK)
+    if (result != AVIF_RESULT_OK) {
         throw std::runtime_error(std::string("AVIF decode failed: ") + avifResultToString(result));
+    }
     const auto w = image->width, h = image->height;
-    if (!w || !h || w > 8192 || h > 8192)
+    if (!w || !h || w > 8192 || h > 8192) {
         throw std::runtime_error("AVIF dimensions exceed MAG's 8192 px limit.");
+    }
     avifRGBImage rgb;
     avifRGBImageSetDefaults(&rgb, image.get());
     rgb.depth = 8;
@@ -181,17 +189,23 @@ std::unique_ptr<Bitmap> readAvifBitmap(const fs::path& path) {
     rgb.pixels = pixels.data();
     rgb.rowBytes = w * 4;
     result = avifImageYUVToRGB(image.get(), &rgb);
-    if (result != AVIF_RESULT_OK)
-        throw std::runtime_error(std::string("AVIF color conversion failed: ") + avifResultToString(result));
-    auto bitmap = std::make_unique<Bitmap>(static_cast<INT>(w), static_cast<INT>(h), PixelFormat32bppARGB);
+    if (result != AVIF_RESULT_OK) {
+        throw std::runtime_error(std::string("AVIF color conversion failed: ") +
+                                 avifResultToString(result));
+    }
+    auto bitmap =
+        std::make_unique<Bitmap>(static_cast<INT>(w), static_cast<INT>(h), PixelFormat32bppARGB);
     Rect rect(0, 0, static_cast<INT>(w), static_cast<INT>(h));
     BitmapData bits{};
     if (bitmap->GetLastStatus() != Ok ||
-        bitmap->LockBits(&rect, ImageLockModeWrite, PixelFormat32bppARGB, &bits) != Ok)
+        bitmap->LockBits(&rect, ImageLockModeWrite, PixelFormat32bppARGB, &bits) != Ok) {
         throw std::runtime_error("Could not allocate AVIF bitmap.");
-    for (UINT y = 0; y < h; ++y)
-        std::memcpy(static_cast<std::uint8_t*>(bits.Scan0) + static_cast<std::ptrdiff_t>(y) * bits.Stride,
+    }
+    for (UINT y = 0; y < h; ++y) {
+        std::memcpy(static_cast<std::uint8_t*>(bits.Scan0) +
+                        static_cast<std::ptrdiff_t>(y) * bits.Stride,
                     pixels.data() + std::size_t(y) * rgb.rowBytes, rgb.rowBytes);
+    }
     bitmap->UnlockBits(&bits);
     return bitmap;
 }
@@ -199,8 +213,13 @@ std::unique_ptr<Bitmap> readAvifBitmap(const fs::path& path) {
 Sheet readSheet(const fs::path& path) {
     Sheet s;
     auto extension = path.extension().wstring();
-    for (auto& c : extension) if (c >= L'A' && c <= L'Z') c += L'a' - L'A';
-    s.bitmap = extension == L".avif" ? readAvifBitmap(path) : std::make_unique<Bitmap>(path.c_str(), FALSE);
+    for (auto& c : extension) {
+        if (c >= L'A' && c <= L'Z') {
+            c += L'a' - L'A';
+        }
+    }
+    s.bitmap = extension == L".avif" ? readAvifBitmap(path)
+                                     : std::make_unique<Bitmap>(path.c_str(), FALSE);
     if (s.bitmap->GetLastStatus() != Ok) {
         throw std::runtime_error("Could not open sprite sheet.");
     }

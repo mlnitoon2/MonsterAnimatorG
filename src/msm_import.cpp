@@ -212,7 +212,9 @@ Raw parse(std::string_view bytes) {
                     }
                 } else {
                     out.tint |= color != 0xffffffffu;
-                    if (color != 0xffffffffu) l.colors.emplace_back(time, color);
+                    if (color != 0xffffffffu) {
+                        l.colors.emplace_back(time, color);
+                    }
                     const auto pm = r.mode();
                     const float x = r.f(), y = r.f();
                     const auto sm = r.mode();
@@ -299,7 +301,8 @@ fs::path resolve(const std::string& name, MsmAssetKind kind,
         }
     }
     // Steam XML often retains a .png path even after the actual atlas moved to AVIF.
-    if (preferAvif && kind == MsmAssetKind::Texture && lower(pathText(relative.extension())) == ".png") {
+    if (preferAvif && kind == MsmAssetKind::Texture &&
+        lower(pathText(relative.extension())) == ".png") {
         for (auto p : candidates) {
             p.replace_extension(".avif");
             if (regular(p)) {
@@ -509,16 +512,18 @@ SheetInfo readAtlas(const fs::path& xml, const fs::path& bin, const MsmOptions& 
             throw MsmAssetError(MsmAssetKind::Texture, image,
                                 "XML requires " + std::to_string(sheet.atlas.width) + " x " +
                                     std::to_string(sheet.atlas.height) + " px; selected image is " +
-                                    std::to_string(size.first) + " x " + std::to_string(size.second) +
-                                    " px.");
+                                    std::to_string(size.first) + " x " +
+                                    std::to_string(size.second) + " px.");
         }
     };
     try {
         probe(file);
     } catch (const MsmAssetError&) {
         // A damaged or wrong-sized AVIF should not block a valid original PNG.
-        if (options.textureOverrides.contains(image) || lower(pathText(file.extension())) != ".avif" ||
-            !lower(image).ends_with(".png")) throw;
+        if (options.textureOverrides.contains(image) ||
+            lower(pathText(file.extension())) != ".avif" || !lower(image).ends_with(".png")) {
+            throw;
+        }
         auto firstError = std::current_exception();
         try {
             auto png = resolve(image, MsmAssetKind::Texture, roots(bin, options.dataRoot, xml),
@@ -678,7 +683,9 @@ Clip convert(const RawClip& raw, const std::vector<SheetInfo>& sheets,
     for (std::size_t i = 0; i < n; ++i) {
         bone(bone, i);
     }
-    if (layerBones) *layerBones = order;
+    if (layerBones) {
+        *layerBones = order;
+    }
     struct Variant {
         unsigned sprite;
         Pose pose;
@@ -742,9 +749,12 @@ Clip convert(const RawClip& raw, const std::vector<SheetInfo>& sheets,
                     return spriteName(k.value) == name;
                 });
                 auto spelling = r.name;
-                if (original != l.names.end()) spelling = original->value;
-                else if (!l.names.empty() && lower(l.names.front().value).ends_with(".png")) {
-                    if (!lower(spelling).ends_with(".png")) spelling += ".png";
+                if (original != l.names.end()) {
+                    spelling = original->value;
+                } else if (!l.names.empty() && lower(l.names.front().value).ends_with(".png")) {
+                    if (!lower(spelling).ends_with(".png")) {
+                        spelling += ".png";
+                    }
                 } else if (lower(spelling).ends_with(".png")) {
                     spelling.resize(spelling.size() - 4);
                 }
@@ -855,29 +865,38 @@ MsmImport importMsm(const fs::path& path, const MsmOptions& options,
     auto poseIndex = ensureDefaultPose(result.project);
     auto& rest = result.project.clips[poseIndex].animation;
     std::set<std::string> used;
-    for (const auto& sp : rest.sprites) used.insert(sp.name);
+    for (const auto& sp : rest.sprites) {
+        used.insert(sp.name);
+    }
     // Include alternate artwork from matching layers in other clips, hidden at rest.
     // Do not conflate unrelated hierarchies that happen to reuse a layer name.
     for (const auto& c : result.project.clips) {
-        if (c.name == defaultPoseName) continue;
+        if (c.name == defaultPoseName) {
+            continue;
+        }
         const auto& other = c.animation;
         for (const auto& sp : other.sprites) {
             auto src = sp.bone;
             auto it = std::find_if(rest.bones.begin(), rest.bones.end(), [&](const auto& b) {
                 return src != noBone && b.name == other.bones[src].name;
             });
-            if (it == rest.bones.end()) continue;
+            if (it == rest.bones.end()) {
+                continue;
+            }
             auto dest = static_cast<unsigned>(it - rest.bones.begin());
             auto x = src, y = dest;
             while (x != noBone && y != noBone && other.bones[x].name == rest.bones[y].name) {
                 x = other.bones[x].parent;
                 y = rest.bones[y].parent;
             }
-            if (x != noBone || y != noBone) continue;
+            if (x != noBone || y != noBone) {
+                continue;
+            }
             auto exists = std::any_of(rest.sprites.begin(), rest.sprites.end(), [&](const auto& r) {
                 return r.bone == dest && r.atlas == sp.atlas && r.crop.x == sp.crop.x &&
-                    r.crop.y == sp.crop.y && r.crop.width == sp.crop.width &&
-                    r.crop.height == sp.crop.height && r.pivotX == sp.pivotX && r.pivotY == sp.pivotY;
+                       r.crop.y == sp.crop.y && r.crop.width == sp.crop.width &&
+                       r.crop.height == sp.crop.height && r.pivotX == sp.pivotX &&
+                       r.pivotY == sp.pivotY;
             });
             if (!exists && rest.sprites.size() < 10000) {
                 auto copy = sp;
@@ -913,34 +932,50 @@ namespace {
 struct MsmWriter {
     std::vector<std::uint8_t> bytes;
     void u(unsigned value) {
-        for (unsigned i = 0; i < 4; ++i) bytes.push_back(static_cast<std::uint8_t>(value >> (i * 8)));
+        for (unsigned i = 0; i < 4; ++i) {
+            bytes.push_back(static_cast<std::uint8_t>(value >> (i * 8)));
+        }
     }
-    void f(float value) { u(std::bit_cast<unsigned>(value)); }
+    void f(float value) {
+        u(std::bit_cast<unsigned>(value));
+    }
     void str(const std::string& value) {
         u(static_cast<unsigned>(value.size() + 1));
         bytes.insert(bytes.end(), value.begin(), value.end());
         bytes.push_back(0);
-        while (bytes.size() % 4) bytes.push_back(0);
+        while (bytes.size() % 4) {
+            bytes.push_back(0);
+        }
     }
     void copy(std::string_view source, std::size_t begin, std::size_t end) {
         bytes.insert(bytes.end(), source.begin() + begin, source.begin() + end);
     }
 };
 void exportCheck(bool ok, const std::string& message) {
-    if (!ok) throw std::runtime_error("MSM export: " + message);
+    if (!ok) {
+        throw std::runtime_error("MSM export: " + message);
+    }
 }
 bool sameSprite(const Sprite& a, const Sprite& b) {
-    return a.name == b.name && a.atlas == b.atlas && a.bone == b.bone &&
-           a.crop.x == b.crop.x && a.crop.y == b.crop.y && a.crop.width == b.crop.width &&
-           a.crop.height == b.crop.height && a.pivotX == b.pivotX && a.pivotY == b.pivotY;
+    return a.name == b.name && a.atlas == b.atlas && a.bone == b.bone && a.crop.x == b.crop.x &&
+           a.crop.y == b.crop.y && a.crop.width == b.crop.width && a.crop.height == b.crop.height &&
+           a.pivotX == b.pivotX && a.pivotY == b.pivotY;
 }
 bool sameFrame(const Frame& a, const Frame& b) {
-    if (a.bones.size() != b.bones.size() || a.sprites.size() != b.sprites.size()) return false;
-    for (std::size_t i = 0; i < a.bones.size(); ++i)
-        if (!same(a.bones[i], b.bones[i])) return false;
-    for (std::size_t i = 0; i < a.sprites.size(); ++i)
-        if (a.sprites[i].sprite != b.sprites[i].sprite || !same(a.sprites[i].pose, b.sprites[i].pose))
+    if (a.bones.size() != b.bones.size() || a.sprites.size() != b.sprites.size()) {
+        return false;
+    }
+    for (std::size_t i = 0; i < a.bones.size(); ++i) {
+        if (!same(a.bones[i], b.bones[i])) {
             return false;
+        }
+    }
+    for (std::size_t i = 0; i < a.sprites.size(); ++i) {
+        if (a.sprites[i].sprite != b.sprites[i].sprite ||
+            !same(a.sprites[i].pose, b.sprites[i].pose)) {
+            return false;
+        }
+    }
     return true;
 }
 struct NativePose {
@@ -975,7 +1010,8 @@ std::vector<std::uint8_t> exportMsm(const fs::path& original, const Project& pro
     out.copy(bytes, 0, raw.prefixEnd);
     std::size_t budget = 0, totalKeys = 0;
     for (const auto& native : raw.clips) {
-        auto label = uniqueClipName(sourceProject, native.name == defaultPoseName ? "Default" : native.name);
+        auto label =
+            uniqueClipName(sourceProject, native.name == defaultPoseName ? "Default" : native.name);
         auto found = std::find_if(project.clips.begin(), project.clips.end(),
                                   [&](const Clip& c) { return c.name == label; });
         exportCheck(found != project.clips.end(), "Missing original clip: " + label);
@@ -991,21 +1027,34 @@ std::vector<std::uint8_t> exportMsm(const fs::path& original, const Project& pro
         auto a = clip.animation;
         sourceProject.clips.push_back({label, {}});
         exportCheck(a.width == base.width && a.height == base.height &&
-                    a.bones.size() == base.bones.size() && a.sprites.size() == base.sprites.size() &&
-                    a.atlases.size() == base.atlases.size(), "Rig/stage structure changed in " + label);
-        for (std::size_t i = 0; i < a.atlases.size(); ++i)
+                        a.bones.size() == base.bones.size() &&
+                        a.sprites.size() == base.sprites.size() &&
+                        a.atlases.size() == base.atlases.size(),
+                    "Rig/stage structure changed in " + label);
+        for (std::size_t i = 0; i < a.atlases.size(); ++i) {
             exportCheck(a.atlases[i].path == base.atlases[i].path &&
-                        a.atlases[i].width == base.atlases[i].width &&
-                        a.atlases[i].height == base.atlases[i].height, "Atlas definition changed in " + label);
-        for (std::size_t i = 0; i < a.bones.size(); ++i)
-            exportCheck(a.bones[i].name == base.bones[i].name && a.bones[i].parent == base.bones[i].parent,
+                            a.atlases[i].width == base.atlases[i].width &&
+                            a.atlases[i].height == base.atlases[i].height,
+                        "Atlas definition changed in " + label);
+        }
+        for (std::size_t i = 0; i < a.bones.size(); ++i) {
+            exportCheck(a.bones[i].name == base.bones[i].name &&
+                            a.bones[i].parent == base.bones[i].parent,
                         "Layer hierarchy changed in " + label);
-        for (std::size_t i = 0; i < a.sprites.size(); ++i)
-            exportCheck(sameSprite(a.sprites[i], base.sprites[i]), "Sprite crop, pivot or binding changed in " + label);
+        }
+        for (std::size_t i = 0; i < a.sprites.size(); ++i) {
+            exportCheck(sameSprite(a.sprites[i], base.sprites[i]),
+                        "Sprite crop, pivot or binding changed in " + label);
+        }
         exportCheck(clip.meshes.empty(), "Mesh deformation cannot be represented in " + label);
-        exportCheck(!a.frames.empty() && a.frames.size() <= 100000, "Invalid frame count in " + label);
-        for (unsigned i = 0; i < a.boneKeys.size(); ++i) bakeTrack(a, {true, i}, a.boneKeys[i]);
-        for (unsigned i = 0; i < a.spriteKeys.size(); ++i) bakeTrack(a, {false, i}, a.spriteKeys[i]);
+        exportCheck(!a.frames.empty() && a.frames.size() <= 100000,
+                    "Invalid frame count in " + label);
+        for (unsigned i = 0; i < a.boneKeys.size(); ++i) {
+            bakeTrack(a, {true, i}, a.boneKeys[i]);
+        }
+        for (unsigned i = 0; i < a.spriteKeys.size(); ++i) {
+            bakeTrack(a, {false, i}, a.spriteKeys[i]);
+        }
         auto springs = evaluateSprings(a, clip.ik, clip.smart, clip.follows, clip.springs);
         for (std::size_t i = 0; i < a.frames.size(); ++i) {
             auto f = constrainedFrame(a, i, clip.ik, clip.smart, -1, 0, clip.follows);
@@ -1014,9 +1063,11 @@ std::vector<std::uint8_t> exportMsm(const fs::path& original, const Project& pro
         }
         const bool sameTiming = a.fps == base.fps && a.frames.size() == base.frames.size();
         bool unchanged = sameTiming && a.loop == base.loop;
-        if (unchanged)
-            for (std::size_t i = 0; i < a.frames.size() && unchanged; ++i)
+        if (unchanged) {
+            for (std::size_t i = 0; i < a.frames.size() && unchanged; ++i) {
                 unchanged = sameFrame(a.frames[i], base.frames[i]);
+            }
+        }
         if (unchanged) {
             out.copy(bytes, native.begin, native.byteEnd);
             continue;
@@ -1036,9 +1087,10 @@ std::vector<std::uint8_t> exportMsm(const fs::path& original, const Project& pro
             out.copy(bytes, loopWord + 4, native.headerEnd);
         }
         for (const auto& f : a.frames) {
-            for (std::size_t i = 1; i < f.sprites.size(); ++i)
+            for (std::size_t i = 1; i < f.sprites.size(); ++i) {
                 exportCheck(f.sprites[i - 1].sprite < f.sprites[i].sprite,
                             "Native draw order changed in " + label);
+            }
         }
         // One source layer can display only one atlas region at a time. Preserve
         // its original anchor, blending, source ID, and front-to-back order.
@@ -1048,8 +1100,11 @@ std::vector<std::uint8_t> exportMsm(const fs::path& original, const Project& pro
             auto parent = std::find_if(native.layers.begin(), native.layers.end(),
                                        [&](const Layer& p) { return p.id == layer.parent; });
             std::vector<unsigned> variants;
-            for (unsigned i = 0; i < a.sprites.size(); ++i)
-                if (a.sprites[i].bone == bi) variants.push_back(i);
+            for (unsigned i = 0; i < a.sprites.size(); ++i) {
+                if (a.sprites[i].bone == bi) {
+                    variants.push_back(i);
+                }
+            }
             auto nativeFrame = [&](const Frame& f, std::string previous) {
                 NativePose result;
                 result.bone = f.bones[bi];
@@ -1058,20 +1113,30 @@ std::vector<std::uint8_t> exportMsm(const fs::path& original, const Project& pro
                     result.bone.y += parent->py;
                 }
                 result.sprite = std::move(previous);
-                if (result.sprite.empty() && !layer.names.empty()) result.sprite = layer.names.front().value;
+                if (result.sprite.empty() && !layer.names.empty()) {
+                    result.sprite = layer.names.front().value;
+                }
                 bool visible = false;
                 for (const auto& entry : f.sprites) {
-                    if (a.sprites[entry.sprite].bone != bi || entry.pose.opacity <= 0) continue;
-                    exportCheck(!visible, "Multiple visible variants on layer " + layer.name + " in " + label);
+                    if (a.sprites[entry.sprite].bone != bi || entry.pose.opacity <= 0) {
+                        continue;
+                    }
+                    exportCheck(!visible, "Multiple visible variants on layer " + layer.name +
+                                              " in " + label);
                     visible = true;
                     auto expected = Pose{};
                     const auto& sheet = sheets[sourceIndex.at(layer.source)];
                     const auto& region = sheet.regions.at(spriteName(resources[entry.sprite]));
                     expected.scaleX = expected.scaleY = sheet.scale;
-                    if (region.rotated) expected.rotation = -std::numbers::pi_v<float> / 2;
+                    if (region.rotated) {
+                        expected.rotation = -std::numbers::pi_v<float> / 2;
+                    }
                     auto pose = entry.pose;
                     pose.opacity = 1;
-                    exportCheck(same(pose, expected), "Edit the layer bone rather than the individual sprite transform: " + layer.name);
+                    exportCheck(
+                        same(pose, expected),
+                        "Edit the layer bone rather than the individual sprite transform: " +
+                            layer.name);
                     result.sprite = resources[entry.sprite];
                     result.alpha = entry.pose.opacity * 100;
                 }
@@ -1081,16 +1146,24 @@ std::vector<std::uint8_t> exportMsm(const fs::path& original, const Project& pro
             bool layerUnchanged = sameTiming;
             if (layerUnchanged) {
                 for (std::size_t i = 0; i < a.frames.size() && layerUnchanged; ++i) {
-                    if (!same(a.frames[i].bones[bi], base.frames[i].bones[bi])) { layerUnchanged = false; break; }
+                    if (!same(a.frames[i].bones[bi], base.frames[i].bones[bi])) {
+                        layerUnchanged = false;
+                        break;
+                    }
                     for (auto id : variants) {
                         auto get = [&](const Frame& f) -> std::optional<Pose> {
                             auto it = std::find_if(f.sprites.begin(), f.sprites.end(),
                                                    [&](const auto& p) { return p.sprite == id; });
-                            if (it == f.sprites.end()) return {};
+                            if (it == f.sprites.end()) {
+                                return {};
+                            }
                             return it->pose;
                         };
                         auto x = get(a.frames[i]), y = get(base.frames[i]);
-                        if (bool(x) != bool(y) || (x && !same(*x, *y))) { layerUnchanged = false; break; }
+                        if (bool(x) != bool(y) || (x && !same(*x, *y))) {
+                            layerUnchanged = false;
+                            break;
+                        }
                     }
                 }
             }
@@ -1103,17 +1176,23 @@ std::vector<std::uint8_t> exportMsm(const fs::path& original, const Project& pro
             NativePose previous;
             for (std::size_t i = 0; i < a.frames.size(); ++i) {
                 // Native layers don't support per-frame draw-order edits or inherited opacity.
-                exportCheck(a.frames[i].bones[bi].opacity == 1, "Bone opacity is unsupported; edit sprite opacity instead.");
+                exportCheck(a.frames[i].bones[bi].opacity == 1,
+                            "Bone opacity is unsupported; edit sprite opacity instead.");
                 auto value = nativeFrame(a.frames[i], previous.sprite);
                 auto t = std::min(end, float(i) / a.fps);
-                if (i <= 1 || !sameNative(previous, value) || i + 1 == a.frames.size())
+                if (i <= 1 || !sameNative(previous, value) || i + 1 == a.frames.size()) {
                     keys[t] = {value, 0xffffffffu};
+                }
                 previous = std::move(value);
             }
             for (const auto& [time, color] : layer.colors) {
-                if (time <= 0 || time > end) continue;
+                if (time <= 0 || time > end) {
+                    continue;
+                }
                 auto it = keys.upper_bound(time);
-                if (it == keys.begin()) continue;
+                if (it == keys.begin()) {
+                    continue;
+                }
                 auto value = std::prev(it)->second.first;
                 auto [where, added] = keys.try_emplace(time, value, color);
                 where->second.second = color;
@@ -1130,18 +1209,25 @@ std::vector<std::uint8_t> exportMsm(const fs::path& original, const Project& pro
                 const auto& p = value.bone;
                 out.u(first ? 0 : color);
                 out.f(time);
-                if (!first) out.u(1);
-                out.f(p.x); out.f(p.y);
+                if (!first) {
+                    out.u(1);
+                }
+                out.f(p.x);
+                out.f(p.y);
                 out.u(1);
-                out.f(p.scaleX * 100); out.f(p.scaleY * 100);
+                out.f(p.scaleX * 100);
+                out.f(p.scaleY * 100);
                 out.u(1);
                 out.f(p.rotation * 180 / std::numbers::pi_v<float>);
                 out.u(1); // initial angle mode / delta opacity mode
                 out.f(value.alpha);
                 if (first || value.sprite != lastName) {
-                    out.u(1); out.str(value.sprite);
+                    out.u(1);
+                    out.str(value.sprite);
                 } else {
-                    out.u(255); out.u(1); out.u(0);
+                    out.u(255);
+                    out.u(1);
+                    out.u(0);
                 }
                 first = false;
                 lastName = value.sprite;
@@ -1151,7 +1237,8 @@ std::vector<std::uint8_t> exportMsm(const fs::path& original, const Project& pro
         exportCheck(out.bytes.size() <= maxInput, "Output exceeds supported file size.");
     }
     // Run the strict native parser against the exact bytes to be saved.
-    (void)parse(std::string_view(reinterpret_cast<const char*>(out.bytes.data()), out.bytes.size()));
+    (void)parse(
+        std::string_view(reinterpret_cast<const char*>(out.bytes.data()), out.bytes.size()));
     return out.bytes;
 }
 } // namespace mag

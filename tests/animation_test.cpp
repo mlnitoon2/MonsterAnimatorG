@@ -135,11 +135,16 @@ int main(int argc, char** argv) {
         mag::Animation rig;
         rig.width = rig.height = 100;
         rig.bones = {{"Body", mag::noBone}, {"Shadow", mag::noBone}, {"Ground shadow", 0}};
-        rig.sprites = {{"Free art", 0, mag::noBone}, {"Body", 0, 0}, {"SHADOW", 0, 1},
-                       {"drop shadow", 0, 0}, {"Ground shadow", 0, 2}};
+        rig.sprites = {{"Free art", 0, mag::noBone},
+                       {"Body", 0, 0},
+                       {"SHADOW", 0, 1},
+                       {"drop shadow", 0, 0},
+                       {"Ground shadow", 0, 2}};
         mag::Frame f;
         f.bones = {{20, 20}, {10, 70}, {10, 50}};
-        for (unsigned i = 0; i < rig.sprites.size(); ++i) f.sprites.push_back({i, {10, 15}});
+        for (unsigned i = 0; i < rig.sprites.size(); ++i) {
+            f.sprites.push_back({i, {10, 15}});
+        }
         mag::SmartControl dial;
         dial.name = mag::globalSquashName;
         dial.keys = {{0, mag::globalSquashValue(125)}};
@@ -151,7 +156,9 @@ int main(int argc, char** argv) {
             !near(f.bones[0].scaleY * f.sprites[3].pose.y, 15) ||
             !near(f.bones[0].scaleY * f.sprites[3].pose.scaleY, 1) ||
             !near(f.bones[0].scaleY * f.bones[2].y, 50) ||
-            !near(f.bones[0].scaleY * f.bones[2].scaleY, 1)) return 206;
+            !near(f.bones[0].scaleY * f.bones[2].scaleY, 1)) {
+            return 206;
+        }
     }
     // Global squash/stretch must preserve active world-space IK pins in both axes.
     {

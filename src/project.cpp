@@ -213,8 +213,13 @@ std::uint32_t defaultPoseSource(const Project& p) {
     }
     for (std::uint32_t i = 0; i < p.clips.size(); ++i) {
         auto name = p.clips[i].name;
-        for (auto& c : name) if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
-        if (name == "idle" && (!p.clips[i].animation.bones.empty() || !p.clips[i].animation.sprites.empty())) {
+        for (auto& c : name) {
+            if (c >= 'A' && c <= 'Z') {
+                c += 'a' - 'A';
+            }
+        }
+        if (name == "idle" &&
+            (!p.clips[i].animation.bones.empty() || !p.clips[i].animation.sprites.empty())) {
             return i;
         }
     }
@@ -1120,7 +1125,9 @@ void applyGlobalSquash(const Animation& a, Frame& f, const std::vector<SmartCont
     (void)follows; // All unbound sprites are exempt, whether or not they follow a bone.
     auto shadow = [](std::string name) {
         for (auto& ch : name) {
-            if (ch >= 'A' && ch <= 'Z') ch += 'a' - 'A';
+            if (ch >= 'A' && ch <= 'Z') {
+                ch += 'a' - 'A';
+            }
         }
         return name.find("shadow") != std::string::npos;
     };
@@ -1132,10 +1139,11 @@ void applyGlobalSquash(const Animation& a, Frame& f, const std::vector<SmartCont
     }
     for (const auto& sprite : a.sprites) {
         if (sprite.bone != noBone) {
-            if (shadow(sprite.name) || shadow(a.bones[sprite.bone].name))
+            if (shadow(sprite.name) || shadow(a.bones[sprite.bone].name)) {
                 hasShadow[sprite.bone] = true;
-            else
+            } else {
                 hasBody[sprite.bone] = true;
+            }
         }
     }
     for (std::size_t i = a.bones.size(); i-- > 0;) {
@@ -1153,7 +1161,9 @@ void applyGlobalSquash(const Animation& a, Frame& f, const std::vector<SmartCont
             break;
         }
     }
-    if (root == noBone) return;
+    if (root == noBone) {
+        return;
+    }
     const auto before = f;
     const float x = f.bones[root].x, y = f.bones[root].y;
     for (std::size_t i = 0; i < a.bones.size(); ++i) {
@@ -1168,8 +1178,12 @@ void applyGlobalSquash(const Animation& a, Frame& f, const std::vector<SmartCont
     auto compensate = [&](Pose& pose, std::uint32_t parent) {
         const auto newParent = world(a, f, parent);
         const auto det = newParent.a * newParent.d - newParent.b * newParent.c;
-        if (std::abs(det) < 1e-10) return;
-        const Mat inv{newParent.d / det, -newParent.b / det, -newParent.c / det,
+        if (std::abs(det) < 1e-10) {
+            return;
+        }
+        const Mat inv{newParent.d / det,
+                      -newParent.b / det,
+                      -newParent.c / det,
                       newParent.a / det,
                       (newParent.c * newParent.y - newParent.d * newParent.x) / det,
                       (newParent.b * newParent.x - newParent.a * newParent.y) / det};
@@ -1177,7 +1191,9 @@ void applyGlobalSquash(const Animation& a, Frame& f, const std::vector<SmartCont
         // MAG poses have no shear channel. Preserve the pivot and axis lengths;
         // a sheared, rotated shadow can only be approximated in this model.
         const auto sx = std::hypot(m.a, m.b);
-        if (sx < 1e-10) return;
+        if (sx < 1e-10) {
+            return;
+        }
         const auto sign = pose.scaleX < 0 ? -1.0 : 1.0;
         pose.x = static_cast<float>(m.x);
         pose.y = static_cast<float>(m.y);

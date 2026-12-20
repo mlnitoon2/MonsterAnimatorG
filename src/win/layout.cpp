@@ -494,7 +494,7 @@ void setupTooltips() {
         {ApplyStage,
          L"Apply stage width and height (1-8192 pixels); existing poses stay in place."},
         {ImportSheet, L"Import a PNG from any folder; exported path is gfx/<parent>/<filename>."},
-        {RelinkAtlas, L"Select a texture path and locate a replacement with matching dimensions."},
+        {RelinkAtlas, L"Select a texture and locate its PNG. If dimensions differ, resize the image or canvas in MAG."},
         {CropTool, L"Drag a rectangle on the sprite sheet to create a sprite."},
         {Recrop, L"Replace the selected sprite crop without changing its animation keys."},
         {BoneTool, L"Click successive points to extend a bone chain. Click an existing joint "

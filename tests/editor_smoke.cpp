@@ -1628,7 +1628,8 @@ int smokeTest(HWND w, const fs::path& fixture) {
         openMsmPath(root / L"xml_bin" / L"fixture.bin", false);
         if (!dirty || !currentBinPath.empty() || project.clips.size() != 3 ||
             model.bones.size() != 2 || model.bones[1].parent != 0 || model.frames.size() != 61 ||
-            sheets.size() != 1 || !sheets[0].bitmap || !boneKeys[1].contains(30) ||
+            sheets.size() != 1 || !sheets[0].bitmap || boneKeys[1].size() >= 6 ||
+            smartControls().size() != 1 ||
             std::abs(model.frames[30].bones[1].x - 10) > 0.001f || model.sprites.size() != 4) {
             return 323;
         }

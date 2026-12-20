@@ -13,6 +13,16 @@ MonsterAnimatorG (MAG) is a Windows animation editor for creating 2D monster and
 
 Keep the extracted files together. You don't need Roblox Studio to animate in MAG.
 
+## Import a Moho rig
+
+Choose **File → Import Moho project…** (or drop a modern `.moho` / `.mohoproj` file onto the editor). Extract the project and its external PNG sprites first, keeping them in the same project folder or a nearby `Sprites/` subfolder. MAG looks for exact local image paths and then unique matching PNG filenames; missing or ambiguous filenames are reported instead of being substituted silently.
+
+MAG flattens group and switch layers into normal editable sprites, preserves supported bone parenting, transforms, visibility, timing, two-link IK targets, the main animation and regular actions, and creates a separate one-frame default pose. Reused PNGs occupy just one crop in a single transparent atlas, written beside the original project as `<name>_MAG_atlas.png` (with a unique suffix if needed). The original project and sprites are not modified. Use **Save BIN** to save the converted project and keep the atlas with it.
+
+Smart-bone actions with supported effects become named, keyable 0–100% dials, including transform offsets and switch-layer visibility intervals. Opposite action directions are separate dials. MAG samples supported original driver rotations into dial keys in imported clips. A conversion report lists limitations before replacing the current workspace.
+
+This is a best-effort modern image-layer import, not a full Moho renderer: nonlinear smart-bone curves, overlapping/nested switch actions, masks, vectors, arbitrary meshes/flexi weights, advanced bone constraints, camera animation, 3D, physics and layer effects can differ or be unsupported. Verify the rig in Default pose, test dials, and check imported clips before exporting. Legacy text/binary Anime Studio formats and non-PNG image layers are not supported.
+
 ## Your first animation
 
 ### 1. Import your artwork

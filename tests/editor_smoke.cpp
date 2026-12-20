@@ -107,6 +107,33 @@ int smokeTest(HWND w, const fs::path& fixture) {
         return 100;
     }
     reset();
+    // Native Moho import uses the real PNG decoder, atlas writer and editor activation.
+    {
+        auto mohoFolder = folder / L"moho_import";
+        fs::create_directories(mohoFolder / L"Sprites");
+        fs::copy_file(sheet, mohoFolder / L"Sprites" / L"part.png", fs::copy_options::overwrite_existing);
+        auto moho = mohoFolder / L"fixture.mohoproj";
+        std::ofstream doc(moho, std::ios::binary | std::ios::trunc);
+        doc << R"JSON({"mime_type":"application/x-vnd.lm_mohodoc",
+            "project_data":{"width":200,"height":100,"start_frame":1,"end_frame":2,"fps":24},
+            "layers":[{"type":"GroupLayer","name":"Folder","layers":[
+              {"type":"ImageLayer","name":"One","image_path":"missing/part.png","width":0.04,"height":0.02},
+              {"type":"ImageLayer","name":"Two","image_path":"Sprites/part.png","width":0.04,"height":0.02}]}]})JSON";
+        doc.close();
+        openMohoPath(moho, false);
+        if (!dirty || !currentBinPath.empty() || model.atlases.size() != 1 ||
+            model.sprites.size() != 2 || project.clips.size() != 2 || sheets.size() != 1 ||
+            !sheets[0].bitmap || model.sprites[0].crop.x != model.sprites[1].crop.x ||
+            !fs::exists(resolveTexture(model.atlases[0].path))) {
+            return 303;
+        }
+        const auto converted = mag::decodeProject(mag::encodeProject(savedProject()));
+        if (converted.clips.front().animation.sprites.size() != 2 ||
+            converted.clips.back().name != mag::defaultPoseName) {
+            return 304;
+        }
+    }
+    reset();
     projectDirectory = folder;
     project = mag::importProject(fixture);
     activateClip(project.active);

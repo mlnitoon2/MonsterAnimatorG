@@ -129,6 +129,15 @@ fs::path resolveTexture(const std::string& name) {
     if (!nearby.empty()) {
         return nearby;
     }
+    // Imported Moho atlases are written beside their project. Moving the BIN and
+    // generated PNG together should work even without the original machine's registry.
+    auto filename = fs::path(wide(name)).filename();
+    if (!projectDirectory.empty() && filename.wstring().find(L"_MAG_atlas") != std::wstring::npos) {
+        auto beside = projectDirectory / filename;
+        if (fs::is_regular_file(beside, ec)) {
+            return beside;
+        }
+    }
     if (auto it = knownTextures.find(name);
         it != knownTextures.end() && fs::is_regular_file(it->second, ec)) {
         return it->second;

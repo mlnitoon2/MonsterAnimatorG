@@ -730,6 +730,9 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             case ImportBin:
                 importBin();
                 break;
+            case ImportMoho:
+                importMoho();
+                break;
             case ExportBin:
                 exportBin();
                 break;

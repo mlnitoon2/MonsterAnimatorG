@@ -149,9 +149,9 @@ int smokeTest(HWND w, const fs::path& fixture) {
         return 309;
     }
     auto smallPath = external.parent_path() / L"smaller.png";
-    Bitmap small(1, 1, PixelFormat32bppARGB);
-    small.SetPixel(0, 0, Color(255, 17, 42, 90));
-    if (small.Save(smallPath.c_str(), &png) != Ok) {
+    Bitmap smallerImage(1, 1, PixelFormat32bppARGB);
+    smallerImage.SetPixel(0, 0, Color(255, 17, 42, 90));
+    if (smallerImage.Save(smallPath.c_str(), &png) != Ok) {
         return 310;
     }
     auto padded = external.parent_path() / L"padded_repair.png";

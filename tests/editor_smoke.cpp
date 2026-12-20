@@ -23,7 +23,7 @@ void CALLBACK dismissTextureMismatch(HWND, UINT, UINT_PTR, DWORD) {
         GetWindowTextW(child, text, 256);
         std::wstring_view label(text);
         expected |= label.find(L"Required by the existing rig: 2 x 1 px") != label.npos;
-        actual |= label.find(L"Selected PNG: 8 x 4 px") != label.npos;
+        actual |= label.find(L"Selected image: 8 x 4 px") != label.npos;
     }
     mismatchDialogVerified =
         std::wstring_view(title) == L"Texture dimensions do not match" && expected && actual;
@@ -1579,6 +1579,46 @@ int smokeTest(HWND w, const fs::path& fixture) {
         if (atlasImage.Save(texture.c_str(), &png) != Ok) {
             return 322;
         }
+        // Original synthetic red/transparent image; no proprietary art or fixture.
+        const unsigned char avifBytes[] = {
+            0, 0, 0, 32, 102, 116, 121, 112, 97, 118, 105, 102, 0, 0, 0, 0, 97, 118, 105, 102,
+            109, 105, 102, 49, 109, 105, 97, 102, 77, 65, 49, 66, 0, 0, 1, 134, 109, 101, 116, 97,
+            0, 0, 0, 0, 0, 0, 0, 33, 104, 100, 108, 114, 0, 0, 0, 0, 0, 0, 0, 0,
+            112, 105, 99, 116, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            14, 112, 105, 116, 109, 0, 0, 0, 0, 0, 1, 0, 0, 0, 44, 105, 108, 111, 99, 0,
+            0, 0, 0, 68, 0, 0, 2, 0, 1, 0, 0, 0, 1, 0, 0, 1, 207, 0, 0, 0,
+            63, 0, 2, 0, 0, 0, 1, 0, 0, 1, 174, 0, 0, 0, 33, 0, 0, 0, 66, 105,
+            105, 110, 102, 0, 0, 0, 0, 0, 2, 0, 0, 0, 26, 105, 110, 102, 101, 2, 0, 0,
+            0, 0, 1, 0, 0, 97, 118, 48, 49, 67, 111, 108, 111, 114, 0, 0, 0, 0, 26, 105,
+            110, 102, 101, 2, 0, 0, 0, 0, 2, 0, 0, 97, 118, 48, 49, 65, 108, 112, 104, 97,
+            0, 0, 0, 0, 26, 105, 114, 101, 102, 0, 0, 0, 0, 0, 0, 0, 14, 97, 117, 120,
+            108, 0, 2, 0, 1, 0, 1, 0, 0, 0, 195, 105, 112, 114, 112, 0, 0, 0, 157, 105,
+            112, 99, 111, 0, 0, 0, 20, 105, 115, 112, 101, 0, 0, 0, 0, 0, 0, 0, 128, 0,
+            0, 0, 128, 0, 0, 0, 16, 112, 105, 120, 105, 0, 0, 0, 0, 3, 8, 8, 8, 0,
+            0, 0, 12, 97, 118, 49, 67, 129, 0, 12, 0, 0, 0, 0, 19, 99, 111, 108, 114, 110,
+            99, 108, 120, 0, 1, 0, 13, 0, 6, 128, 0, 0, 0, 14, 112, 105, 120, 105, 0, 0,
+            0, 0, 1, 8, 0, 0, 0, 12, 97, 118, 49, 67, 129, 0, 28, 0, 0, 0, 0, 56,
+            97, 117, 120, 67, 0, 0, 0, 0, 117, 114, 110, 58, 109, 112, 101, 103, 58, 109, 112, 101,
+            103, 66, 58, 99, 105, 99, 112, 58, 115, 121, 115, 116, 101, 109, 115, 58, 97, 117, 120, 105,
+            108, 105, 97, 114, 121, 58, 97, 108, 112, 104, 97, 0, 0, 0, 0, 30, 105, 112, 109, 97,
+            0, 0, 0, 0, 0, 0, 0, 2, 0, 1, 4, 1, 2, 131, 4, 0, 2, 4, 1, 5,
+            134, 7, 0, 0, 0, 104, 109, 100, 97, 116, 18, 0, 10, 6, 24, 25, 191, 255, 97, 80,
+            50, 21, 16, 96, 0, 0, 64, 180, 114, 45, 162, 200, 152, 32, 175, 70, 239, 30, 187, 104,
+            148, 83, 72, 18, 0, 10, 9, 24, 25, 191, 255, 104, 128, 134, 131, 66, 50, 48, 16, 129,
+            253, 253, 170, 64, 32, 130, 15, 144, 0, 0, 207, 204, 11, 216, 108, 228, 143, 90, 41, 1,
+            93, 37, 228, 34, 74, 5, 138, 153, 70, 23, 73, 222, 233, 128, 21, 102, 48, 208, 96, 146,
+            242, 92, 100, 128, 178, 176
+        };
+        auto avif = texture;
+        avif.replace_extension(L".avif");
+        {
+            std::ofstream f(avif, std::ios::binary);
+            f.write(reinterpret_cast<const char*>(avifBytes), sizeof avifBytes);
+        }
+        auto decodedAvif = readSheet(avif);
+        if (decodedAvif.bitmap->GetWidth() != 128 || decodedAvif.bitmap->GetHeight() != 128 ||
+            decodedAvif.pixels[4 * (32 + 64 * 128) + 3] < 250 ||
+            decodedAvif.pixels[4 * (96 + 64 * 128) + 3] > 5) return 326;
         dirty = false;
         openMsmPath(root / L"xml_bin" / L"fixture.bin", false);
         if (!dirty || !currentBinPath.empty() || project.clips.size() != 3 ||
@@ -1594,9 +1634,14 @@ int smokeTest(HWND w, const fs::path& fixture) {
         switchClip(0);
         if (model.bones.size() != 2 || model.frames.size() != 61 ||
             savedProject().textureSources.at("gfx/monsters/fixture.png") !=
-                utf8(fs::absolute(texture).wstring())) {
+                utf8(fs::absolute(avif).wstring())) {
             return 325;
         }
+        fs::remove(avif);
+        dirty = false;
+        openMsmPath(root / L"xml_bin" / L"fixture.bin", false);
+        if (savedProject().textureSources.at("gfx/monsters/fixture.png") !=
+            utf8(fs::absolute(texture).wstring())) return 327;
     }
     return 0;
 }

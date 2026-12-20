@@ -28,4 +28,8 @@ bool isMsmBin(const std::filesystem::path& path);
 // Only reads source files; the image callback probes the decoded texture dimensions.
 MsmImport importMsm(const std::filesystem::path& path, const MsmOptions& options,
                     const MsmImageSize& imageSize);
+// Export the original game's layer format using a matching original BIN as the
+// template. Does not write any files; unsupported structural edits are rejected.
+std::vector<std::uint8_t> exportMsm(const std::filesystem::path& original, const Project& project,
+                                    const MsmOptions& options, const MsmImageSize& imageSize);
 } // namespace mag

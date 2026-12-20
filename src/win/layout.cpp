@@ -413,6 +413,7 @@ void setupMenus() {
                        {LastOpened, L"Last opened..."},
                        {ExportBin, L"&Save BIN..."},
                        {ExportMA, L"Export to MA..."},
+                       {ExportMsm, L"Export My Singing Monsters BIN..."},
                        {0, L""},
                        {ImportSheet, L"Import &PNG..."},
                        {ImportMoho, L"Import Moho project..."},

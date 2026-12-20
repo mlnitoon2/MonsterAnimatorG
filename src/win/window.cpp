@@ -736,6 +736,9 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             case ImportMsm:
                 importMsm();
                 break;
+            case ExportMsm:
+                exportMsmBin();
+                break;
             case ExportBin:
                 exportBin();
                 break;

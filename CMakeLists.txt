@@ -28,6 +28,19 @@ target_include_directories(mag_format PUBLIC include)
 target_link_libraries(mag_format PRIVATE ${MAG_ZLIB})
 if(WIN32)
     include(FetchContent)
+    # Native AVIF decoding for MSM atlases, including transparent alpha.
+    # Static decode-only AOM; no Windows Store codec, NASM, or runtime DLL required.
+    set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+    set(AVIF_CODEC_AOM LOCAL CACHE STRING "" FORCE)
+    set(AVIF_CODEC_AOM_DECODE ON CACHE BOOL "" FORCE)
+    set(AVIF_CODEC_AOM_ENCODE OFF CACHE BOOL "" FORCE)
+    set(AVIF_LIBYUV OFF CACHE STRING "" FORCE)
+    set(AVIF_BUILD_APPS OFF CACHE BOOL "" FORCE)
+    set(AVIF_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    set(AOM_TARGET_CPU generic CACHE STRING "" FORCE)
+    FetchContent_Declare(libavif GIT_REPOSITORY https://github.com/AOMediaCodec/libavif.git
+        GIT_TAG 1aadfad932c98c069a1204261b1856f81f3bc199) # v1.3.0
+    FetchContent_MakeAvailable(libavif)
     FetchContent_Declare(stb GIT_REPOSITORY https://github.com/nothings/stb.git
         GIT_TAG f0569113c93ad095470c54bf34a17b36646bbbb5)
     FetchContent_MakeAvailable(stb)
@@ -64,7 +77,7 @@ if(WIN32)
         target_precompile_headers(MonsterAnimatorG PRIVATE
             "$<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT_SOURCE_DIR}/src/win/editor_internal.hpp>")
     endif()
-    target_link_libraries(MonsterAnimatorG PRIVATE mag_format mag_vorbis user32 gdi32 comdlg32 comctl32 gdiplus ole32 shell32 advapi32 winmm uxtheme dwmapi mfplat mfreadwrite mfuuid)
+    target_link_libraries(MonsterAnimatorG PRIVATE mag_format mag_vorbis avif user32 gdi32 comdlg32 comctl32 gdiplus ole32 shell32 advapi32 winmm uxtheme dwmapi mfplat mfreadwrite mfuuid)
     add_executable(MonsterAnimatorGUpdater WIN32 src/updater.cpp)
     target_compile_definitions(MonsterAnimatorGUpdater PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
     target_link_libraries(MonsterAnimatorGUpdater PRIVATE winhttp bcrypt user32 shell32)

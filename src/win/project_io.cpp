@@ -408,6 +408,8 @@ void importBin() {
     openProjectPath(path);
 }
 namespace {
+fs::path lastMsmTemplate;
+mag::MsmOptions lastMsmOptions;
 fs::path defaultMsmData() {
     return LR"(C:\Program Files (x86)\Steam\steamapps\common\My Singing Monsters\data)";
 }
@@ -456,7 +458,7 @@ void openMsmPath(const fs::path& path, bool interactive) {
             }
             auto message =
                 wide(e.what()) + L"\n\nSelect the matching " +
-                (e.kind == mag::MsmAssetKind::Xml ? L"XML resource" : L"PNG spritesheet") +
+                (e.kind == mag::MsmAssetKind::Xml ? L"XML resource" : L"AVIF or PNG spritesheet") +
                 L" manually? The original project will remain unchanged if you cancel.";
             if (MessageBoxW(mainWindow, message.c_str(), L"Locate MSM asset",
                             MB_OKCANCEL | MB_ICONWARNING) != IDOK) {
@@ -467,7 +469,7 @@ void openMsmPath(const fs::path& path, bool interactive) {
             const bool xml = e.kind == mag::MsmAssetKind::Xml;
             if (!pick(selected,
                       xml ? L"XML resource (*.xml)\0*.xml\0\0"
-                          : L"PNG spritesheet (*.png)\0*.png\0\0",
+                          : L"Spritesheet (*.avif;*.png)\0*.avif;*.png\0\0",
                       xml ? L"xml" : L"png", false)) {
                 status(L"MSM import canceled.");
                 return;
@@ -485,7 +487,7 @@ void openMsmPath(const fs::path& path, bool interactive) {
         report += L"- " + wide(warning) + L"\n";
     }
     report +=
-        L"\nThe game BIN, XML and textures are read-only. Save BIN to a new file.\n\nContinue?";
+        L"\nSave BIN creates an editable MAG project. Export My Singing Monsters BIN creates a separate native BIN using the original as a template.\n\nContinue?";
     if (interactive && MessageBoxW(mainWindow, report.c_str(), L"MSM import report",
                                    MB_OKCANCEL | MB_ICONINFORMATION) != IDOK) {
         status(L"MSM import canceled.");
@@ -501,6 +503,8 @@ void openMsmPath(const fs::path& path, bool interactive) {
     projectDirectory = input.parent_path();
     currentBinPath.clear();
     project = std::move(imported.project);
+    lastMsmTemplate = input;
+    lastMsmOptions = options;
     // Remember only in this project; opening a game file must not rewrite the game directory.
     for (const auto& [runtime, file] : project.textureSources) {
         localTextures[runtime] = fs::path(wide(file));
@@ -510,6 +514,75 @@ void openMsmPath(const fs::path& path, bool interactive) {
     refreshHistory();
     repaint();
     status(L"MSM BIN imported. Save BIN as a new MAG project.");
+}
+void exportMsmBin() {
+    wchar_t original[32768]{}, output[32768]{};
+    if (!lastMsmTemplate.empty()) {
+        const auto name = lastMsmTemplate.wstring();
+        if (name.size() < 32768) std::copy(name.begin(), name.end(), original);
+    }
+    if (MessageBoxW(mainWindow,
+                    L"Select the original MSM BIN as a template. Only existing clips and layer geometry are supported. "
+                    L"The default pose is editor-only. Export writes a new BIN; test it on a backup before using it in-game.",
+                    L"Export My Singing Monsters BIN", MB_OKCANCEL | MB_ICONINFORMATION) != IDOK ||
+        !pick(original, L"Original MSM BIN (*.bin)\0*.bin\0\0", L"bin", false)) return;
+    auto input = fs::absolute(fs::path(original)).lexically_normal();
+    auto options = lastMsmTemplate == input ? lastMsmOptions : mag::MsmOptions{};
+    options.dataRoot = defaultMsmData();
+    auto copy = savedProject();
+    for (const auto& [path, file] : copy.textureSources)
+        options.textureOverrides[path] = fs::path(wide(file));
+    std::vector<std::uint8_t> bytes;
+    std::map<fs::path, std::pair<unsigned, unsigned>> sizes;
+    status(L"Preparing native MSM BIN...");
+    for (;;) {
+        try {
+            bytes = mag::exportMsm(input, copy, options, [&](const fs::path& file) {
+                if (auto it = sizes.find(file); it != sizes.end()) return it->second;
+                auto sheet = readSheet(file);
+                return sizes[file] = {sheet.bitmap->GetWidth(), sheet.bitmap->GetHeight()};
+            });
+            break;
+        } catch (const mag::MsmAssetError& e) {
+            if (MessageBoxW(mainWindow, (wide(e.what()) + L"\n\nLocate the original source asset?").c_str(),
+                            L"Locate MSM asset", MB_OKCANCEL | MB_ICONWARNING) != IDOK) {
+                status(L"MSM export canceled.");
+                return;
+            }
+            wchar_t selected[32768]{};
+            const bool xml = e.kind == mag::MsmAssetKind::Xml;
+            if (!pick(selected, xml ? L"XML resource (*.xml)\0*.xml\0\0"
+                                    : L"Spritesheet (*.avif;*.png)\0*.avif;*.png\0\0",
+                      xml ? L"xml" : L"png", false)) {
+                status(L"MSM export canceled.");
+                return;
+            }
+            (xml ? options.xmlOverrides : options.textureOverrides)[e.reference] = fs::path(selected);
+        }
+    }
+    auto suggested = (input.stem().wstring() + L"_edited.bin");
+    if (suggested.size() < 32768) std::copy(suggested.begin(), suggested.end(), output);
+    if (!pick(output, L"Native MSM BIN (*.bin)\0*.bin\0\0", L"bin", true)) {
+        status(L"MSM export canceled.");
+        return;
+    }
+    auto target = fs::absolute(fs::path(output)).lexically_normal();
+    std::error_code ec;
+    if (fs::equivalent(input, target, ec) || _wcsicmp(input.c_str(), target.c_str()) == 0)
+        throw std::runtime_error("Choose a different output file to protect the original MSM BIN.");
+    // CREATE_NEW avoids overwriting any original game files, including other BINs.
+    auto handle = CreateFileW(target.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
+                              FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (handle == INVALID_HANDLE_VALUE)
+        throw std::runtime_error("Could not create output BIN. Choose a new filename.");
+    DWORD written = 0;
+    const auto success = WriteFile(handle, bytes.data(), static_cast<DWORD>(bytes.size()), &written, nullptr);
+    CloseHandle(handle);
+    if (!success || written != bytes.size()) {
+        DeleteFileW(target.c_str());
+        throw std::runtime_error("Could not finish writing native MSM BIN.");
+    }
+    status(L"Native MSM BIN exported. Original game files unchanged.");
 }
 void importMoho() {
     wchar_t path[32768]{};

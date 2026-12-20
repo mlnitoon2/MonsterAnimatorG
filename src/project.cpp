@@ -212,7 +212,9 @@ std::uint32_t defaultPoseSource(const Project& p) {
         }
     }
     for (std::uint32_t i = 0; i < p.clips.size(); ++i) {
-        if (p.clips[i].name == "idle") {
+        auto name = p.clips[i].name;
+        for (auto& c : name) if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+        if (name == "idle" && (!p.clips[i].animation.bones.empty() || !p.clips[i].animation.sprites.empty())) {
             return i;
         }
     }
@@ -1115,45 +1117,85 @@ void applyGlobalSquash(const Animation& a, Frame& f, const std::vector<SmartCont
     if (std::abs(factor - 1.0f) < 1e-6f) {
         return;
     }
-    auto freeSprite = [&](std::uint32_t id) {
-        return a.sprites[id].bone == noBone &&
-               std::none_of(follows.begin(), follows.end(), [&](const auto& follow) {
-                   return follow.sprite == a.sprites[id].name;
-               });
+    (void)follows; // All unbound sprites are exempt, whether or not they follow a bone.
+    auto shadow = [](std::string name) {
+        for (auto& ch : name) {
+            if (ch >= 'A' && ch <= 'Z') ch += 'a' - 'A';
+        }
+        return name.find("shadow") != std::string::npos;
     };
-    float x = a.width * 0.5f, y = a.height * 0.5f;
-    bool found = false;
+    // Shadow-only branches don't participate in the rig squash. A mixed branch
+    // remains deformable; compensate its shadow sprite in the parent's space.
+    std::vector<bool> hasShadow(a.bones.size()), hasBody(a.bones.size());
     for (std::size_t i = 0; i < a.bones.size(); ++i) {
-        if (a.bones[i].parent == noBone) {
-            x = f.bones[i].x;
-            y = f.bones[i].y;
-            found = true;
+        hasShadow[i] = shadow(a.bones[i].name);
+    }
+    for (const auto& sprite : a.sprites) {
+        if (sprite.bone != noBone) {
+            if (shadow(sprite.name) || shadow(a.bones[sprite.bone].name))
+                hasShadow[sprite.bone] = true;
+            else
+                hasBody[sprite.bone] = true;
+        }
+    }
+    for (std::size_t i = a.bones.size(); i-- > 0;) {
+        auto parent = a.bones[i].parent;
+        if (parent != noBone) {
+            hasShadow[parent] = hasShadow[parent] || hasShadow[i];
+            hasBody[parent] = hasBody[parent] || hasBody[i];
+        }
+    }
+    auto exempt = [&](std::size_t i) { return hasShadow[i] && !hasBody[i]; };
+    auto root = noBone;
+    for (std::uint32_t i = 0; i < a.bones.size(); ++i) {
+        if (a.bones[i].parent == noBone && !exempt(i)) {
+            root = i;
             break;
         }
     }
-    if (!found) {
-        for (const auto& entry : f.sprites) {
-            if (freeSprite(entry.sprite)) {
-                x = entry.pose.x;
-                y = entry.pose.y;
-                break;
-            }
+    if (root == noBone) return;
+    const auto before = f;
+    const float x = f.bones[root].x, y = f.bones[root].y;
+    for (std::size_t i = 0; i < a.bones.size(); ++i) {
+        if (a.bones[i].parent == noBone && !exempt(i)) {
+            auto& pose = f.bones[i];
+            pose.x = x + (pose.x - x) / factor;
+            pose.y = y + (pose.y - y) * factor;
+            pose.scaleX /= factor;
+            pose.scaleY *= factor;
         }
     }
-    auto apply = [&](Pose& pose) {
-        pose.x = x + (pose.x - x) / factor;
-        pose.y = y + (pose.y - y) * factor;
-        pose.scaleX /= factor;
-        pose.scaleY *= factor;
+    auto compensate = [&](Pose& pose, std::uint32_t parent) {
+        const auto newParent = world(a, f, parent);
+        const auto det = newParent.a * newParent.d - newParent.b * newParent.c;
+        if (std::abs(det) < 1e-10) return;
+        const Mat inv{newParent.d / det, -newParent.b / det, -newParent.c / det,
+                      newParent.a / det,
+                      (newParent.c * newParent.y - newParent.d * newParent.x) / det,
+                      (newParent.b * newParent.x - newParent.a * newParent.y) / det};
+        auto m = mul(mul(inv, world(a, before, parent)), local(pose));
+        // MAG poses have no shear channel. Preserve the pivot and axis lengths;
+        // a sheared, rotated shadow can only be approximated in this model.
+        const auto sx = std::hypot(m.a, m.b);
+        if (sx < 1e-10) return;
+        const auto sign = pose.scaleX < 0 ? -1.0 : 1.0;
+        pose.x = static_cast<float>(m.x);
+        pose.y = static_cast<float>(m.y);
+        pose.rotation = nearAngle(std::atan2(sign * m.b, sign * m.a), pose.rotation);
+        pose.scaleX = static_cast<float>(sign * sx);
+        pose.scaleY = static_cast<float>((m.a * m.d - m.b * m.c) / (sign * sx));
     };
     for (std::size_t i = 0; i < a.bones.size(); ++i) {
-        if (a.bones[i].parent == noBone) {
-            apply(f.bones[i]);
+        auto parent = a.bones[i].parent;
+        if (parent != noBone && exempt(i) && !exempt(parent)) {
+            compensate(f.bones[i], parent);
         }
     }
     for (auto& entry : f.sprites) {
-        if (freeSprite(entry.sprite)) {
-            apply(entry.pose);
+        const auto& sprite = a.sprites[entry.sprite];
+        if (sprite.bone != noBone && !exempt(sprite.bone) &&
+            (shadow(sprite.name) || shadow(a.bones[sprite.bone].name))) {
+            compensate(entry.pose, sprite.bone);
         }
     }
 }

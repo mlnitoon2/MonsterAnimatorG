@@ -292,7 +292,8 @@ enum Id {
     ExportMP4,
     ExportMedia,
     ImportMoho,
-    ImportMsm
+    ImportMsm,
+    ExportMsm
 };
 struct Sheet {
     std::unique_ptr<Bitmap> bitmap;
@@ -559,6 +560,7 @@ void openProjectPath(const fs::path& path);
 void importBin();
 void importMoho();
 void importMsm();
+void exportMsmBin();
 void openMsmPath(const fs::path& path, bool interactive = true);
 void openMohoPath(const fs::path& path, bool interactive = true);
 std::uint32_t number(int id, std::uint32_t limit);

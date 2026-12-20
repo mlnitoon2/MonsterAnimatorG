@@ -150,6 +150,39 @@ int testMsmImport(const std::filesystem::path& fixture) {
         check(result.project.clips[1].animation.frames.size() == 1 &&
                   result.project.clips[1].animation.bones.empty(),
               "empty clip preservation");
+        auto avif = png;
+        avif.replace_extension(".avif");
+        std::ofstream(avif).put('x');
+        auto avifProbe = [&](const fs::path& path) {
+            check(fs::equivalent(path, avif), "AVIF preferred over PNG");
+            return std::pair<unsigned, unsigned>{128, 128};
+        };
+        auto fromAvif = mag::importMsm(bin, {}, avifProbe);
+        check(fromAvif.project.textureSources.begin()->second.ends_with(".avif"), "AVIF source recorded");
+        auto fallback = mag::importMsm(bin, {}, [&](const fs::path& path) {
+            return path.extension() == ".avif" ? std::pair<unsigned, unsigned>{64, 64}
+                                               : probe(path);
+        });
+        check(fallback.project.textureSources.begin()->second.ends_with(".png"), "Invalid AVIF falls back to PNG");
+        fs::remove(avif);
+        check(mag::exportMsm(bin, result.project, {}, probe) == bytes, "Unedited native export is byte-identical");
+        auto edited = result.project;
+        auto& track = edited.clips[0].animation.boneKeys[1];
+        auto pose = *track.at(30);
+        pose.x += 25;
+        track[30] = pose;
+        auto out = root / "xml_bin" / "edited.bin";
+        write(out, mag::exportMsm(bin, edited, {}, probe));
+        auto reopened = mag::importMsm(out, {}, probe);
+        check(reopened.clips == 2 && std::abs(reopened.project.clips[0].animation.frames[30].bones[1].x - 35) < 0.001f,
+              "Native edited export round trip");
+        check(std::abs(reopened.project.clips[0].animation.frames.back().sprites.back().pose.opacity - 0.5f) < 0.001f,
+              "Native edited export keeps opacity");
+        edited.clips[0].animation.sprites[0].pivotX += 1;
+        bool invalidEdit = false;
+        try { (void)mag::exportMsm(bin, edited, {}, probe); }
+        catch (const std::runtime_error&) { invalidEdit = true; }
+        check(invalidEdit, "Reject incompatible rig edits");
         auto encoded = mag::encodeProject(result.project);
         auto decoded = mag::decodeProject(encoded);
         check(decoded.clips.size() == 3 && decoded.textureSources == result.project.textureSources,

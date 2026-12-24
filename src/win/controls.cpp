@@ -363,7 +363,7 @@ std::vector<mag::Target> selectedSpriteTargets() {
     auto list = GetDlgItem(mainWindow, SpriteList);
     const int primary = static_cast<int>(model.sprites.size()) - 1 - spriteIndex;
     if (SendMessageW(list, LB_GETCOUNT, 0, 0) == static_cast<LRESULT>(model.sprites.size()) &&
-        selection(SpriteList) == primary) {
+        SendMessageW(list, LB_GETSEL, primary, 0) > 0) {
         const auto count = SendMessageW(list, LB_GETSELCOUNT, 0, 0);
         if (count > 0) {
             std::vector<int> rows(static_cast<std::size_t>(count));

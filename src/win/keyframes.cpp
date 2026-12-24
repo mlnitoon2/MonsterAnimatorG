@@ -352,44 +352,70 @@ void pasteSelection() {
     status(L"Pasted keys and easing at the playhead.");
 }
 void duplicateSelected() {
-    if (spriteIndex < 0 || renameBone) {
+    const auto selected = selectedSpriteTargets();
+    if (selected.empty()) {
         return;
     }
-    const auto source = static_cast<std::uint32_t>(spriteIndex);
-    auto oldName = model.sprites[source].name;
-    std::optional<mag::MeshBinding> meshCopy;
-    std::optional<mag::FollowBinding> followCopy;
-    for (const auto& f : follows) {
-        if (f.sprite == oldName) {
-            followCopy = f;
-            break;
+    // Snapshot source indices before appending sprites. The list is displayed in reverse
+    // layer order, but all original indices remain stable as duplicates are appended.
+    std::vector<std::uint32_t> sources;
+    sources.reserve(selected.size());
+    for (const auto& target : selected) {
+        if (!target.bone && target.index < model.sprites.size() &&
+            std::find(sources.begin(), sources.end(), target.index) == sources.end()) {
+            sources.push_back(target.index);
         }
     }
-    for (const auto& m : meshes) {
-        if (m.sprite == oldName && mag::validMesh(model, m)) {
-            meshCopy = m;
-            break;
-        }
+    if (sources.empty()) {
+        return;
     }
     remember();
-    spriteIndex = static_cast<int>(mag::duplicateSprite(model, spriteKeys, source));
-    if (meshCopy) {
-        meshCopy->sprite = model.sprites[spriteIndex].name;
-        meshes.push_back(std::move(*meshCopy));
+    std::vector<std::uint32_t> copies;
+    copies.reserve(sources.size());
+    for (const auto source : sources) {
+        const auto oldName = model.sprites[source].name;
+        std::optional<mag::MeshBinding> meshCopy;
+        std::optional<mag::FollowBinding> followCopy;
+        for (const auto& f : follows) {
+            if (f.sprite == oldName) {
+                followCopy = f;
+                break;
+            }
+        }
+        for (const auto& m : meshes) {
+            if (m.sprite == oldName && mag::validMesh(model, m)) {
+                meshCopy = m;
+                break;
+            }
+        }
+        const auto duplicate = mag::duplicateSprite(model, spriteKeys, source);
+        copies.push_back(duplicate);
+        if (meshCopy) {
+            meshCopy->sprite = model.sprites[duplicate].name;
+            meshes.push_back(std::move(*meshCopy));
+        }
+        if (followCopy) {
+            followCopy->sprite = model.sprites[duplicate].name;
+            follows.push_back(*followCopy);
+        }
     }
-    if (followCopy) {
-        followCopy->sprite = model.sprites[spriteIndex].name;
-        follows.push_back(*followCopy);
-    }
+    spriteIndex = static_cast<int>(copies.back());
     renameBone = false;
     atlasIndex = model.sprites[spriteIndex].atlas;
     set(NameField, wide(model.sprites[spriteIndex].name));
     dirty = true;
     refreshLists();
+    // refreshLists() resets the Win32 multi-select list; restore the whole new group.
+    auto list = GetDlgItem(mainWindow, SpriteList);
+    for (const auto index : copies) {
+        const auto row = static_cast<int>(model.sprites.size() - 1 - index);
+        SendMessageW(list, LB_SETSEL, TRUE, row);
+    }
     refreshTimeline();
     scenePage = 1;
     relayout();
-    status(L"Sprite duplicated.");
+    status(copies.size() == 1 ? L"Sprite duplicated."
+                              : std::to_wstring(copies.size()) + L" sprites duplicated.");
 }
 void reorderSelected(bool forward, bool extreme) {
     if (spriteIndex < 0 || renameBone) {

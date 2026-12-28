@@ -446,17 +446,19 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                     const float width = float(atlasView.right - atlasView.left);
                     const float height = float(atlasView.bottom - atlasView.top);
                     if (base.Width > 0 && base.Height > 0) {
-                        atlasZoom.zoom = std::clamp(0.7f * std::min(
-                            width * sheet.width / (base.Width * c.width),
-                            height * sheet.height / (base.Height * c.height)), 0.5f, 8.0f);
-                        atlasZoom.x = (0.5f - (c.x + c.width * 0.5f) / sheet.width) *
-                                      base.Width * atlasZoom.zoom;
+                        atlasZoom.zoom = std::clamp(
+                            0.7f * std::min(width * sheet.width / (base.Width * c.width),
+                                            height * sheet.height / (base.Height * c.height)),
+                            0.5f, 8.0f);
+                        atlasZoom.x = (0.5f - (c.x + c.width * 0.5f) / sheet.width) * base.Width *
+                                      atlasZoom.zoom;
                         atlasZoom.y = (0.5f - (c.y + c.height * 0.5f) / sheet.height) *
                                       base.Height * atlasZoom.zoom;
                     }
                     SetFocus(w);
                     repaint();
-                    status(L"Drag edges or corners to resize. Drag elsewhere to redraw. Esc exits.");
+                    status(
+                        L"Drag edges or corners to resize. Drag elsewhere to redraw. Esc exits.");
                 }
                 break;
             case TrimExisting:

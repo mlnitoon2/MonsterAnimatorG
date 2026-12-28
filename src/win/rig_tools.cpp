@@ -83,16 +83,18 @@ std::optional<mag::Crop> resizedCrop() {
             size = static_cast<unsigned>(right) - pos;
             hit = true;
         } else if (std::abs(start - hi) <= 7) {
-            size = static_cast<unsigned>(std::clamp(right + delta, long(pos) + 1, long(limit))) - pos;
+            size =
+                static_cast<unsigned>(std::clamp(right + delta, long(pos) + 1, long(limit))) - pos;
             hit = true;
         }
         return true;
     };
     bool hit = false;
-    if (!resize(float(dragStart.x), float(dragEnd.x), r.X, r.Width / sheet.width,
-                sheet.width, c.x, c.width, hit) ||
-        !resize(float(dragStart.y), float(dragEnd.y), r.Y, r.Height / sheet.height,
-                sheet.height, c.y, c.height, hit) || !hit) {
+    if (!resize(float(dragStart.x), float(dragEnd.x), r.X, r.Width / sheet.width, sheet.width, c.x,
+                c.width, hit) ||
+        !resize(float(dragStart.y), float(dragEnd.y), r.Y, r.Height / sheet.height, sheet.height,
+                c.y, c.height, hit) ||
+        !hit) {
         return {};
     }
     return c;

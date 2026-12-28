@@ -408,7 +408,7 @@ void refreshSmartUI() {
         hint += L"Switch sprites in list order, top to bottom";
         break;
     default:
-        hint += L"Visibility changes across the dial";
+        hint += L"Add [Random] to dial name for one target per peak";
         break;
     }
     set(SmartHint, global ? L"Built-in track: animate the entire rig" : hint);

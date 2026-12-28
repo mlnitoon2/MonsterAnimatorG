@@ -1035,6 +1035,26 @@ float smartDriverValue(const Animation& a, const Frame& f, const SmartControl& c
                                                     : p.rotation;
     return std::clamp((channel - control.driverNeutral) / control.driverSpan, -1.0f, 1.0f);
 }
+// A pulse belongs to its peak key, including the approach and release.
+// Hash the timeline index directly so evaluation order and playback speed never matter.
+static std::size_t randomDialTarget(const SmartControl& dial, std::size_t frame, bool preview) {
+    auto next = dial.keys.upper_bound(frame);
+    auto seed = frame;
+    if (!preview) {
+        if (next != dial.keys.begin() && std::prev(next)->second == 1.0f) {
+            seed = std::prev(next)->first;
+        } else if (next != dial.keys.end() && next->second == 1.0f) {
+            seed = next->first;
+        } else if (next != dial.keys.begin()) {
+            seed = std::prev(next)->first;
+        }
+    }
+    auto x = static_cast<std::uint32_t>(seed) + 0x9e3779b9u;
+    x = (x ^ (x >> 16)) * 0x7feb352du;
+    x = (x ^ (x >> 15)) * 0x846ca68bu;
+    return (x ^ (x >> 16)) % dial.effects.size();
+}
+
 void applySmart(const Animation& a, Frame& f, const std::vector<SmartControl>& controls,
                 std::size_t frame, int previewControl, float previewValue) {
     // Sample all driver channels before applying effects, avoiding order-dependent feedback.
@@ -1064,9 +1084,15 @@ void applySmart(const Animation& a, Frame& f, const std::vector<SmartControl>& c
         if (isGlobalSquash(control)) {
             continue;
         }
-        for (const auto& effect : control.effects) {
+        const bool random = control.name.ends_with(" [Random]") && !control.effects.empty();
+        const auto selected = random ? randomDialTarget(control, frame,
+                                                        static_cast<int>(i) == previewControl)
+                                     : 0;
+        for (std::size_t j = 0; j < control.effects.size(); ++j) {
+            const auto& effect = control.effects[j];
+            const float amount = random && j != selected ? 0.0f : values[i];
             const float value = std::clamp(
-                values[i], effect.visibility == 0 && !control.driverBone.empty() ? -1.0f : 0.0f,
+                amount, effect.visibility == 0 && !control.driverBone.empty() ? -1.0f : 0.0f,
                 1.0f);
             if (value == 0 && effect.visibility == 0) {
                 continue;

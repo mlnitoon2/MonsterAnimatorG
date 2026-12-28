@@ -155,6 +155,10 @@ This is particularly useful for keeping a monster's feet on the ground while its
 
 Dials are sliders that control one or more parts of your character. They're useful for blinking, opening mouths, waving fins, moving a crank, or changing an expression.
 
+### Pick one random target per blink
+
+Select multiple sprites, choose **Hide sprite** or **Show sprite**, and name the dial `Blink [Random]`. The trailing space and bracketed suffix enable random selection. Key 0%, 100%, then 0%. The 100% key's frame picks one target for the approach, hold and release. Another 100% key makes a new draw, which can repeat. Scrubbing, replay and export use the same choices. For a full-strength blink on adjacent frames, leave the first key held until the next desired draw.
+
 ### Make a simple movement dial
 
 1. Select the sprite or bone you want to control.

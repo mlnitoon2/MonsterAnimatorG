@@ -50,6 +50,41 @@ static void testDefaultSprite() {
 
 int main(int argc, char** argv) {
     testDefaultSprite();
+    {
+        mag::Animation a;
+        mag::Frame base;
+        mag::SmartControl dial;
+        dial.name = "Blink [Random]";
+        dial.keys = {{0, 0}, {4, 1}, {8, 0}, {12, 1}};
+        for (unsigned i = 0; i < 9; ++i) {
+            mag::Sprite sprite;
+            sprite.name = std::to_string(i);
+            a.sprites.push_back(sprite);
+            base.sprites.push_back({i, {}});
+            mag::SmartEffect effect;
+            effect.target = sprite.name;
+            effect.visibility = 2;
+            dial.effects.push_back(effect);
+        }
+        auto pick = [&](int frame) {
+            auto f = base;
+            mag::applySmart(a, f, {dial}, frame);
+            int result = -1;
+            for (const auto& item : f.sprites) {
+                if (item.pose.opacity < 1) {
+                    if (result >= 0) {
+                        throw std::runtime_error("Multiple random targets");
+                    }
+                    result = static_cast<int>(item.sprite);
+                }
+            }
+            return result;
+        };
+        if (pick(0) != -1 || pick(4) < 0 || pick(2) != pick(4) || pick(6) != pick(4) ||
+            pick(8) != -1 || pick(12) != pick(20) || pick(12) == pick(4)) {
+            return 332;
+        }
+    }
     if (testMsmImport(argc > 1 ? std::filesystem::path(argv[1])
                                : std::filesystem::path("interop.bin"))) {
         return 1;

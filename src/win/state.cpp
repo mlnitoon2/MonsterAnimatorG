@@ -115,7 +115,8 @@ Shortcut shortcuts[] = {
      hot(VK_DOWN, HOTKEYF_CONTROL | HOTKEYF_SHIFT)},
     {ResetZoom, L"Fit views", hot('F'), hot('F')},
     {PrevFrame, L"Previous frame", hot(VK_LEFT), hot(VK_LEFT)},
-    {NextFrame, L"Next frame", hot(VK_RIGHT), hot(VK_RIGHT)}};
+    {NextFrame, L"Next frame", hot(VK_RIGHT), hot(VK_RIGHT)},
+    {GoToFrame, L"Go to frame", hot('G', HOTKEYF_CONTROL), hot('G', HOTKEYF_CONTROL)}};
 
 bool rigOffsets() {
     return SendDlgItemMessageW(mainWindow, GizmoMode, CB_GETCURSEL, 0, 0) == 3;

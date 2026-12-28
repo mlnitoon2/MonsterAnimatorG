@@ -48,6 +48,18 @@ void refreshInspector() {
     EnableWindow(GetDlgItem(mainWindow, ParticleSettings), target && target->bone && !playing);
     EnableWindow(GetDlgItem(mainWindow, SpringPhysics), target && target->bone && !playing);
     EnableWindow(GetDlgItem(mainWindow, SpriteTint), target && !target->bone && !playing);
+    bool canDeleteColor = false;
+    for (auto t : batch) {
+        auto it = model.tints.find(model.sprites[t.index].name);
+        if (it != model.tints.end() && it->second.contains(frameIndex)) {
+            canDeleteColor = true;
+            break;
+        }
+    }
+    EnableWindow(GetDlgItem(mainWindow, RemoveTint), !playing && canDeleteColor);
+    if (!target || target->bone) {
+        set(SpriteTint, L"Color...");
+    }
     if (target && !target->bone) {
         auto& name = model.sprites[target->index].name;
         auto rgb = mag::tintAt(model, name, frameIndex);
@@ -56,7 +68,11 @@ void refreshInspector() {
         swprintf_s(hex, L"%ls #%06X",
                    it != model.tints.end() && it->second.contains(frameIndex) ? L"Key" : L"Color",
                    unsigned(rgb));
-        set(SpriteTint, hex);
+        if (multi) {
+            set(SpriteTint, L"Color group...");
+        } else {
+            set(SpriteTint, hex);
+        }
     }
     if (target && target->bone) {
         set(ParticleSettings, model.emitters.contains(model.bones[target->index].name)
@@ -238,6 +254,10 @@ void refreshInspector() {
     EnableWindow(GetDlgItem(mainWindow, FollowAxis), canFollow);
     EnableWindow(GetDlgItem(mainWindow, FollowBind), canFollow && followChoice > 0);
     EnableWindow(GetDlgItem(mainWindow, FollowClear), hasFollow && !playing);
+    auto priorVariant = SendDlgItemMessageW(mainWindow, GroupSelect, CB_GETCURSEL, 0, 0);
+    auto priorIndex = priorVariant >= 0 && std::size_t(priorVariant) < groupVariants.size()
+                          ? groupVariants[priorVariant]
+                          : mag::noBone;
     groupVariants.clear();
     SendDlgItemMessageW(mainWindow, GroupSelect, CB_RESETCONTENT, 0, 0);
     if (spriteIndex >= 0) {
@@ -256,7 +276,13 @@ void refreshInspector() {
         }
     }
     if (!groupVariants.empty()) {
-        SendDlgItemMessageW(mainWindow, GroupSelect, CB_SETCURSEL, 0, 0);
+        auto choice = std::find(groupVariants.begin(), groupVariants.end(), priorIndex);
+        if (choice == groupVariants.end()) {
+            choice =
+                std::find(groupVariants.begin(), groupVariants.end(), std::uint32_t(spriteIndex));
+        }
+        SendDlgItemMessageW(mainWindow, GroupSelect, CB_SETCURSEL,
+                            choice == groupVariants.end() ? 0 : choice - groupVariants.begin(), 0);
     }
     EnableWindow(GetDlgItem(mainWindow, GroupApply), groupVariants.size() > 1 && !playing);
     const bool range = timelineContext && dopeFirstRow >= 0 && dopeLastRow >= 0;
@@ -282,10 +308,19 @@ void refreshInspector() {
 void refreshTicks() {
     SendDlgItemMessageW(mainWindow, Timeline, TBM_CLEARTICS, TRUE, 0);
     if (auto target = selectedTarget()) {
-        for (const auto& [index, pose] : track(*target)) {
-            if (index > 0 && index + 1 < model.frames.size()) {
-                SendDlgItemMessageW(mainWindow, Timeline, TBM_SETTIC, 0,
-                                    static_cast<LPARAM>(index));
+        auto mark = [&](const auto& keys) {
+            for (const auto& [index, value] : keys) {
+                if (index > 0 && index + 1 < model.frames.size()) {
+                    SendDlgItemMessageW(mainWindow, Timeline, TBM_SETTIC, 0,
+                                        static_cast<LPARAM>(index));
+                }
+            }
+        };
+        mark(track(*target));
+        if (!target->bone) {
+            auto it = model.tints.find(model.sprites[target->index].name);
+            if (it != model.tints.end()) {
+                mark(it->second);
             }
         }
     }
@@ -301,11 +336,13 @@ void showFrame() {
     static int lastShown = -1;
     syncTimelineScroll(frameIndex != lastShown);
     lastShown = frameIndex;
+    if (GetFocus() != GetDlgItem(mainWindow, FrameJump)) {
+        set(FrameJump, std::to_wstring(frameIndex + 1));
+    }
     set(FrameLabel,
         !project.clips.empty() && project.clips[project.active].name == mag::defaultPoseName
-            ? L"Default pose"
-            : L"Frame " + std::to_wstring(frameIndex + 1) + L" / " +
-                  std::to_wstring(model.frames.size()));
+            ? L"Rest pose"
+            : L"/ " + std::to_wstring(model.frames.size()));
     if (!playing) {
         refreshInspector();
     }

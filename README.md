@@ -307,3 +307,11 @@ imageLabel.ImageColor3 = Color3.fromRGB(rgb[1], rgb[2], rgb[3])
 ```
 
 Each particle slot is a separate sprite layer marked `"particle":true` with ordinary atlas crops, zIndex, world-space poses and transparency. Render once like any other sprite. No emitter simulation is required in Roblox. Sample particle keys discretely at the clip FPS to avoid interpolating across respawns. More particles increase JSON size and layer count.
+
+### Timeline and workspace shortcuts
+
+- Press **Ctrl+G** or click the current frame number. Type a one-based frame number and press **Enter** to jump or **Esc** to cancel. Change Go to frame under Edit → Keyboard shortcuts.
+- **Prev key** and **Next key** visit both pose and color keys on the selected sprite. Small color swatches below the pose diamonds mark independent color keys. The dark timeline slider also indicates key positions.
+- Select multiple sprites with Ctrl or Shift to set a shared color in one undoable edit. **Clear color key** removes only the selected sprites' color keys on this frame. **Effects → Key white** inserts white to end a tint without removing earlier keys.
+- Look for **FX** in the Bones list to find emitters. The Pose and Bones inspectors both provide particle and spring controls.
+- Press **Enter** to apply a sprite, bone or clip name, or BPM. Hiding tracks clears the timeline selection so edits cannot silently affect an invisible range.

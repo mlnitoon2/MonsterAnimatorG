@@ -48,7 +48,7 @@ COLORREF uiBackground() {
     return darkTheme ? RGB(29, 32, 39) : GetSysColor(COLOR_BTNFACE);
 }
 COLORREF uiText(bool enabled) {
-    return darkTheme ? (enabled ? RGB(226, 232, 240) : RGB(110, 120, 134))
+    return darkTheme ? (enabled ? RGB(226, 232, 240) : RGB(144, 154, 169))
                      : GetSysColor(enabled ? COLOR_BTNTEXT : COLOR_GRAYTEXT);
 }
 void paintControl(HDC dc, RECT r, const std::wstring& text, UINT state, bool checkbox,
@@ -60,8 +60,9 @@ void paintControl(HDC dc, RECT r, const std::wstring& text, UINT state, bool che
     if (darkTheme) {
         if (!checkbox) {
             bg = disabled            ? RGB(36, 40, 48)
-                 : active || primary ? RGB(33, 111, 125)
-                 : selected          ? RGB(47, 78, 90)
+                 : selected          ? RGB(28, 85, 96)
+                 : active && tab     ? RGB(36, 68, 80)
+                 : active || primary ? (hover ? RGB(33, 124, 135) : RGB(27, 102, 115))
                  : hover             ? RGB(58, 65, 77)
                  : tab               ? RGB(36, 40, 48)
                                      : RGB(43, 48, 58);
@@ -85,7 +86,7 @@ void paintControl(HDC dc, RECT r, const std::wstring& text, UINT state, bool che
     }
     if (tab && active) {
         RECT line{r.left, r.bottom - 2, r.right, r.bottom};
-        brush = CreateSolidBrush(RGB(91, 211, 219));
+        brush = CreateSolidBrush(darkTheme ? RGB(91, 211, 219) : RGB(12, 115, 128));
         FillRect(dc, &line, brush);
         DeleteObject(brush);
     }
@@ -109,7 +110,7 @@ void paintControl(HDC dc, RECT r, const std::wstring& text, UINT state, bool che
     DrawTextW(dc, text.c_str(), -1, &r,
               (checkbox ? DT_LEFT : DT_CENTER) | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS |
                   DT_NOPREFIX);
-    if ((state & ODS_FOCUS) && !tab) {
+    if ((state & ODS_FOCUS) && !(state & ODS_NOFOCUSRECT)) {
         InflateRect(&r, -2, -3);
         DrawFocusRect(dc, &r);
     }
@@ -170,6 +171,19 @@ LRESULT CALLBACK darkSliderProc(HWND w, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR
             LONG y = (r.top + r.bottom) / 2;
             fill({channel.left, y - 2, channel.right, y + 2}, RGB(53, 61, 74));
             fill({channel.left, y - 2, (thumb.left + thumb.right) / 2, y + 2}, RGB(49, 117, 132));
+            if (GetDlgCtrlID(w) == Timeline) {
+                auto count = SendMessageW(w, TBM_GETNUMTICS, 0, 0);
+                int stride = std::max(1, int(count) / std::max(1, int(r.right)));
+                auto tickBrush = CreateSolidBrush(RGB(241, 182, 92));
+                for (int i = 0; i < count - 2; i += stride) {
+                    auto x = LONG(SendMessageW(w, TBM_GETTICPOS, i, 0));
+                    if (x >= 0) {
+                        RECT mark{x - 1, y + 4, x + 1, y + 8};
+                        FillRect(dc, &mark, tickBrush);
+                    }
+                }
+                DeleteObject(tickBrush);
+            }
             InflateRect(&thumb, -2, -2);
             fill(thumb, IsWindowEnabled(w) ? RGB(100, 163, 174) : RGB(62, 70, 80));
         } else {
@@ -217,7 +231,7 @@ LRESULT CALLBACK darkSliderProc(HWND w, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR
 void applyTheme() {
     BOOL dark = darkTheme ? TRUE : FALSE;
     DwmSetWindowAttribute(mainWindow, 20, &dark, sizeof(dark));
-    for (int id = NewFile; id <= SquashSlider; ++id) {
+    for (int id = NewFile; id <= ExportMedia; ++id) {
         auto c = GetDlgItem(mainWindow, id);
         if (c) {
             SetWindowTheme(c, darkTheme ? L"DarkMode_Explorer" : L"Explorer", nullptr);
@@ -245,12 +259,19 @@ void refreshTabPaint() {
         }
     }
 }
+void updateCanvasTitle() {
+    const auto mode = SendDlgItemMessageW(mainWindow, GizmoMode, CB_GETCURSEL, 0, 0);
+    set(RigTitle, boneMode       ? (autoConnectBones() ? L"Add bones  /  Ctrl-click for a new root"
+                                                       : L"Add independent bones")
+                  : ikMode       ? L"IK  /  Place target"
+                  : rigOffsets() ? L"Rig offsets  /  Adjust joints and artwork"
+                  : mode == 4    ? L"Move  /  Shift locks the axis"
+                  : mode == 1    ? L"Rotate  /  Drag to turn"
+                  : mode == 2    ? L"Scale  /  Drag to resize"
+                                 : L"Pose  /  Drag limbs to rotate");
+}
 void repaint() {
-    set(RigTitle, boneMode ? (autoConnectBones() ? L"CANVAS / Add chain; Ctrl-click for new root"
-                                                 : L"CANVAS / Add independent bones")
-                  : ikMode ? L"CANVAS / Place IK target"
-                  : rigOffsets() ? L"RIG OFFSETS / Adjust joints and artwork"
-                                 : L"POSE / Drag limb to rotate; root to move");
+    updateCanvasTitle();
     if (playing || dragTarget || scrubbingTimeline || meshDrag >= 0 || footDrag >= 0) {
         InvalidateRect(mainWindow, &rigView, FALSE);
         InvalidateRect(mainWindow, &dopeView, FALSE);

@@ -1172,6 +1172,20 @@ void drawDope(Graphics& g) {
             g.FillPolygon(target.bone ? &bone : &sprite, diamond, 4);
         }
         if (!target.bone) {
+            // Color is an independent track. Keep its swatches below the pose diamonds.
+            if (auto tint = model.tints.find(model.sprites[target.index].name);
+                tint != model.tints.end()) {
+                Pen edge(Color(255, 156, 170, 184));
+                for (auto key = tint->second.lower_bound(dopeStart);
+                     key != tint->second.end() &&
+                     key->first < std::size_t(dopeStart + visibleSpan());
+                     ++key) {
+                    float px = x(int(key->first));
+                    SolidBrush swatch(Color(0xff000000u | key->second));
+                    g.FillRectangle(&swatch, px - 4.f, y + 15.f, 8.f, 4.f);
+                    g.DrawRectangle(&edge, px - 4.f, y + 15.f, 8.f, 4.f);
+                }
+            }
             for (const auto& m : meshes) {
                 if (m.sprite != model.sprites[target.index].name) {
                     continue;

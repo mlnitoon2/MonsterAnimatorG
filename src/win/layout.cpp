@@ -42,7 +42,9 @@ void layout(int w, int h) {
     };
     constexpr int margin = 10, top = 84;
     int side = std::clamp(w / 5, 282, 338), right = w - side - 8;
-    int timeline = std::clamp(timelineHeight, 145, std::max(145, h - top - 265));
+    // Leave room for the ruler, All row, one complete track, scrollbar and optional audio.
+    int minimum = wave.peaks.empty() ? 186 : 219;
+    int timeline = std::clamp(timelineHeight, minimum, std::max(minimum, h - top - 308));
     if (!dopeMode) {
         timeline = wave.peaks.empty() ? 105 : 139;
     }
@@ -58,7 +60,8 @@ void layout(int w, int h) {
         rx = bx + browser + 8;
         rw = workspace - browser - 8;
     }
-    int sceneReserve = scenePage == 1 ? 200 : 103;
+    // Heading, tabs, footer and at least one selectable list row.
+    int sceneReserve = scenePage == 1 ? 191 : 157;
     int sheetHeight = showSheet ? std::clamp((bottom - top) * 52 / 100, 85,
                                              std::max(85, bottom - top - sceneReserve))
                                 : 0;
@@ -78,6 +81,7 @@ void layout(int w, int h) {
     };
     tool(NewFile, 58);
     tool(ImportBin, 78);
+    tool(LastOpened, 94);
     tool(ExportBin, 82);
     x += 6;
     tool(ImportSheet, 88);
@@ -88,9 +92,10 @@ void layout(int w, int h) {
     x += 6;
     tool(Undo, 56);
     tool(Redo, 56);
+    x += 6;
     tool(ResetZoom, 72);
     tool(ShowSheet, 82);
-    tool(LastOpened, 114);
+
     p(ToolLabel, margin, 46, 40, 24);
     p(ClipSelect, 54, 44, 172, 240);
     p(GizmoMode, 240, 44, 102, 160);
@@ -104,13 +109,7 @@ void layout(int w, int h) {
     p(RigTitle, rx, top - 1, rw, 24);
     p(AtlasTitle, bx, top - 1, browser, 24);
     set(AtlasTitle, showSheet ? L"SPRITE SHEET" : L"SCENE");
-    set(RigTitle, boneMode ? (autoConnectBones() ? L"CANVAS / Add chain; Ctrl-click for new root"
-                                                 : L"CANVAS / Add independent bones")
-                  : ikMode ? L"CANVAS / Place IK target"
-                  : rigOffsets() ? L"RIG OFFSETS / Adjust joints and artwork"
-                  : SendDlgItemMessageW(mainWindow, GizmoMode, CB_GETCURSEL, 0, 0) == 4
-                      ? L"MOVE / Drag any joint or sprite; Shift locks axis"
-                      : L"POSE / Rotate limbs; choose Move to translate joints");
+    updateCanvasTitle();
     set(ShowSheet, showSheet ? L"Hide sheet" : L"Show sheet");
     int sy = top + 26 + sheetHeight + (showSheet ? 8 : 0), bw = (browser - 8) / 3;
     p(SceneTextures, bx, sy, bw, 26);
@@ -182,7 +181,12 @@ void layout(int w, int h) {
         twoFields(PosX, PosY, PosXLabel, PosYLabel);
         twoFields(Angle, Opacity, AngleLabel, OpacityLabel);
         twoFields(ScaleX, ScaleY, ScaleXLabel, ScaleYLabel);
-        pair(DeleteKey, renameBone ? ParticleSettings : SpriteTint);
+        pair(SetKey, DeleteKey);
+        if (renameBone) {
+            pair(ParticleSettings, SpringPhysics);
+        } else {
+            pair(SpriteTint, RemoveTint);
+        }
         lab(SquashLabel);
         one(SquashSlider);
         if (!renameBone) {
@@ -193,7 +197,7 @@ void layout(int w, int h) {
             y += 34;
             pair(HideKey, DuplicateSprite);
         } else {
-            pair(PinFoot, SpringPhysics);
+            one(PinFoot);
         }
         break;
     case 1: // Easing
@@ -275,6 +279,7 @@ void layout(int w, int h) {
         one(Recover);
         break;
     case 6: // Sprites
+        pair(SpriteTint, RemoveTint);
         lab(BindingLabel, 35);
         lab(QuickBindLabel);
         p(QuickBind, ix, y, iw - 81, 320);
@@ -307,7 +312,8 @@ void layout(int w, int h) {
         pair(ParentField, ReparentTool);
         one(ConnectRoots);
         lab(FootHint, 38);
-        pair(PinFoot, SpringPhysics);
+        pair(ParticleSettings, SpringPhysics);
+        one(PinFoot);
         pair(IKFlip, IKRelease);
         lab(LimitLabel);
         pair(RotationMin, RotationMax);
@@ -340,11 +346,15 @@ void layout(int w, int h) {
     };
     t(Play, 64);
     t(Stop, 46);
-    t(PrevKey, 58);
-    t(NextKey, 58);
-    t(DopeToggle, 72);
-    t(TimelineFit, 58);
-    int settingsX = tx + 8;
+    tx += 6;
+    t(PrevKey, 68);
+    t(NextKey, 68);
+    tx += 6;
+    t(DopeToggle, 92);
+    if (dopeMode) {
+        t(TimelineFit, 68);
+    }
+    int settingsX = std::max(tx + 8, right - 335);
     p(FramesLabel, settingsX, ty + 3, 45, 24);
     p(FrameCount, settingsX + 47, ty, 59, 28);
     p(FPSLabel, settingsX + 113, ty + 3, 30, 24);
@@ -352,16 +362,21 @@ void layout(int w, int h) {
     p(Apply, settingsX + 194, ty, 58, 28);
     p(ExtendTimeline, settingsX + 258, ty, 67, 28);
     int line = ty + 34;
-    p(CopyKey, margin, line, 65, 24);
-    p(CopyTrack, margin + 69, line, 77, 24);
-    p(PasteKeys, margin + 150, line, 56, 24);
-    p(DopeCopy, margin + 214, line, 81, 24);
-    p(DopePaste, margin + 299, line, 79, 24);
-    p(OnionPrev, margin + 385, line, 78, 24);
-    p(OnionNext, margin + 465, line, 77, 24);
-    p(OnionLabel, margin + 546, line + 2, 31, 20);
-    p(OnionStep, margin + 580, line, 42, 24);
-    p(FrameLabel, right - 147, line, 137, 24);
+    p(CopyKey, margin, line, 72, 24);
+    p(CopyTrack, margin + 76, line, 82, 24);
+    p(PasteKeys, margin + 162, line, 60, 24);
+    int ox = margin + 234;
+    if (dopeMode) {
+        p(DopeCopy, ox, line, 88, 24);
+        p(DopePaste, ox + 92, line, 88, 24);
+        ox += 192;
+    }
+    p(OnionPrev, ox, line, 71, 24);
+    p(OnionNext, ox + 74, line, 71, 24);
+    p(OnionLabel, ox + 148, line + 2, 33, 20);
+    p(OnionStep, ox + 182, line, 39, 24);
+    p(FrameJump, right - 145, line, 66, 24);
+    p(FrameLabel, right - 75, line + 2, 68, 22);
     int content = line + 29;
     int tail = h - 36;
     waveView = {};
@@ -444,12 +459,12 @@ void setupMenus() {
                        {DopePaste, L"Paste timeline selection"},
                        {ShortcutSettings, L"Keyboard shortcuts..."}});
     section(L"&Animation", {{Play, L"Play / pause"},
-
                             {Stop, L"Stop"},
                             {0, L""},
                             {PlaceTool, L"Pose tool"},
                             {PrevFrame, L"Previous frame"},
                             {NextFrame, L"Next frame"},
+                            {GoToFrame, L"Go to frame..."},
                             {0, L""},
                             {ExtendTimeline, L"Add one second"},
                             {Apply, L"Apply timeline settings"},
@@ -467,6 +482,7 @@ void setupMenus() {
                           {SpringPhysics, L"Spring physics..."},
                           {0, L""},
                           {SpriteTint, L"Set sprite color..."},
+                          {ResetTint, L"Key white (reset tint)"},
                           {RemoveTint, L"Delete color key"}});
     section(L"&Assets", {{ImportSheet, L"Import PNG from any folder..."},
                          {RelinkAtlas, L"Relink selected texture..."},
@@ -523,6 +539,13 @@ void setupTooltips() {
         {LayerBack, L"Move sprite one layer backward (Ctrl+Down)."},
         {DeleteObjectTool,
          L"Delete selected sprite or bone. Delete on the timeline removes keys instead."},
+        {FrameJump, L"Enter jumps to this frame. Escape cancels."},
+        {ParticleSettings,
+         L"Emit copies of a sprite from this bone. Hidden source sprites work too."},
+        {SpriteTint, L"Key the color of all selected sprites. White preserves original colors."},
+        {RemoveTint, L"Delete color keys at this frame without changing pose keys."},
+        {PrevKey, L"Previous pose or color key."},
+        {NextKey, L"Next pose or color key."},
         {DeleteKey, L"Delete timeline selection or current animation key (Shift+Delete)."},
         {ExtendTimeline, L"Add one second of frames and move the playhead to the end."},
         {Apply, L"Apply total frames and FPS. Enter also applies these fields."},
@@ -823,7 +846,7 @@ void createUI() {
     button(ExportMedia, L"Export...");
     add(RecentSelect, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL);
     button(OpenRecent, L"Open recent");
-    button(LastOpened, L"Last opened");
+    button(LastOpened, L"Recent...");
     refreshRecent();
     button(Recrop, L"Edit crop");
     label(BoundsLabel, L"Bounds X / Y, width / height (pivot-local)");
@@ -904,7 +927,8 @@ void createUI() {
     button(Attach, L"Bind / unbind");
     label(BindingLabel, L"");
     label(TimelineLabel, L"TIMELINE");
-    label(FrameLabel, L"Frame 1 / 1");
+    edit(FrameJump, L"1", true);
+    label(FrameLabel, L"/ 1");
     add(Timeline, TRACKBAR_CLASSW, L"", WS_TABSTOP | TBS_HORZ);
     label(FramesLabel, L"Frames");
     edit(FrameCount, L"1", true);
@@ -924,6 +948,7 @@ void createUI() {
     button(SetKey, L"Set key");
     button(ParticleSettings, L"Particles...");
     button(SpriteTint, L"Color...");
+    button(RemoveTint, L"Clear color key");
     button(SpringPhysics, L"Spring...");
     button(DeleteKey, L"Delete key");
     button(HideKey, L"Hide sprite");

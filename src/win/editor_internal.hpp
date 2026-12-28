@@ -288,6 +288,8 @@ enum Id {
     SquashSlider,
     CheckUpdates,
     CleanBakedKeys,
+    FrameJump,
+    ResetTint,
     ParticleSettings,
     SpriteTint,
     RemoveTint,
@@ -296,7 +298,8 @@ enum Id {
     ExportMedia,
     ImportMoho,
     ImportMsm,
-    ExportMsm
+    ExportMsm,
+    GoToFrame
 };
 struct Sheet {
     std::unique_ptr<Bitmap> bitmap;
@@ -438,7 +441,7 @@ extern int graphHandle;
 extern GraphMap dragGraph;
 extern mag::Curve graphOriginal;
 extern bool graphChanged;
-extern Shortcut shortcuts[22];
+extern Shortcut shortcuts[23];
 
 void enterPoseMode();
 mag::Frame previewFrame(std::size_t frame);
@@ -521,6 +524,7 @@ void clearSmartPreview();
 mag::Frame smartPreviewFrame(std::size_t frame);
 void refreshTicks();
 void enterPoseMode();
+void updateCanvasTitle();
 void showFrame();
 void pausePlayback();
 void startPlayback();

@@ -179,6 +179,21 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
                 SendMessageW(GetFocus(), EM_SETSEL, 0, -1);
                 continue;
             }
+            if (GetDlgCtrlID(GetFocus()) == FrameJump &&
+                (msg.wParam == VK_RETURN || msg.wParam == VK_ESCAPE)) {
+                BOOL ok = FALSE;
+                auto number = GetDlgItemInt(w, FrameJump, &ok, FALSE);
+                SetFocus(w);
+                if (msg.wParam == VK_RETURN && ok && number && number <= model.frames.size()) {
+                    pausePlayback();
+                    clearTimelineSelection();
+                    frameIndex = int(number - 1);
+                    showFrame();
+                } else if (msg.wParam == VK_RETURN) {
+                    status(L"Enter a frame number within the clip.");
+                }
+                continue;
+            }
             if (msg.wParam == VK_ESCAPE &&
                 (footDrag >= 0 || meshDrag >= 0 || graphHandle || dragTarget || dragging ||
                  panning || dopeDrag || splitting || scrubbingTimeline)) {
@@ -203,7 +218,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
                     SetFocus(w); // EN_KILLFOCUS commits an edited value automatically.
                     continue;
                 }
-                int command = id == FrameCount || id == FPS ? Apply
+                int command = id == NameField                 ? Rename
+                              : id == ClipName                ? RenameClip
+                              : id == Tempo                   ? ApplyTempo
+                              : id == FrameCount || id == FPS ? Apply
                               : id == BezierX1 || id == BezierY1 || id == BezierX2 || id == BezierY2
                                   ? ApplyCurve
                               : id == CanvasW || id == CanvasH ? ApplyStage

@@ -533,20 +533,31 @@ void seekKey(bool forward) {
     if (!target) {
         return;
     }
-    const auto& keys = track(*target);
-    if (forward) {
-        auto it = keys.upper_bound(frameIndex);
-        if (it == keys.end()) {
-            return;
+    int destination = forward ? int(model.frames.size()) : -1;
+    auto consider = [&](const auto& keys) {
+        if (forward) {
+            auto it = keys.upper_bound(frameIndex);
+            if (it != keys.end()) {
+                destination = std::min(destination, int(it->first));
+            }
+        } else {
+            auto it = keys.lower_bound(frameIndex);
+            if (it != keys.begin()) {
+                destination = std::max(destination, int(std::prev(it)->first));
+            }
         }
-        frameIndex = static_cast<int>(it->first);
-    } else {
-        auto it = keys.lower_bound(frameIndex);
-        if (it == keys.begin()) {
-            return;
+    };
+    consider(track(*target));
+    if (!target->bone) {
+        auto it = model.tints.find(model.sprites[target->index].name);
+        if (it != model.tints.end()) {
+            consider(it->second);
         }
-        frameIndex = static_cast<int>(std::prev(it)->first);
     }
+    if (destination < 0 || destination >= int(model.frames.size())) {
+        return;
+    }
+    frameIndex = destination;
     clearTimelineSelection();
     showFrame();
 }

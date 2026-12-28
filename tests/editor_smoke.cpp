@@ -707,13 +707,16 @@ int smokeTest(HWND w, const fs::path& fixture) {
                 atlasView.bottom - atlasView.top < 85 || dopeView.top < rigView.bottom) {
                 return 81;
             }
-            for (int id : {FrameCount, FPS, Apply, ExtendTimeline}) {
+            for (int id : {FrameCount, FPS, Apply, ExtendTimeline, FrameJump}) {
                 if (!(GetWindowLongPtrW(GetDlgItem(w, id), GWL_STYLE) & WS_VISIBLE)) {
                     return 127;
                 }
             }
             if (!(GetWindowLongPtrW(GetDlgItem(w, PanelPose), GWL_STYLE) & WS_VISIBLE)) {
                 return 82;
+            }
+            if (page == 0 && !(GetWindowLongPtrW(GetDlgItem(w, SetKey), GWL_STYLE) & WS_VISIBLE)) {
+                return 271;
             }
             if (page == 0 && !(GetWindowLongPtrW(GetDlgItem(w, PosX), GWL_STYLE) & WS_VISIBLE)) {
                 return 83;
@@ -731,6 +734,16 @@ int smokeTest(HWND w, const fs::path& fixture) {
             }
         }
     }
+    scenePage = 1;
+    timelineHeight = 390;
+    layout(1120, 680);
+    RECT listRect{}, frontRect{};
+    GetWindowRect(GetDlgItem(w, SpriteList), &listRect);
+    GetWindowRect(GetDlgItem(w, LayerFront), &frontRect);
+    if (listRect.bottom > frontRect.top) {
+        return 272;
+    }
+    timelineHeight = 232;
     reset();
     if (model.frames.size() != 60 || model.fps != 24) {
         return 128;
@@ -815,6 +828,26 @@ int smokeTest(HWND w, const fs::path& fixture) {
     frameIndex = 30;
     boneIndex = 0;
     renameBone = true;
+    refreshTimeline();
+    spriteIndex = 0;
+    renameBone = false;
+    model.tints["artwork"][12] = 0x112233;
+    frameIndex = 1;
+    seekKey(true);
+    if (frameIndex != 12 || textOf(FrameJump) != L"13") {
+        return 273;
+    }
+    editFX(ResetTint);
+    if (model.tints.at("artwork").at(12) != 0xffffff) {
+        return 274;
+    }
+    editFX(RemoveTint);
+    if (model.tints.contains("artwork")) {
+        return 275;
+    }
+    frameIndex = 30;
+    renameBone = true;
+    spriteIndex = -1;
     refreshTimeline();
     auto base = model.frames[0].bones[0];
     auto childBefore = worldBones(model.frames[30])[2];

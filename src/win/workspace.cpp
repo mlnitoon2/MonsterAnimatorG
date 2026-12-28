@@ -207,8 +207,7 @@ void reset() {
     meshDrag = meshVertex = -1;
     SendDlgItemMessageW(mainWindow, MeshEdit, CB_SETCURSEL, 0, 0);
     dopeScroll = 0;
-    timelineContext = false;
-    dopeFirstRow = dopeLastRow = -1;
+    clearTimelineSelection();
     dopeClipboard.clear();
     keyClipboard.clear();
     ikMode = false;

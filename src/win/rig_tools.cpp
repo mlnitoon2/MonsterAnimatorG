@@ -279,8 +279,8 @@ INT_PTR CALLBACK particleDialog(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         }
         SendDlgItemMessageW(w, preset, CB_SETCURSEL, o->exists ? 5 : 0, 0);
         SendDlgItemMessageW(w, source, CB_SETCURSEL, o->sprite, 0);
-        control(L"STATIC", L"Motion", 0, 10, 59, 125, 13, -1);
-        control(L"STATIC", L"Appearance", 0, 158, 59, 125, 13, -1);
+        control(L"STATIC", L"Emission", 0, 10, 59, 125, 13, -1);
+        control(L"STATIC", L"Motion and fade", 0, 158, 59, 125, 13, -1);
         int i = 0;
         for (auto label : {L"Rate / sec", L"Lifetime (s)", L"Speed (px/s)", L"Angle (deg)",
                            L"Spread (deg)", L"Gravity (px/s^2)", L"Start scale", L"End scale",
@@ -310,6 +310,11 @@ INT_PTR CALLBACK particleDialog(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         return FALSE;
     }
     int id = LOWORD(wp);
+    if (id >= first && id < first + 10 && HIWORD(wp) == EN_CHANGE &&
+        GetFocus() == GetDlgItem(w, id)) {
+        SendDlgItemMessageW(w, preset, CB_SETCURSEL, 5, 0);
+        return TRUE;
+    }
     if (id == preset && HIWORD(wp) == CBN_SELCHANGE) {
         auto n = SendDlgItemMessageW(w, preset, CB_GETCURSEL, 0, 0);
         if (n >= 0 && n < 5) {
@@ -485,36 +490,57 @@ void editFX(int id) {
         } else {
             model.emitters.erase(name);
         }
+        InvalidateRect(GetDlgItem(mainWindow, BoneList), nullptr, FALSE);
+        status(choice == IDOK ? L"Emitter saved on " + wide(name)
+                              : L"Emitter removed from " + wide(name));
     } else {
-        auto name = model.sprites.at(target->index).name;
-        if (id == RemoveTint) {
-            auto it = model.tints.find(name);
-            if (it == model.tints.end() || !it->second.contains(frameIndex)) {
-                status(L"No color key at this frame.");
-                return;
-            }
-            remember();
-            it->second.erase(frameIndex);
-            if (it->second.empty()) {
-                model.tints.erase(it);
-            }
-        } else {
+        const auto targets = selectedSpriteTargets();
+        if (targets.empty()) {
+            return;
+        }
+        mag::Tint color = 0xffffff;
+        if (id == SpriteTint) {
             static COLORREF custom[16]{};
             CHOOSECOLORW cc{};
             cc.lStructSize = sizeof(cc);
             cc.hwndOwner = mainWindow;
             cc.lpCustColors = custom;
             cc.Flags = CC_RGBINIT | CC_FULLOPEN;
-            auto c = mag::tintAt(model, name, frameIndex);
+            auto c = mag::tintAt(model, model.sprites.at(target->index).name, frameIndex);
             cc.rgbResult = RGB(c >> 16, c >> 8, c);
             if (!ChooseColorW(&cc)) {
                 return;
             }
-            remember();
-            model.tints[name][frameIndex] = (unsigned(GetRValue(cc.rgbResult)) << 16) |
-                                            (unsigned(GetGValue(cc.rgbResult)) << 8) |
-                                            GetBValue(cc.rgbResult);
+            color = (unsigned(GetRValue(cc.rgbResult)) << 16) |
+                    (unsigned(GetGValue(cc.rgbResult)) << 8) | GetBValue(cc.rgbResult);
         }
+        int changed = 0;
+        for (auto t : targets) {
+            auto& name = model.sprites.at(t.index).name;
+            auto it = model.tints.find(name);
+            bool keyed = it != model.tints.end() && it->second.contains(frameIndex);
+            if (id == RemoveTint ? !keyed : keyed && it->second.at(frameIndex) == color) {
+                continue;
+            }
+            if (!changed) {
+                remember();
+            }
+            ++changed;
+            if (id == RemoveTint) {
+                it->second.erase(frameIndex);
+                if (it->second.empty()) {
+                    model.tints.erase(it);
+                }
+            } else {
+                model.tints[name][frameIndex] = color;
+            }
+        }
+        if (!changed) {
+            status(L"No color keys changed.");
+            return;
+        }
+        status(std::to_wstring(changed) +
+               (id == RemoveTint ? L" color keys removed." : L" color keys set."));
     }
     dirty = true;
     refreshInspector();

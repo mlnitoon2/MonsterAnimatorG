@@ -70,11 +70,27 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 }
                 POINT mouse{};
                 GetCursorPos(&mouse);
-                if (!isWorkspaceTab(id) && WindowFromPoint(mouse) == item->hwndItem) {
+                if (WindowFromPoint(mouse) == item->hwndItem) {
                     state |= ODS_HOTLIGHT;
                 }
                 SelectObject(item->hDC, uiFont);
-                paintControl(item->hDC, item->rcItem, title, state);
+                auto rect = item->rcItem;
+                const bool swatch = id == SpriteTint && !(state & ODS_DISABLED) &&
+                                    spriteIndex >= 0 && spriteIndex < int(model.sprites.size()) &&
+                                    selectedSpriteTargets().size() == 1;
+                if (swatch) {
+                    rect.left += 16;
+                }
+                paintControl(item->hDC, rect, title, state);
+                if (swatch) {
+                    auto rgb = mag::tintAt(model, model.sprites[spriteIndex].name, frameIndex);
+                    auto brush = CreateSolidBrush(RGB(rgb >> 16, rgb >> 8, rgb));
+                    RECT chip = item->rcItem;
+                    chip.right = rect.left;
+                    FillRect(item->hDC, &chip, brush);
+                    DeleteObject(brush);
+                    FrameRect(item->hDC, &chip, GetSysColorBrush(COLOR_GRAYTEXT));
+                }
                 return TRUE;
             }
             if (item->CtlType == ODT_LISTBOX) {
@@ -100,6 +116,16 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 SelectObject(item->hDC, uiFont);
                 r.left += 8;
                 r.right -= 5;
+                if (item->CtlID == BoneList && item->itemID > 0 &&
+                    item->itemID <= model.bones.size() &&
+                    model.emitters.contains(model.bones[item->itemID - 1].name)) {
+                    RECT badge = r;
+                    badge.left = badge.right - 26;
+                    SetTextColor(item->hDC, darkTheme ? RGB(114, 218, 211) : RGB(0, 100, 101));
+                    DrawTextW(item->hDC, L"FX", 2, &badge, DT_RIGHT | DT_SINGLELINE | DT_VCENTER);
+                    r.right -= 30;
+                    SetTextColor(item->hDC, uiText());
+                }
                 DrawTextW(item->hDC, title.c_str(), -1, &r,
                           DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
                 return TRUE;
@@ -116,7 +142,21 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                     }
                 }
                 SelectObject(item->hDC, uiFont);
-                paintControl(item->hDC, item->rcItem, title, item->itemState);
+                // Use list alignment and a flat background for dropdown entries.
+                auto rect = item->rcItem;
+                bool highlight =
+                    (item->itemState & ODS_SELECTED) && !(item->itemState & ODS_COMBOBOXEDIT);
+                auto brush = CreateSolidBrush(
+                    darkTheme ? (highlight ? RGB(35, 93, 104) : RGB(37, 42, 51))
+                              : (highlight ? RGB(199, 231, 237) : GetSysColor(COLOR_WINDOW)));
+                FillRect(item->hDC, &rect, brush);
+                DeleteObject(brush);
+                SetTextColor(item->hDC, uiText(!(item->itemState & ODS_DISABLED)));
+                SetBkMode(item->hDC, TRANSPARENT);
+                rect.left += 6;
+                rect.right -= 3;
+                DrawTextW(item->hDC, title.c_str(), -1, &rect,
+                          DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
                 return TRUE;
             }
             break;
@@ -141,6 +181,15 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         }
         case WM_COMMAND: {
             const auto id = LOWORD(wp), code = HIWORD(wp);
+            if (id == FrameJump) {
+                if (code == EN_SETFOCUS) {
+                    pausePlayback();
+                }
+                if (code == EN_KILLFOCUS) {
+                    set(FrameJump, std::to_wstring(frameIndex + 1));
+                }
+                return 0;
+            }
             // Commit an edited pose field on focus loss, not on every keystroke.
             // Capture the original text so merely visiting a field never creates a key.
             if (id == PosX || id == PosY || id == Angle || id == ScaleX || id == ScaleY ||
@@ -176,6 +225,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                         scenePage = renameBone ? 2 : 1;
                         clearTimelineSelection();
                         refreshInspector();
+                        refreshTicks();
                     }
                     if (inspectorPage != 3) {
                         SendDlgItemMessageW(w, MeshEdit, CB_SETCURSEL, 0, 0);
@@ -268,7 +318,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             if (id == GizmoMode && code == CBN_SELCHANGE) {
                 enterPoseMode();
                 refreshInspector();
-                status(rigOffsets() ? L"Rig offset mode." : L"Pose mode.");
+                status(textOf(RigTitle));
                 return 0;
             }
             if (id == MeshEdit && code == CBN_SELCHANGE) {
@@ -489,6 +539,12 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                             L"MAGX export\nExternal texture paths; reference audio never saved.",
                             L"About", MB_OK);
                 break;
+            case GoToFrame:
+                if (!GetCapture()) {
+                    SetFocus(GetDlgItem(w, FrameJump));
+                    SendDlgItemMessageW(w, FrameJump, EM_SETSEL, 0, -1);
+                }
+                break;
             case PrevFrame:
                 clearTimelineSelection();
                 --frameIndex;
@@ -588,6 +644,10 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 break;
             case DopeToggle:
                 dopeMode = !dopeMode;
+                if (!dopeMode) {
+                    clearTimelineSelection();
+                    refreshInspector();
+                }
                 set(DopeToggle, dopeMode ? L"Hide tracks" : L"Show tracks");
                 {
                     RECT r{};
@@ -703,6 +763,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 break;
             case ParticleSettings:
             case SpriteTint:
+            case ResetTint:
             case RemoveTint:
                 editFX(id);
                 break;
@@ -776,10 +837,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 showSheet = true;
                 scenePage = 0;
                 relayout();
-                recropMode = false;
-                ikMode = false;
-                boneMode = false;
-                placeMode = false;
+                enterPoseMode();
                 status(L"Drag over the sprite sheet to crop a sprite.");
                 break;
             case BoneTool:

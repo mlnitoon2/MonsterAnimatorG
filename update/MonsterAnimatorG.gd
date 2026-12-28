@@ -101,7 +101,7 @@ var _fade_elapsed := 0.0
 static var _bin_cache: Dictionary = {}
 const CLIP_FIELDS := [
 	"builddate", "creationdate", "loop", "fps", "canvas_size", "atlases",
-	"atlas_paths", "bones", "sprites", "meshes", "frames", "spring_tracks"
+	"atlas_paths", "bones", "sprites", "meshes", "frames", "spring_tracks", "effects"
 ]
 var _clip_data: Array[Dictionary] = []
 var _asset_root := "res://"
@@ -113,6 +113,7 @@ var canvas_size := Vector2.ONE
 var bones: Array = []
 var sprites: Array = []
 var meshes: Dictionary = {}
+var effects: Dictionary = {}
 var spring_tracks: Dictionary = {}
 var frames: Array = []
 var atlases: Array[Texture2D] = []
@@ -358,6 +359,42 @@ func load_bytes(data: PackedByteArray, asset_root: String = "res://", clip_name:
 					return _fail("invalid spring settings")
 				springs[spring_name] = [frequency, damping, limit, length, direction]
 		entry["springs"] = springs
+		var fx := {"emit": [], "colors": {}}
+		if m.remaining() >= 4:
+			if m.u32() != 0x3158464d:
+				return _fail("unknown effects")
+			var ne := m.u32()
+			if ne > 32:
+				return _fail("too many emitters")
+			for j in range(ne):
+				var anchor := m.name_string()
+				var artwork := m.name_string()
+				var values := PackedFloat32Array()
+				for k in range(10):
+					var value := m.f32()
+					if not is_finite(value) or absf(value) > 4096:
+						return _fail("invalid emitter")
+					values.append(value)
+				if values[0] < 1 or values[0] > 120 or values[1] < 0.04999 or values[1] > 12 or values[0]*values[1] > 256.001:
+					return _fail("invalid emission rate")
+				fx.emit.append([anchor,artwork,values])
+			var nt := m.u32()
+			if nt > 10000:
+				return _fail("too many tints")
+			for j in range(nt):
+				var target := m.name_string()
+				var nk := m.u32()
+				if nk < 1 or nk > 100000 or nk*8 > m.remaining() or fx.colors.has(target):
+					return _fail("invalid tint track")
+				var track := {}
+				for k in range(nk):
+					var fi := m.u32()
+					var rgb := m.u32()
+					if rgb > 0xffffff or fi >= 100000 or track.has(fi):
+						return _fail("invalid tint key")
+					track[fi] = Color8(rgb>>16,(rgb>>8)&255,rgb&255)
+				fx.colors[target] = track
+		entry["effects"] = fx
 		if not m.valid or m.remaining() != 0:
 			return _fail("invalid metadata length")
 	# SRC1 is editor-only. Never use absolute source paths to load game textures.
@@ -409,7 +446,7 @@ func play_clip(name: String, restart_if_same: bool = true, blend_seconds: float 
 	var entry := _clip_data[index]
 	var previous: Dictionary = {}
 	if blend_seconds > 0.0 and is_finite(blend_seconds) and not frames.is_empty():
-		previous = {"frame":frames[current_frame], "bones":bones, "sprites":sprites, "atlases":atlases, "canvas":canvas_size, "meshes":meshes,"index":current_frame, "springs":spring_tracks}
+		previous = {"frame":frames[current_frame], "bones":bones, "sprites":sprites, "atlases":atlases, "canvas":canvas_size, "meshes":meshes,"index":current_frame, "springs":spring_tracks,"effects":effects}
 	if not _load_entry(entry, _asset_root):
 		return false
 	current_clip = name
@@ -452,6 +489,21 @@ func _load_entry(entry: Dictionary, asset_root: String) -> bool:
 		m["samples"] = {}
 		resolved[sprite_id] = m
 	meshes = resolved
+	effects = {"emit": [], "colors": {}, "fps":fps}
+	var fx: Dictionary = entry["effects"]
+	for emitter in fx.emit:
+		var b := _named_index(bones, emitter[0])
+		var s := _named_index(sprites, emitter[1])
+		if b < 0 or s < 0:
+			return _fail("unknown emitter binding")
+		effects.emit.append([b,s,emitter[2]])
+	for target in fx.colors:
+		var s := _named_index(sprites,target)
+		var indices: Array = fx.colors[target].keys()
+		indices.sort()
+		if s < 0 or indices.back() >= frames.size():
+			return _fail("invalid tint binding")
+		effects.colors[s] = [indices,fx.colors[target]]
 	if not _prepare_springs(entry.get("springs", {})):
 		return false
 	var decoded := {}
@@ -810,11 +862,11 @@ func _draw() -> void:
 		var old_size: Vector2 = _fade_source["canvas"]
 		var factor := minf(canvas_size.x / old_size.x, canvas_size.y / old_size.y)
 		var adjustment := Transform2D(0.0, Vector2.ONE * factor, 0.0, (canvas_size - old_size * factor) * 0.5)
-		_draw_sample(_fade_source["frame"], _fade_source["bones"], _fade_source["sprites"], _fade_source["atlases"], 1.0 - amount, adjustment, _fade_source["meshes"], _fade_source["index"], _fade_source.get("springs", {}))
-	_draw_sample(frames[current_frame], bones, sprites, atlases, amount, Transform2D.IDENTITY, meshes, current_frame, spring_tracks)
+		_draw_sample(_fade_source["frame"], _fade_source["bones"], _fade_source["sprites"], _fade_source["atlases"], 1.0 - amount, adjustment, _fade_source["meshes"], _fade_source["index"], _fade_source.get("springs", {}), _fade_source["effects"])
+	_draw_sample(frames[current_frame], bones, sprites, atlases, amount, Transform2D.IDENTITY, meshes, current_frame, spring_tracks, effects)
 	draw_set_transform_matrix(Transform2D.IDENTITY)
 
-func _draw_sample(frame: Dictionary, rig_bones: Array, rig_sprites: Array, rig_atlases: Array, weight: float, adjustment: Transform2D, rig_meshes: Dictionary, sample_index: int, rig_springs: Dictionary = {}) -> void:
+func _draw_sample(frame: Dictionary, rig_bones: Array, rig_sprites: Array, rig_atlases: Array, weight: float, adjustment: Transform2D, rig_meshes: Dictionary, sample_index: int, rig_springs: Dictionary, fx: Dictionary) -> void:
 	_world_bones.resize(rig_bones.size())
 	_world_alpha.resize(rig_bones.size())
 	for i in range(rig_bones.size()):
@@ -840,6 +892,7 @@ func _draw_sample(frame: Dictionary, rig_bones: Array, rig_sprites: Array, rig_a
 			alpha *= _world_alpha[bone]
 		if alpha <= 0.0:
 			continue
+		var modulation := _tint(fx,entry[0],sample_index,alpha)
 		var crop: Rect2 = sprite["crop"]
 		var pivot: Vector2 = sprite["pivot"]
 		if rig_meshes.has(entry[0]):
@@ -856,13 +909,13 @@ func _draw_sample(frame: Dictionary, rig_bones: Array, rig_sprites: Array, rig_a
 					var size := Vector2(1,length) if m["vertical"] else Vector2(length,1)
 					var region := Rect2(crop.position + offset * crop.size, size * crop.size)
 					draw_set_transform_matrix(adjustment * (ta if part == 0 else tb))
-					draw_texture_rect_region(texture, Rect2(offset * crop.size - pivot, region.size), region, Color(1,1,1,alpha), false, true)
+					draw_texture_rect_region(texture, Rect2(offset * crop.size - pivot, region.size), region, modulation, false, true)
 				continue
 			# Each deformation is identical across instances at the same clip frame.
 			var samples: Dictionary = m["samples"]
 			draw_set_transform_matrix(adjustment)
 			if samples.has(sample_index):
-				draw_mesh(samples[sample_index], texture, Transform2D.IDENTITY, Color(1, 1, 1, alpha))
+				draw_mesh(samples[sample_index], texture, Transform2D.IDENTITY, modulation)
 				continue
 			var points := PackedVector2Array()
 			var uvs := PackedVector2Array()
@@ -914,8 +967,44 @@ func _draw_sample(frame: Dictionary, rig_bones: Array, rig_sprites: Array, rig_a
 			var mesh := ArrayMesh.new()
 			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 			samples[sample_index] = mesh
-			draw_mesh(mesh, texture, Transform2D.IDENTITY, Color(1, 1, 1, alpha))
+			draw_mesh(mesh, texture, Transform2D.IDENTITY, modulation)
 			continue
 		draw_set_transform_matrix(adjustment * t)
 		draw_texture_rect_region(rig_atlases[sprite["atlas"]], Rect2(-pivot, crop.size),
-			crop, Color(1.0, 1.0, 1.0, alpha), false, true)
+			crop, modulation, false, true)
+
+	var base := 0
+	for emitter in fx.emit:
+		var b: int = emitter[0]
+		var s: int = emitter[1]
+		var v: PackedFloat32Array = emitter[2]
+		var count := ceili(snappedf(v[0]*v[1],0.000001))
+		var clock := sample_index*v[0]/float(fx.fps)
+		var source: Dictionary = rig_sprites[s]
+		var region: Rect2 = source.crop
+		for i in range(count):
+			var serial := floori(clock)-posmod(floori(clock)-i,count)
+			var age := (clock-serial)/v[0]
+			var u := age/v[1]
+			if u >= 1:
+				continue
+			var angle := deg_to_rad(v[3]+v[4]*((((serial+4096)*613+base*17)%997)/997.0-0.5))
+			var distance := age*v[2]*(0.8+0.4*(((serial+4096)*317+base*17)%997)/997.0)
+			var pos := Vector2.from_angle(angle)*distance+Vector2(0,0.5*v[5]*age*age)
+			var pose := Transform2D(deg_to_rad(v[8]*age),Vector2.ONE*lerpf(v[6],v[7],u),0.0,pos)
+			draw_set_transform_matrix(adjustment*_world_bones[b]*pose)
+			draw_texture_rect_region(rig_atlases[source.atlas],Rect2(-source.pivot,region.size),region,_tint(fx,s,sample_index,weight*_world_alpha[b]*v[9]*(1-u)),false,true)
+		base += count
+
+static func _tint(fx: Dictionary, sprite_id: int, index: int, alpha: float) -> Color:
+	var color := Color.WHITE
+	if fx.colors.has(sprite_id):
+		var keys: Array = fx.colors[sprite_id][0]
+		var colors: Dictionary = fx.colors[sprite_id][1]
+		var n := keys.bsearch(index,false)
+		var start: int = keys[n-1] if n else 0
+		color = colors.get(start,Color.WHITE)
+		if n < keys.size():
+			color = color.lerp(colors[keys[n]],float(index-start)/(keys[n]-start))
+	color.a = alpha
+	return color

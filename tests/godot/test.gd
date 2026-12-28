@@ -126,6 +126,13 @@ func _run() -> void:
 		return
 	rigid_player.seek(1)
 	await process_frame
+	var steam = Player.play(args[0]+".fx.bin",panel,Vector2(100,80),asset_root)
+	if steam == null or steam.effects.emit.size()!=1 or steam._tint(steam.effects,0,1,1.0)!=Color8(255,0,128):
+		quit(28)
+		return
+	steam.pause()
+	steam.seek(1)
+	await process_frame
 	panel.queue_free()
 	await process_frame
 	print("MAG_INTEROP_OK")

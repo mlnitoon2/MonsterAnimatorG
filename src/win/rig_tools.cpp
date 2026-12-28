@@ -226,6 +226,130 @@ constexpr SpringPreset springPresets[] = {
     {L"Dangling accessory", 3.0f, 0.18f, 70},
     {L"Heavy / stiff part", 7.0f, 0.75f, 15},
 };
+struct ParticleOptions {
+    mag::Emitter e;
+    int sprite = 0;
+    bool exists = false;
+};
+static auto fxFields(mag::Emitter& e) {
+    return std::array<float*, 10>{&e.rate,    &e.life,  &e.speed, &e.direction, &e.spread,
+                                  &e.gravity, &e.start, &e.end,   &e.spin,      &e.opacity};
+}
+INT_PTR CALLBACK particleDialog(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
+    constexpr int preset = 600, source = 601, first = 602;
+    static const mag::Emitter presets[] = {{},
+                                           {"", 6, 3, 30, -90, 42, -10, .5f, 2, 40, .5f},
+                                           {"", 28, .65f, 175, -90, 85, 290, .22f, .04f, 200, 1},
+                                           {"", 12, 2, 42, -90, 55, -8, .15f, .55f, 15, .85f},
+                                           {"", 35, .8f, 190, -90, 105, 500, .4f, .14f, 95, 1}};
+    auto fill = [&](mag::Emitter e) {
+        int id = first;
+        for (auto* v : fxFields(e)) {
+            SetDlgItemTextW(w, id++, decimal(*v).c_str());
+        }
+    };
+    if (msg == WM_INITDIALOG) {
+        SetWindowLongPtrW(w, DWLP_USER, lp);
+        auto* o = reinterpret_cast<ParticleOptions*>(lp);
+        SetWindowTextW(w, L"Bone particles");
+        auto control = [&](const wchar_t* cls, const wchar_t* title, DWORD style, int x, int y,
+                           int width, int height, int id, DWORD ex = 0) {
+            RECT r{x, y, x + width, y + height};
+            MapDialogRect(w, &r);
+            auto child = CreateWindowExW(ex, cls, title, WS_CHILD | WS_VISIBLE | style, r.left,
+                                         r.top, r.right - r.left, r.bottom - r.top, w,
+                                         reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),
+                                         GetModuleHandleW(nullptr), nullptr);
+            SendMessageW(child, WM_SETFONT,
+                         reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)), TRUE);
+        };
+
+        control(L"STATIC", L"Template", 0, 10, 12, 62, 12, -1);
+        control(L"STATIC", L"Source sprite", 0, 10, 34, 62, 12, -1);
+        for (int id : {preset, source}) {
+            control(L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL, 76,
+                    id == preset ? 9 : 31, 217, 140, id);
+        }
+        for (auto label : {L"Steam", L"Smoke", L"Sparks", L"Bubbles", L"Splash", L"Custom"}) {
+            SendDlgItemMessageW(w, preset, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label));
+        }
+        for (auto& s : model.sprites) {
+            SendDlgItemMessageW(w, source, CB_ADDSTRING, 0,
+                                reinterpret_cast<LPARAM>(wide(s.name).c_str()));
+        }
+        SendDlgItemMessageW(w, preset, CB_SETCURSEL, o->exists ? 5 : 0, 0);
+        SendDlgItemMessageW(w, source, CB_SETCURSEL, o->sprite, 0);
+        control(L"STATIC", L"Motion", 0, 10, 59, 125, 13, -1);
+        control(L"STATIC", L"Appearance", 0, 158, 59, 125, 13, -1);
+        int i = 0;
+        for (auto label : {L"Rate / sec", L"Lifetime (s)", L"Speed (px/s)", L"Angle (deg)",
+                           L"Spread (deg)", L"Gravity (px/s^2)", L"Start scale", L"End scale",
+                           L"Spin (deg/s)", L"Opacity (0-1)"}) {
+            int x = 10 + 148 * (i / 5), y = 76 + 21 * (i % 5);
+            control(L"STATIC", label, 0, x, y + 2, 79, 14, -1);
+            control(L"EDIT", L"", WS_TABSTOP | ES_AUTOHSCROLL, x + 81, y, 54, 15, first + i++,
+                    WS_EX_CLIENTEDGE);
+        }
+        fill(o->e);
+        control(L"STATIC",
+                L"Angles start at right. Use -90 for up. Hide the original sprite to show only the "
+                L"emitted copies.",
+                0, 10, 186, 280, 26, -1);
+        if (o->exists) {
+            control(L"BUTTON", L"Remove", WS_TABSTOP, 10, 218, 64, 18, IDNO);
+        }
+        control(L"BUTTON", L"Cancel", WS_TABSTOP, 156, 218, 64, 18, IDCANCEL);
+        control(L"BUTTON", L"Apply", WS_TABSTOP | BS_DEFPUSHBUTTON, 228, 218, 65, 18, IDOK);
+        return TRUE;
+    }
+    if (msg == WM_CLOSE) {
+        EndDialog(w, IDCANCEL);
+        return TRUE;
+    }
+    if (msg != WM_COMMAND) {
+        return FALSE;
+    }
+    int id = LOWORD(wp);
+    if (id == preset && HIWORD(wp) == CBN_SELCHANGE) {
+        auto n = SendDlgItemMessageW(w, preset, CB_GETCURSEL, 0, 0);
+        if (n >= 0 && n < 5) {
+            fill(presets[n]);
+        }
+        return TRUE;
+    }
+    if (id == IDOK) {
+        auto* o = reinterpret_cast<ParticleOptions*>(GetWindowLongPtrW(w, DWLP_USER));
+        try {
+            o->sprite = int(SendDlgItemMessageW(w, source, CB_GETCURSEL, 0, 0));
+            o->e.sprite = model.sprites.at(o->sprite).name;
+            int index = first;
+            for (auto* v : fxFields(o->e)) {
+                wchar_t text[64]{};
+                GetDlgItemTextW(w, index++, text, 64);
+                std::size_t n = 0;
+                *v = std::stof(text, &n);
+                if (n != std::wcslen(text)) {
+                    throw std::invalid_argument("number");
+                }
+            }
+            if (!mag::validEmitter(o->e)) {
+                throw std::invalid_argument("range");
+            }
+        } catch (...) {
+            MessageBoxW(
+                w,
+                L"Rate 1-120, lifetime 0.05-12, rate x lifetime at most 256. Speed 0-4096, angle "
+                L"+-360, spread 0-360, gravity +-4096, scale 0-32, spin +-1440, opacity 0-1.",
+                L"Check particle settings", MB_ICONWARNING);
+            return TRUE;
+        }
+    }
+    if (id == IDOK || id == IDNO || id == IDCANCEL) {
+        EndDialog(w, id);
+        return TRUE;
+    }
+    return FALSE;
+}
 INT_PTR CALLBACK springDialog(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == WM_INITDIALOG) {
         SetWindowLongPtrW(w, DWLP_USER, lp);
@@ -321,6 +445,83 @@ INT_PTR CALLBACK springDialog(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
 }
 } // namespace
 
+void editFX(int id) {
+    auto target = selectedTarget();
+    if (playing || !target || target->bone != (id == ParticleSettings) || model.sprites.empty()) {
+        status(
+            L"Pause and select a bone for particles or a sprite for color. Import a sprite first.");
+        return;
+    }
+    if (target->bone) {
+        auto name = model.bones.at(target->index).name;
+        ParticleOptions o;
+        if (auto it = model.emitters.find(name); it != model.emitters.end()) {
+            o.exists = true;
+            o.e = it->second;
+            for (int i = 0; i < int(model.sprites.size()); ++i) {
+                if (model.sprites[i].name == o.e.sprite) {
+                    o.sprite = i;
+                }
+            }
+        } else if (model.emitters.size() >= 32) {
+            status(L"Limit of 32 emitters per clip.");
+            return;
+        }
+        struct alignas(4) Template {
+            DLGTEMPLATE dialog;
+            WORD menu = 0, windowClass = 0, title = 0;
+        } t{};
+        t.dialog.style = WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_MODALFRAME | DS_CENTER;
+        t.dialog.cx = 303;
+        t.dialog.cy = 246;
+        auto choice = DialogBoxIndirectParamW(GetModuleHandleW(nullptr), &t.dialog, mainWindow,
+                                              particleDialog, reinterpret_cast<LPARAM>(&o));
+        if (choice != IDOK && choice != IDNO) {
+            return;
+        }
+        remember();
+        if (choice == IDOK) {
+            model.emitters[name] = o.e;
+        } else {
+            model.emitters.erase(name);
+        }
+    } else {
+        auto name = model.sprites.at(target->index).name;
+        if (id == RemoveTint) {
+            auto it = model.tints.find(name);
+            if (it == model.tints.end() || !it->second.contains(frameIndex)) {
+                status(L"No color key at this frame.");
+                return;
+            }
+            remember();
+            it->second.erase(frameIndex);
+            if (it->second.empty()) {
+                model.tints.erase(it);
+            }
+        } else {
+            static COLORREF custom[16]{};
+            CHOOSECOLORW cc{};
+            cc.lStructSize = sizeof(cc);
+            cc.hwndOwner = mainWindow;
+            cc.lpCustColors = custom;
+            cc.Flags = CC_RGBINIT | CC_FULLOPEN;
+            auto c = mag::tintAt(model, name, frameIndex);
+            cc.rgbResult = RGB(c >> 16, c >> 8, c);
+            if (!ChooseColorW(&cc)) {
+                return;
+            }
+            remember();
+            model.tints[name][frameIndex] = (unsigned(GetRValue(cc.rgbResult)) << 16) |
+                                            (unsigned(GetGValue(cc.rgbResult)) << 8) |
+                                            GetBValue(cc.rgbResult);
+        }
+    }
+    dirty = true;
+    refreshInspector();
+    refreshTimeline();
+    refreshHistory();
+    InvalidateRect(mainWindow, nullptr, FALSE);
+}
 void editSpringPhysics() {
     const auto target = selectedTarget();
     if (!target || !target->bone || model.bones.at(target->index).parent == mag::noBone) {
@@ -788,6 +989,7 @@ void renameSelected() {
                 spring.bone = value;
             }
         }
+        mag::renameFX(model, true, old, value);
         model.bones[boneIndex].name = value;
     } else if (spriteIndex >= 0) {
         for (std::size_t i = 0; i < model.sprites.size(); ++i) {
@@ -820,6 +1022,7 @@ void renameSelected() {
                 m.sprite = value;
             }
         }
+        mag::renameFX(model, false, old, value);
         model.sprites[spriteIndex].name = value;
     } else {
         throw std::runtime_error("Select a sprite or bone.");

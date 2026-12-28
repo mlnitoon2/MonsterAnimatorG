@@ -592,6 +592,9 @@ std::uint32_t duplicateSprite(Animation& a, std::vector<KeyTrack>& tracks, std::
     }
     auto keys = tracks[source];
     const auto id = static_cast<std::uint32_t>(a.sprites.size());
+    if (auto it = a.tints.find(a.sprites[source].name); it != a.tints.end()) {
+        a.tints[def.name] = it->second;
+    }
     a.sprites.push_back(std::move(def));
     tracks.push_back(std::move(keys));
     // Copy exact baked samples and visibility, not a lossy reconstruction.

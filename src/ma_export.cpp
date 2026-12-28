@@ -84,6 +84,7 @@ struct Sample {
     std::size_t frame;
     double x, y, w, h, angle, transparency;
     bool flip;
+    Tint color = 0xffffff;
 };
 struct Track {
     std::vector<Sample> samples;
@@ -144,6 +145,8 @@ void writePose(std::ostream& out, const Sample& p, const Sprite& s, const std::s
     number(out, p.angle);
     out << ",\"transparency\":";
     number(out, p.transparency);
+    out << ",\"color\":[" << (p.color >> 16) << ',' << ((p.color >> 8) & 255) << ','
+        << (p.color & 255) << ']';
     out << ',';
     crop(out, s, p, scale);
     out << '}';
@@ -200,14 +203,17 @@ void visitSamples(const Clip& clip, bool& approximatedShear, Visit&& visit) {
             world.push_back(p == noBone ? m : compose(world.at(p), m));
             alpha.push_back(f.bones[j].opacity * (p == noBone ? 1 : alpha.at(p)));
         }
-        for (std::size_t j = 0; j < f.sprites.size(); ++j) {
-            const auto& e = f.sprites[j];
+        auto particles = particlesAt(a, sample);
+        for (std::size_t j = 0; j < f.sprites.size() + particles.size(); ++j) {
+            const auto* part = j < f.sprites.size() ? nullptr : &particles[j - f.sprites.size()];
+            const auto e = part ? SpritePose{part->sprite, part->pose} : f.sprites[j];
             const auto& s = a.sprites.at(e.sprite);
             auto m = local(e.pose);
             double opacity = e.pose.opacity;
-            if (s.bone != noBone) {
-                m = compose(world.at(s.bone), m);
-                opacity *= alpha.at(s.bone);
+            auto parent = part ? part->bone : s.bone;
+            if (parent != noBone) {
+                m = compose(world.at(parent), m);
+                opacity *= alpha.at(parent);
             }
             if (opacity <= 0 || !s.crop.width || !s.crop.height) {
                 continue;
@@ -237,8 +243,9 @@ void visitSamples(const Clip& clip, bool& approximatedShear, Visit&& visit) {
                               std::atan2(flip ? -m.b : m.b, flip ? -m.a : m.a) * 180 /
                                   std::numbers::pi,
                               1 - std::clamp(opacity, 0.0, 1.0),
-                              flip};
-            visit(e.sprite, j + 1, pose, m, s);
+                              flip,
+                              tintAt(a, s.name, sample)};
+            visit(e.sprite, part ? a.sprites.size() + 1 + part->slot : j + 1, pose, m, s);
         }
     }
 }
@@ -376,7 +383,15 @@ writeMAImpl(std::ostream& out, const Clip& clip, const std::vector<std::string>&
         auto other = tracks.upper_bound({layer.first, std::numeric_limits<std::size_t>::max()});
         auto lower = tracks.lower_bound({layer.first, 0});
         const bool variants = std::next(lower) != other;
-        quoted(out, variants ? s.name + " [layer " + std::to_string(layer.second) + "]" : s.name);
+        const bool particle = layer.second > a.sprites.size();
+        if (particle) {
+            quoted(out,
+                   s.name + " [particle " + std::to_string(layer.second - a.sprites.size()) + "]");
+            out << ",\"particle\":true";
+        } else {
+            quoted(out,
+                   variants ? s.name + " [layer " + std::to_string(layer.second) + "]" : s.name);
+        }
         out << ",\"imageId\":";
         quoted(out, id);
         out << ",\"zIndex\":" << layer.second
@@ -385,7 +400,7 @@ writeMAImpl(std::ostream& out, const Clip& clip, const std::vector<std::string>&
         crop(out, s, keys.front(), scale);
         out << ",\"rest\":";
         auto restPose = keys.front();
-        if (rest) {
+        if (rest && !particle) {
             if (auto it = rest->find(s.name); it != rest->end()) {
                 restPose = it->second.second;
                 const auto rank = it->second.first;
@@ -443,7 +458,7 @@ MAExportResult writeMA(std::ostream& out, const Project& project,
     visitSamples(
         restClip, shear,
         [&](std::uint32_t, std::size_t rank, const Sample& pose, const Matrix&, const Sprite& def) {
-            if (pose.frame == 0) {
+            if (pose.frame == 0 && rank <= restClip.animation.sprites.size()) {
                 rest.emplace(def.name, std::make_pair(rank, pose));
             }
         });

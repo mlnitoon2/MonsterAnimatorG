@@ -220,6 +220,9 @@ void addClip(bool duplicate) {
             mag::maxPayload / 2) {
             frames = 1;
         }
+        for (auto& [n, k] : c.animation.tints) {
+            k = {{0, mag::tintAt(c.animation, n, frameIndex)}};
+        }
         c.animation.frames.assign(frames, pose);
         c.animation.boneKeys.clear();
         c.animation.spriteKeys.clear();
@@ -756,6 +759,7 @@ void applySettings() {
     clearSmartPreview();
     auto last = model.frames.back();
     model.frames.resize(count, last);
+    mag::trimFX(model);
     if (dopeSpan > 0) {
         dopeSpan = std::min(dopeSpan, static_cast<int>(count));
     }
@@ -782,6 +786,7 @@ void extendTimeline() {
     remember();
     auto last = model.frames.back();
     model.frames.resize(count, last);
+    mag::trimFX(model);
     if (dopeSpan < 0) {
         dopeSpan = 0;
     }

@@ -67,6 +67,31 @@ void drawWeighted(Graphics& g, const mag::Frame& frame, const mag::SpritePose& e
         triangle(b, d, c, second, b, c);
     }
 }
+static void drawParticles(Graphics& g, const auto& world, const std::vector<float>& alpha,
+                          std::size_t index, float scale, float x, float y) {
+    for (auto& p : mag::particlesAt(model, index)) {
+        auto& s = model.sprites[p.sprite];
+        auto* bmp = sheets.at(s.atlas).bitmap.get();
+        if (!bmp) {
+            continue;
+        }
+        auto t = compose(world[p.bone], transform(p.pose));
+        auto rgb = mag::tintAt(model, s.name, index);
+        ColorMatrix cm = {{{(rgb >> 16) / 255.f, 0, 0, 0, 0},
+                           {0, ((rgb >> 8) & 255) / 255.f, 0, 0, 0},
+                           {0, 0, (rgb & 255) / 255.f, 0, 0},
+                           {0, 0, 0, p.pose.opacity * alpha[p.bone], 0},
+                           {0, 0, 0, 0, 1}}};
+        ImageAttributes attr;
+        attr.SetColorMatrix(&cm);
+        Matrix m(t.a * scale, t.b * scale, t.c * scale, t.d * scale, x + t.x * scale,
+                 y + t.y * scale);
+        g.SetTransform(&m);
+        g.DrawImage(bmp, RectF(-s.pivotX, -s.pivotY, float(s.crop.width), float(s.crop.height)),
+                    float(s.crop.x), float(s.crop.y), float(s.crop.width), float(s.crop.height),
+                    UnitPixel, &attr);
+    }
+}
 static void renderCleanScaled(Graphics& g, const mag::Frame& frame, std::size_t sampleIndex,
                               float scale) {
     g.SetInterpolationMode(InterpolationModeNearestNeighbor);
@@ -98,6 +123,10 @@ static void renderCleanScaled(Graphics& g, const mag::Frame& frame, std::size_t 
                            {0, 0, 0, opacity, 0},
                            {0, 0, 0, 0, 1}}};
         ImageAttributes attr;
+        auto rgb = mag::tintAt(model, s.name, sampleIndex);
+        cm.m[0][0] *= (rgb >> 16) / 255.f;
+        cm.m[1][1] *= ((rgb >> 8) & 255) / 255.f;
+        cm.m[2][2] *= (rgb & 255) / 255.f;
         attr.SetColorMatrix(&cm);
         if (auto mesh = meshFor(s)) {
             drawWeighted(g, frame, entry, mag::sampleMesh(*mesh, sampleIndex), bmp, attr, 0, 0,
@@ -107,9 +136,10 @@ static void renderCleanScaled(Graphics& g, const mag::Frame& frame, std::size_t 
             g.SetTransform(&m);
             g.DrawImage(bmp, RectF(-s.pivotX, -s.pivotY, float(s.crop.width), float(s.crop.height)),
                         float(s.crop.x), float(s.crop.y), float(s.crop.width), float(s.crop.height),
-                        UnitPixel, opacity == 1.0f ? nullptr : &attr);
+                        UnitPixel, opacity == 1.0f && rgb == 0xffffff ? nullptr : &attr);
         }
     }
+    drawParticles(g, world, alpha, sampleIndex, scale, 0, 0);
     g.ResetTransform();
 }
 void renderClean(Graphics& g, const mag::Frame& frame, std::size_t sampleIndex) {
@@ -1122,6 +1152,10 @@ void draw(HDC dc, HRGN invalid) {
                                    {0, 0, 0, opacity, 0},
                                    {0, 0, 0, 0, 1}}};
                 ImageAttributes attr;
+                auto rgb = mag::tintAt(model, s.name, sampleIndex);
+                cm.m[0][0] *= (rgb >> 16) / 255.f;
+                cm.m[1][1] *= ((rgb >> 8) & 255) / 255.f;
+                cm.m[2][2] *= (rgb & 255) / 255.f;
                 attr.SetColorMatrix(&cm);
                 if (auto mesh = meshFor(s)) {
                     const bool restEdit =
@@ -1138,8 +1172,13 @@ void draw(HDC dc, HRGN invalid) {
                         RectF(-s.pivotX, -s.pivotY, float(s.crop.width), float(s.crop.height)),
                         float(s.crop.x), float(s.crop.y), float(s.crop.width), float(s.crop.height),
                         UnitPixel,
-                        opacity == 1 && red == 1 && green == 1 && blue == 1 ? nullptr : &attr);
+                        rgb == 0xffffff && opacity == 1 && red == 1 && green == 1 && blue == 1
+                            ? nullptr
+                            : &attr);
                 }
+            }
+            if (strength == 1) {
+                drawParticles(g, sampleWorld, alpha, sampleIndex, scale, r.X, r.Y);
             }
             g.ResetTransform();
         };

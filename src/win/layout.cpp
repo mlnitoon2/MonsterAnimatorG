@@ -182,7 +182,7 @@ void layout(int w, int h) {
         twoFields(PosX, PosY, PosXLabel, PosYLabel);
         twoFields(Angle, Opacity, AngleLabel, OpacityLabel);
         twoFields(ScaleX, ScaleY, ScaleXLabel, ScaleYLabel);
-        one(DeleteKey);
+        pair(DeleteKey, renameBone ? ParticleSettings : SpriteTint);
         lab(SquashLabel);
         one(SquashSlider);
         if (!renameBone) {
@@ -193,7 +193,7 @@ void layout(int w, int h) {
             y += 34;
             pair(HideKey, DuplicateSprite);
         } else {
-            one(PinFoot);
+            pair(PinFoot, SpringPhysics);
         }
         break;
     case 1: // Easing
@@ -307,7 +307,7 @@ void layout(int w, int h) {
         pair(ParentField, ReparentTool);
         one(ConnectRoots);
         lab(FootHint, 38);
-        one(PinFoot);
+        pair(PinFoot, SpringPhysics);
         pair(IKFlip, IKRelease);
         lab(LimitLabel);
         pair(RotationMin, RotationMax);
@@ -429,9 +429,11 @@ void setupMenus() {
                        {CopyKey, L"Copy key"},
                        {CopyTrack, L"Copy track"},
                        {PasteKeys, L"Paste keys"},
+                       {0, L""},
                        {DuplicateSprite, L"Duplicate sprite"},
                        {FlipHorizontal, L"Flip sprite horizontally"},
                        {FlipVertical, L"Flip sprite vertically"},
+                       {0, L""},
                        {LayerForward, L"Bring forward\tCtrl+Up"},
                        {LayerBack, L"Send backward\tCtrl+Down"},
                        {LayerFront, L"Bring to front"},
@@ -442,21 +444,30 @@ void setupMenus() {
                        {DopePaste, L"Paste timeline selection"},
                        {ShortcutSettings, L"Keyboard shortcuts..."}});
     section(L"&Animation", {{Play, L"Play / pause"},
-                            {ExtendTimeline, L"Add one second"},
-                            {Apply, L"Apply timeline settings"},
-                            {PlaceTool, L"Pose tool"},
+
                             {Stop, L"Stop"},
+                            {0, L""},
+                            {PlaceTool, L"Pose tool"},
                             {PrevFrame, L"Previous frame"},
                             {NextFrame, L"Next frame"},
+                            {0, L""},
+                            {ExtendTimeline, L"Add one second"},
+                            {Apply, L"Apply timeline settings"},
+                            {0, L""},
                             {SetKey, L"Set key"},
                             {DeleteKey, L"Delete key\tShift+Del"},
                             {CleanBakedKeys, L"Clean redundant keyframes"},
-                            {SpringPhysics, L"Spring physics..."},
+
                             {0, L""},
                             {NewClip, L"New clip"},
                             {DuplicateClip, L"Clone clip"},
                             {MirrorClip, L"Mirror clip"},
                             {Retarget, L"Retarget animation..."}});
+    section(L"E&ffects", {{ParticleSettings, L"Bone particles..."},
+                          {SpringPhysics, L"Spring physics..."},
+                          {0, L""},
+                          {SpriteTint, L"Set sprite color..."},
+                          {RemoveTint, L"Delete color key"}});
     section(L"&Assets", {{ImportSheet, L"Import PNG from any folder..."},
                          {RelinkAtlas, L"Relink selected texture..."},
                          {EditMAAssetIds, L"Roblox texture IDs..."},
@@ -911,6 +922,9 @@ void createUI() {
     button(PrevKey, L"Prev key");
     button(NextKey, L"Next key");
     button(SetKey, L"Set key");
+    button(ParticleSettings, L"Particles...");
+    button(SpriteTint, L"Color...");
+    button(SpringPhysics, L"Spring...");
     button(DeleteKey, L"Delete key");
     button(HideKey, L"Hide sprite");
     button(CopyKey, L"Copy key");

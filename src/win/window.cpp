@@ -701,6 +701,11 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             case SmoothClip:
                 smoothAnimation(true);
                 break;
+            case ParticleSettings:
+            case SpriteTint:
+            case RemoveTint:
+                editFX(id);
+                break;
             case SpringPhysics:
                 editSpringPhysics();
                 break;

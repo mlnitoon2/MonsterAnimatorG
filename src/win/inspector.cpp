@@ -45,6 +45,24 @@ void refreshInspector() {
          {PosX, PosY, Angle, ScaleX, ScaleY, Opacity, SetKey, DeleteKey, PrevKey, NextKey}) {
         EnableWindow(GetDlgItem(mainWindow, id), target.has_value() && !playing);
     }
+    EnableWindow(GetDlgItem(mainWindow, ParticleSettings), target && target->bone && !playing);
+    EnableWindow(GetDlgItem(mainWindow, SpringPhysics), target && target->bone && !playing);
+    EnableWindow(GetDlgItem(mainWindow, SpriteTint), target && !target->bone && !playing);
+    if (target && !target->bone) {
+        auto& name = model.sprites[target->index].name;
+        auto rgb = mag::tintAt(model, name, frameIndex);
+        auto it = model.tints.find(name);
+        wchar_t hex[32]{};
+        swprintf_s(hex, L"%ls #%06X",
+                   it != model.tints.end() && it->second.contains(frameIndex) ? L"Key" : L"Color",
+                   unsigned(rgb));
+        set(SpriteTint, hex);
+    }
+    if (target && target->bone) {
+        set(ParticleSettings, model.emitters.contains(model.bones[target->index].name)
+                                  ? L"Edit particles..."
+                                  : L"Particles...");
+    }
     EnableWindow(GetDlgItem(mainWindow, HideKey), target && !target->bone && !playing);
     for (int id : {FlipHorizontal, FlipVertical}) {
         EnableWindow(GetDlgItem(mainWindow, id),

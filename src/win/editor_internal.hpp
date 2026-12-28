@@ -288,6 +288,9 @@ enum Id {
     SquashSlider,
     CheckUpdates,
     CleanBakedKeys,
+    ParticleSettings,
+    SpriteTint,
+    RemoveTint,
     SpringPhysics,
     ExportMP4,
     ExportMedia,
@@ -582,6 +585,7 @@ void trimExisting();
 void createSprite();
 std::vector<Affine> worldBones(const mag::Frame& f);
 bool autoConnectBones();
+void editFX(int id);
 void editSpringPhysics();
 void invalidateSpringPreview();
 void createBone(POINT point, bool independent = false);

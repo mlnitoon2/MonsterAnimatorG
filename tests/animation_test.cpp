@@ -1360,6 +1360,10 @@ int main(int argc, char** argv) {
         }
         std::filesystem::remove(floatPath);
         std::filesystem::remove(convertedPath);
+        auto fx = a;
+        fx.emitters[a.bones[0].name] = {a.sprites[0].name};
+        fx.tints[a.sprites[0].name][1] = 0xff0080;
+        mag::exportProject(std::string(argv[1]) + ".fx.bin", mag::Project{{{"steam", fx}}, 0});
         auto single = mag::encodeProject(mag::Project{{{"idle", a}}, 0});
         std::ofstream file(argv[1], std::ios::binary);
         file.write(reinterpret_cast<const char*>(single.data()),

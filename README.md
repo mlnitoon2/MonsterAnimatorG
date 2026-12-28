@@ -283,6 +283,27 @@ You can change shortcuts under **Edit → Keyboard shortcuts**.
 
 **Most importantly: save often, start with a simple rig, and animate in small steps.** A few well-placed keyframes can make a character feel more alive than dozens of unnecessary ones.
 
-Spring physics is a persistent, non-destructive bone constraint. Open **Rig → Spring physics** to add, edit or remove it, including in the one-frame default pose. Preview and Godot playback evaluate derived motion without overwriting authored keys; BIN saves the settings, and MA export samples the resulting motion. Older MAGX v10 files without constraints still open; files with SPR1 require the updated editor/runtime.
+Spring physics is a persistent, non-destructive bone constraint. Open **Effects → Spring physics** to add, edit or remove it, including in the one-frame default pose. Preview and Godot playback evaluate derived motion without overwriting authored keys; BIN saves the settings, and MA export samples the resulting motion. Older MAGX v10 files without constraints still open; files with SPR1 require the updated editor/runtime.
 
 Spring physics has a **Motion preset** dropdown with Leaf, Antenna, Ear, Tail, Hair / tuft, Feather, Tentacle / vine, Loose limb, Dangling accessory and Heavy / stiff part options. Presets fill stiffness, damping and maximum swing while preserving the rig's virtual tip length and direction. All values remain editable.
+
+## Bone particles and animated sprite color
+
+1. Crop a sprite such as a steam puff. Set its pivot to the point that should sit on the vent. Hide the original sprite if you only want to see its emitted copies.
+2. Select the vent bone and click **Particles** in Pose or **Effects → Bone particles**. Pick the source sprite and a Steam, Smoke, Sparks, Bubbles or Splash template. Edit rate, lifetime, speed, angle, spread, gravity, start/end scale, spin and opacity. Click Apply, then scrub or play. Reopen the dialog to edit or remove the emitter.
+3. To change color, select the source sprite at any frame and click **Color** in Pose. Choose RGB and confirm to insert or overwrite a color key. The button shows the evaluated hex value and says Key on keyed frames. **Effects → Delete color key** removes the current key. White (255,255,255) preserves the artwork. Tint multiplies texture RGB independently of opacity. Colors interpolate linearly from implicit white at frame zero and hold after the last key. Key white explicitly to delay or reset a change.
+
+Each clip has independent settings. Clone a clip to reuse them. Each bone can have one emitter, up to 32 per clip and 256 simultaneous particles per emitter. Emission is continuous and prewarmed. Particles follow the current bone transform, fade with age, draw above the rig and use the source crop, pivot and animated color even when hidden. They ignore source mesh and pose transforms. Scrubbing and looping restart at the same deterministic sample. Color keys are separate from pose keys and do not move with pose selections.
+
+Older MAGX v10 projects still load. Projects using these effects include optional MFX1 metadata and require an updated editor and Godot player. Native MSM BIN export does not carry these effects.
+
+### MA v3 renderer changes
+
+Regular sprite rest poses and keyframes now carry RGB bytes in `color`. Apply after sampling, including when reusing a pooled image. For old data default to white.
+
+```lua
+local rgb = pose.color or {255, 255, 255}
+imageLabel.ImageColor3 = Color3.fromRGB(rgb[1], rgb[2], rgb[3])
+```
+
+Each particle slot is a separate sprite layer marked `"particle":true` with ordinary atlas crops, zIndex, world-space poses and transparency. Render once like any other sprite. No emitter simulation is required in Roblox. Sample particle keys discretely at the clip FPS to avoid interpolating across respawns. More particles increase JSON size and layer count.

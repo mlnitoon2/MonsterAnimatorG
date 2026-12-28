@@ -11,6 +11,112 @@
 #include <utility>
 
 namespace mag {
+Tint tintAt(const Animation& a, const std::string& name, std::size_t frame) {
+    auto it = a.tints.find(name);
+    if (it == a.tints.end() || it->second.empty()) {
+        return 0xffffff;
+    }
+    const auto& keys = it->second;
+    auto hi = keys.upper_bound(frame);
+    if (hi == keys.end()) {
+        return keys.rbegin()->second;
+    }
+    std::size_t from = 0;
+    Tint c = 0xffffff;
+    if (hi != keys.begin()) {
+        auto lo = std::prev(hi);
+        from = lo->first;
+        c = lo->second;
+    }
+    double t = double(frame - from) / double(hi->first - from);
+    Tint out = 0;
+    for (int shift : {0, 8, 16}) {
+        out |= Tint(std::lround(
+                   std::lerp(double((c >> shift) & 255), double((hi->second >> shift) & 255), t)))
+               << shift;
+    }
+    return out;
+}
+bool validEmitter(const Emitter& e) {
+    return e.rate >= 1 && e.rate <= 120 && e.life >= .05f && e.life <= 12 &&
+           e.life * e.rate <= 256 && e.speed >= 0 && e.speed <= 4096 &&
+           std::abs(e.direction) <= 360 && e.spread >= 0 && e.spread <= 360 &&
+           std::abs(e.gravity) <= 4096 && e.start >= 0 && e.start <= 32 && e.end >= 0 &&
+           e.end <= 32 && std::abs(e.spin) <= 1440 && e.opacity >= 0 && e.opacity <= 1;
+}
+void renameFX(Animation& a, bool bone, const std::string& old, const std::string& name) {
+    if (old == name) {
+        return;
+    }
+    auto rename = [&](auto& map) {
+        if (auto n = map.extract(old); n) {
+            n.key() = name;
+            map.insert(std::move(n));
+        }
+    };
+    if (bone) {
+        rename(a.emitters);
+    } else {
+        rename(a.tints);
+        for (auto& [_, e] : a.emitters) {
+            if (e.sprite == old) {
+                e.sprite = name;
+            }
+        }
+    }
+}
+static bool hasName(const auto& list, const std::string& name) {
+    return std::any_of(list.begin(), list.end(), [&](auto& x) { return x.name == name; });
+}
+void trimFX(Animation& a) {
+    for (auto& [_, keys] : a.tints) {
+        keys.erase(keys.lower_bound(a.frames.size()), keys.end());
+    }
+    std::erase_if(a.tints,
+                  [&](auto& v) { return v.second.empty() || !hasName(a.sprites, v.first); });
+    std::erase_if(a.emitters, [&](auto& v) {
+        return !hasName(a.bones, v.first) || !hasName(a.sprites, v.second.sprite);
+    });
+}
+// Analytic, prewarmed, bone-local simulation. No mutable playback state.
+std::vector<Particle> particlesAt(const Animation& a, std::size_t frame) {
+    std::vector<Particle> out;
+    std::size_t base = 0;
+    for (auto& [name, e] : a.emitters) {
+        auto it = std::find_if(a.sprites.begin(), a.sprites.end(),
+                               [&](auto& s) { return s.name == e.sprite; });
+        auto b =
+            std::find_if(a.bones.begin(), a.bones.end(), [&](auto& x) { return x.name == name; });
+        if (b == a.bones.end() || it == a.sprites.end() || !validEmitter(e) || !a.fps) {
+            continue;
+        }
+        int count = int(std::ceil(e.rate * e.life));
+        double clock = double(frame) * e.rate / a.fps;
+        int tick = int(std::floor(clock));
+        for (int i = 0; i < count; ++i) {
+            int id = tick - (tick % count - i + count) % count;
+            float age = float((clock - id) / e.rate), u = age / e.life;
+            if (u >= 1) {
+                continue;
+            }
+            auto rnd = [&](int offset) {
+                return float(((std::int64_t(id) + 4096) * offset + int(base) * 17) % 997) / 997.f;
+            };
+            float angle = (e.direction + e.spread * (rnd(613) - .5f)) * .01745329252f;
+            float dist = age * e.speed * (.8f + .4f * rnd(317));
+            float scale = std::lerp(e.start, e.end, u);
+            out.push_back(
+                {std::uint32_t(it - a.sprites.begin()),
+                 std::uint32_t(b - a.bones.begin()),
+                 base + std::size_t((id % count + count) % count),
+                 {dist * std::cos(angle), dist * std::sin(angle) + .5f * e.gravity * age * age,
+                  e.spin * age * .01745329252f, scale, scale, e.opacity * (1 - u)}});
+        }
+        base += count;
+    }
+    return out;
+}
+
 namespace {
 using Bytes = std::vector<std::uint8_t>;
 constexpr std::uint32_t magic = 0x5847414d, maxProject = 256 * 1024 * 1024, maxClips = 128;
@@ -242,6 +348,7 @@ std::uint32_t ensureDefaultPose(Project& p) {
         bakeTrack(a, {false, i}, a.spriteKeys[i]);
     }
     a.frames.resize(1);
+    trimFX(a);
     a.loop = false;
     a.boneKeys.clear();
     a.spriteKeys.clear();
@@ -510,6 +617,33 @@ std::vector<std::uint8_t> encodeProject(const Project& p, bool fast) {
                 }
             }
         }
+        auto& fx = c.animation;
+        if (!fx.emitters.empty() || !fx.tints.empty()) {
+            meta.u32(0x3158464d); // MFX1
+            check(fx.emitters.size() <= 32 && fx.tints.size() <= fx.sprites.size());
+            meta.u32(std::uint32_t(fx.emitters.size()));
+            for (auto& [bone, e] : fx.emitters) {
+                check(hasName(fx.bones, bone) && hasName(fx.sprites, e.sprite) && validEmitter(e),
+                      "Invalid particle emitter");
+                meta.str(bone);
+                meta.str(e.sprite);
+                for (float v : {e.rate, e.life, e.speed, e.direction, e.spread, e.gravity, e.start,
+                                e.end, e.spin, e.opacity}) {
+                    meta.u32(std::bit_cast<std::uint32_t>(v));
+                }
+            }
+            meta.u32(std::uint32_t(fx.tints.size()));
+            for (auto& [sprite, keys] : fx.tints) {
+                check(hasName(fx.sprites, sprite) && !keys.empty());
+                meta.str(sprite);
+                meta.u32(std::uint32_t(keys.size()));
+                for (auto [f, rgb] : keys) {
+                    check(f < fx.frames.size() && rgb <= 0xffffff);
+                    meta.u32(std::uint32_t(f));
+                    meta.u32(rgb);
+                }
+            }
+        }
         rawTotal += meta.data.size();
         check(rawTotal <= maxProject);
         w.blob(compressBlock(meta.data, fast));
@@ -773,6 +907,37 @@ Project decodeProject(std::span<const std::uint8_t> b) {
                                        [&](const auto& x) { return x.bone == spring.bone; }),
                       "Invalid spring constraint");
                 clip.springs.push_back(std::move(spring));
+            }
+        }
+        if (reader.pos < metadata.size()) {
+            check(reader.u32() == 0x3158464d);
+            auto& fx = clip.animation;
+            auto n = reader.u32();
+            check(n <= 32);
+            while (n--) {
+                auto bone = reader.str();
+                Emitter e;
+                e.sprite = reader.str();
+                for (float* v : {&e.rate, &e.life, &e.speed, &e.direction, &e.spread, &e.gravity,
+                                 &e.start, &e.end, &e.spin, &e.opacity}) {
+                    *v = std::bit_cast<float>(reader.u32());
+                }
+                check(validEmitter(e) && hasName(fx.bones, bone) && hasName(fx.sprites, e.sprite) &&
+                      fx.emitters.emplace(bone, e).second);
+            }
+            n = reader.u32();
+            check(n <= fx.sprites.size());
+            while (n--) {
+                auto sprite = reader.str();
+                auto k = reader.u32();
+                check(k && k <= fx.frames.size() && hasName(fx.sprites, sprite) &&
+                      !fx.tints.contains(sprite));
+                auto& keys = fx.tints[sprite];
+                while (k--) {
+                    auto f = reader.u32();
+                    auto rgb = reader.u32();
+                    check(f < fx.frames.size() && rgb <= 0xffffff && keys.emplace(f, rgb).second);
+                }
             }
         }
         check(reader.pos == metadata.size());
@@ -1733,6 +1898,16 @@ void syncSharedRig(Project& p, std::uint32_t source) {
             return mapping;
         };
         auto bm = match(old.bones, rig.bones), sm = match(old.sprites, rig.sprites);
+        for (std::size_t i = 0; i < bm.size(); ++i) {
+            if (bm[i] >= 0) {
+                renameFX(updated, true, old.bones[bm[i]].name, rig.bones[i].name);
+            }
+        }
+        for (std::size_t i = 0; i < sm.size(); ++i) {
+            if (sm[i] >= 0) {
+                renameFX(updated, false, old.sprites[sm[i]].name, rig.sprites[i].name);
+            }
+        }
         updated.atlases = rig.atlases;
         updated.bones = rig.bones;
         updated.sprites = rig.sprites;
@@ -2461,6 +2636,7 @@ void bakeFollows(Animation& a, const std::vector<FollowBinding>& follows) {
     }
 }
 void pruneMeshes(Clip& clip) {
+    trimFX(clip.animation);
     pruneSmart(clip);
     std::erase_if(clip.springs,
                   [&](const auto& spring) { return !validSpring(clip.animation, spring); });
@@ -2557,6 +2733,9 @@ Clip retargetClip(const Clip& source, const Clip& target) {
     }
     auto old = dst;
     dst.frames.assign(src.frames.size(), old.frames.front());
+    dst.tints = src.tints;
+    dst.emitters = src.emitters;
+    trimFX(dst);
     for (auto& mesh : result.meshes) {
         mesh.deformationKeys.erase(mesh.deformationKeys.lower_bound(dst.frames.size()),
                                    mesh.deformationKeys.end());

@@ -39,6 +39,31 @@ int testMAExport() {
         a.frames[1].bones[0].y != 5) {
         return 2;
     }
+    auto fx = clip;
+    fx.follows.clear();
+    fx.ik.clear();
+    fx.animation.tints["foot"][1] = 0xff0080;
+    fx.animation.emitters["hip"] = {"foot"};
+    auto roundtrip = mag::decodeProject(mag::encodeProject(mag::Project{{fx}, 0}));
+    const auto& saved = roundtrip.clips[0].animation;
+    if (mag::particlesAt(saved, 0).size() != 16 || mag::tintAt(saved, "foot", 0) != 0xffffff ||
+        mag::tintAt(saved, "foot", 1) != 0xff0080) {
+        return 9;
+    }
+    std::ostringstream effects;
+    mag::writeMA(effects, roundtrip, ids);
+    if (effects.str().find("\"particle\":true") == std::string::npos ||
+        effects.str().find("\"color\":[255,0,128]") == std::string::npos) {
+        return 10;
+    }
+    fx.animation.tints["foot"] = {{0, 0}, {2, 0xffffff}};
+    if (mag::tintAt(fx.animation, "foot", 1) != 0x808080) {
+        return 11;
+    }
+    fx.animation.emitters["hip"].life = 100;
+    if (mag::validEmitter(fx.animation.emitters["hip"])) {
+        return 12;
+    }
     // Reorder layers and hide a sprite. The fixed-z MA variants must be separate.
     a.frames[1].sprites = {{0, mag::Pose{0, 0, 0, -1, 1}}};
     clip.name = "Mute";

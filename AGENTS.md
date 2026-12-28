@@ -224,3 +224,6 @@ If a test fails, inspect the first meaningful error, fix its root cause and reru
 7. Commit/publish only as requested and summarize changes, actual test evidence, compatibility impacts, and any remaining limitation. Never force-push, overwrite unrelated commits or mark unfinished work as complete.
 
 The animator's existing work and a dependable Windows editor are more important than adding features quickly.
+
+### Effects
+Animation owns per-clip named emitters and tint tracks. src/project.cpp handles deterministic sampling, remapping and optional MFX1 metadata after SPR1. Keep Godot sampling and MA baked slot ordering aligned with the editor. Pose and Effects commands live in src/win/rig_tools.cpp.

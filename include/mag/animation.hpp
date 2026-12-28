@@ -71,6 +71,17 @@ struct Frame {
     std::vector<Pose> bones;
     std::vector<SpritePose> sprites; // Back-to-front draw order; omitted sprites are hidden.
 };
+using Tint = std::uint32_t; // 0xRRGGBB
+struct Emitter {
+    std::string sprite;
+    float rate = 10, life = 1.6f, speed = 65, direction = -90, spread = 26, gravity = -12,
+          start = .35f, end = 1.4f, spin = 25, opacity = .65f;
+};
+struct Particle {
+    std::uint32_t sprite, bone;
+    std::size_t slot;
+    Pose pose;
+};
 struct Animation {
     std::uint64_t builddate = 0, creationdate = 0; // UTC Unix seconds.
     bool loop = true;
@@ -80,6 +91,8 @@ struct Animation {
     std::vector<Sprite> sprites;
     std::vector<Frame> frames;
     std::vector<KeyTrack> boneKeys, spriteKeys; // Optional editor metadata.
+    std::map<std::string, Emitter> emitters;
+    std::map<std::string, std::map<std::size_t, Tint>> tints;
 };
 
 // Internal animation payload shared by the current MAGX project codec.
@@ -92,6 +105,11 @@ Animation decodePayload(std::span<const std::uint8_t> bytes);
 // Internal compressed payload helpers, not a standalone import format.
 std::vector<std::uint8_t> encode(const Animation& animation, bool fast = false);
 Animation decode(std::span<const std::uint8_t> bytes);
+Tint tintAt(const Animation&, const std::string&, std::size_t);
+std::vector<Particle> particlesAt(const Animation&, std::size_t);
+bool validEmitter(const Emitter&);
+void renameFX(Animation&, bool bone, const std::string&, const std::string&);
+void trimFX(Animation&);
 bool validAssetPath(const std::string& path);
 void initialize(Animation& animation);
 Crop trimCrop(Crop crop, std::span<const std::uint8_t> bgra, std::uint32_t width,

@@ -1629,7 +1629,8 @@ void syncSharedRig(Project& p, std::uint32_t source) {
                 dst.atlases.size() > rig.atlases.size() || dst.bones.size() != rig.bones.size() ||
                 !std::equal(dst.atlases.begin(), dst.atlases.end(), rig.atlases.begin(),
                             [](const Atlas& a, const Atlas& b) {
-                                return a.path == b.path && a.width == b.width && a.height == b.height;
+                                return a.path == b.path && a.width == b.width &&
+                                       a.height == b.height;
                             }) ||
                 !std::equal(dst.bones.begin(), dst.bones.end(), rig.bones.begin(),
                             [](const Bone& a, const Bone& b) {

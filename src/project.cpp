@@ -1603,17 +1603,48 @@ void bakeIK(Animation& a, const std::map<std::uint32_t, KeyTrack>& ik) {
 }
 void syncSharedRig(Project& p, std::uint32_t source) {
     auto& src = p.clips.at(source);
-    if (!src.sharedRig) {
-        return;
-    }
     const auto& rig = src.animation;
     // Linked clips retain independent animation. Match by stable name, falling back to
     // same index only for a rename when topology/counts agree.
     for (std::size_t index = 0; index < p.clips.size(); ++index) {
-        if (index == source || !p.clips[index].sharedRig) {
+        if (index == source) {
             continue;
         }
         auto& clip = p.clips[index];
+        if (!src.sharedRig || !clip.sharedRig) {
+            // Older projects often have an unlinked rest clip. Only extend a matching
+            // rig here. Never replace an independent clip's layers or constraints.
+            auto& dst = clip.animation;
+            if (src.name != defaultPoseName || dst.sprites.size() >= rig.sprites.size() ||
+                dst.width != rig.width || dst.height != rig.height ||
+                dst.atlases.size() > rig.atlases.size() || dst.bones.size() != rig.bones.size() ||
+                !std::equal(dst.atlases.begin(), dst.atlases.end(), rig.atlases.begin(),
+                            [](const Atlas& a, const Atlas& b) {
+                                return a.path == b.path && a.width == b.width && a.height == b.height;
+                            }) ||
+                !std::equal(dst.bones.begin(), dst.bones.end(), rig.bones.begin(),
+                            [](const Bone& a, const Bone& b) {
+                                return a.name == b.name && a.parent == b.parent;
+                            }) ||
+                !std::equal(dst.sprites.begin(), dst.sprites.end(), rig.sprites.begin(),
+                            [](const Sprite& a, const Sprite& b) { return a.name == b.name; })) {
+                continue;
+            }
+            if (dst.spriteKeys.size() != dst.sprites.size()) {
+                dst.spriteKeys.clear();
+                for (std::uint32_t i = 0; i < dst.sprites.size(); ++i) {
+                    dst.spriteKeys.push_back(captureTrack(dst, {false, i}));
+                }
+            }
+            dst.atlases = rig.atlases;
+            while (dst.sprites.size() < rig.sprites.size()) {
+                auto id = static_cast<std::uint32_t>(dst.sprites.size());
+                dst.sprites.push_back(rig.sprites[id]);
+                dst.spriteKeys.push_back({{0, poseAt(rig, {false, id}, 0)}});
+                bakeTrack(dst, {false, id}, dst.spriteKeys.back());
+            }
+            continue;
+        }
         clip.springs = src.springs;
         const auto& previous = clip.animation;
         bool identical = previous.width == rig.width && previous.height == rig.height &&

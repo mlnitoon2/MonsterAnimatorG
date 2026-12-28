@@ -203,7 +203,12 @@ void addClip(bool duplicate) {
     }
     remember();
     project = savedProject();
+    mag::syncSharedRig(project, project.active);
     project.clips[project.active].sharedRig = true;
+    // Older projects may have no rest clip. Reserve the last slot for the requested clip.
+    if (project.clips.size() < 127) {
+        mag::ensureDefaultPose(project);
+    }
     auto c = project.clips[project.active];
     c.name = mag::uniqueClipName(
         project, duplicate && c.name != mag::defaultPoseName ? c.name + "_copy" : "clip");

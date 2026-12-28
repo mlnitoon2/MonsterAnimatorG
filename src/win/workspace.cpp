@@ -221,6 +221,9 @@ void reset() {
     mag::initialize(model);
     model.fps = 24;
     model.frames.resize(60, model.frames.front());
+    project.clips.front().animation = model;
+    project.clips.front().sharedRig = true;
+    mag::ensureDefaultPose(project);
     captureKeys();
     renameBone = false;
     sheets.clear();

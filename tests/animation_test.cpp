@@ -12,7 +12,44 @@ int testMAExport();
 int testMohoImport(const std::filesystem::path& fixture);
 int testMsmImport(const std::filesystem::path& fixture);
 
+static void testDefaultSprite() {
+    for (bool linked : {false, true}) {
+        mag::Project p;
+        mag::Clip idle;
+        idle.name = "idle";
+        idle.sharedRig = linked;
+        auto& a = idle.animation;
+        a.frames.resize(3);
+        a.atlases.push_back({"sheet.png", 32, 32});
+        a.sprites.push_back({"body", 0, mag::noBone, {0, 0, 8, 8}});
+        a.spriteKeys.push_back({{0, mag::Pose{}}, {2, mag::Pose{12, 7}}});
+        mag::bakeTrack(a, {false, 0}, a.spriteKeys.front());
+        p.clips.push_back(idle);
+        auto id = mag::ensureDefaultPose(p);
+        auto& rest = p.clips[id].animation;
+        rest.sprites.push_back({"eye", 0, mag::noBone, {8, 0, 8, 8}});
+        rest.spriteKeys.push_back({{0, mag::Pose{4, 5}}});
+        mag::bakeTrack(rest, {false, 1}, rest.spriteKeys.back());
+        idle.name = "independent";
+        idle.sharedRig = false;
+        idle.animation.atlases.front().path = "other.png";
+        p.clips.push_back(idle);
+        mag::syncSharedRig(p, id);
+        mag::syncSharedRig(p, id);
+        auto saved = mag::decodeProject(mag::encodeProject(p));
+        const auto& anim = saved.clips.front().animation;
+        if (anim.sprites.size() != 2 || anim.frames.size() != 3 ||
+            anim.spriteKeys.at(0).at(2)->x != 12 || anim.spriteKeys.at(1).size() != 1 ||
+            mag::poseAt(anim, {false, 1}, 2).value().y != 5 ||
+            saved.clips.at(id).animation.frames.size() != 1 ||
+            saved.clips.back().animation.sprites.size() != 1) {
+            throw std::runtime_error("Default pose sprite synchronization failed");
+        }
+    }
+}
+
 int main(int argc, char** argv) {
+    testDefaultSprite();
     if (testMsmImport(argc > 1 ? std::filesystem::path(argv[1])
                                : std::filesystem::path("interop.bin"))) {
         return 1;

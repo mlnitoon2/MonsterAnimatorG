@@ -605,6 +605,7 @@ void moveCurveDrag(POINT point);
 void importAudioPath(const fs::path& path);
 void importAudio();
 void importDropped(const fs::path& path);
+float tempoMultiplier();
 void setTempo();
 int snapFrame(int index);
 void setCurve();

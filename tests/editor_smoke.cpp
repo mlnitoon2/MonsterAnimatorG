@@ -748,6 +748,28 @@ int smokeTest(HWND w, const fs::path& fixture) {
     if (model.frames.size() != 60 || model.fps != 24) {
         return 128;
     }
+    // Tempo uses the authored 120 BPM timebase without changing frame count or FPS.
+    frameIndex = 0;
+    previewSpeed = 1;
+    for (auto [tempo, expected] : {std::pair{60, 6}, std::pair{120, 12}, std::pair{180, 18}}) {
+        set(Tempo, std::to_wstring(tempo));
+        setTempo();
+        frameIndex = 0;
+        startPlayback();
+        playbackStart = std::chrono::steady_clock::now() - std::chrono::milliseconds(500);
+        tickPlayback();
+        pausePlayback();
+        if (frameIndex < expected || frameIndex > expected + 1 || model.frames.size() != 60 ||
+            model.fps != 24) {
+            return 276;
+        }
+    }
+    CheckDlgButton(w, BeatSnap, BST_CHECKED);
+    if (snapFrame(11) != 12) {
+        return 277;
+    }
+    CheckDlgButton(w, BeatSnap, BST_UNCHECKED);
+    reset();
     dockMode = 0;
     scenePage = 2;
     boneMode = true;

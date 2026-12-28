@@ -375,7 +375,8 @@ void playAudio() {
         mciSendStringW(L"stop mag_audio", nullptr, 0, nullptr);
         return;
     }
-    const auto ms = static_cast<unsigned long long>(1000.0 * frameIndex / model.fps);
+    const auto ms =
+        static_cast<unsigned long long>(1000.0 * frameIndex / (model.fps * tempoMultiplier()));
     if (ms >= wave.duration * 1000) {
         mciSendStringW(L"stop mag_audio", nullptr, 0, nullptr);
         return;
@@ -420,7 +421,7 @@ void startPlayback() {
     playAudio();
     set(Play, L"Pause (K)");
     if (audioOpen && previewSpeed != 1.0f) {
-        status(L"Audio muted outside 1x.");
+        status(L"Reference audio muted while the preview speed control is outside 1x.");
     }
     showFrame();
 }
@@ -430,7 +431,8 @@ void tickPlayback() {
     }
     const auto elapsed =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - playbackStart).count();
-    auto next = static_cast<std::uint64_t>(playbackFrame + elapsed * model.fps * previewSpeed);
+    auto next = static_cast<std::uint64_t>(playbackFrame +
+                                           elapsed * model.fps * tempoMultiplier() * previewSpeed);
     if (model.loop) {
         next %= model.frames.size();
     } else if (next >= model.frames.size()) {
@@ -530,20 +532,30 @@ void importDropped(const fs::path& path) {
         status(L"Drop a valid file.");
     }
 }
+float tempoMultiplier() {
+    return bpm / 120.0f;
+}
 void setTempo() {
     auto value = fieldFloat(Tempo, 20, 400);
+    if (value == bpm) {
+        set(Tempo, decimal(bpm));
+        return;
+    }
     remember();
     bpm = value;
     dirty = true;
     set(Tempo, decimal(bpm));
     refreshHistory();
+    status(L"Tempo playback: " + decimal(tempoMultiplier()) + L"x (120 BPM = 1x)");
     repaint();
 }
 int snapFrame(int index) {
     if (IsDlgButtonChecked(mainWindow, BeatSnap) != BST_CHECKED) {
         return index;
     }
-    const double beat = 60.0 * model.fps / bpm;
+    // The authored timeline is at 120 BPM. At the target playback rate each
+    // authored half-second corresponds to one beat in real time.
+    const double beat = 60.0 * model.fps / 120.0;
     return std::clamp(static_cast<int>(std::llround(std::round(index / beat) * beat)), 0,
                       static_cast<int>(model.frames.size()) - 1);
 }
@@ -553,7 +565,7 @@ void drawWave(Graphics& g) {
     if (width <= 0 || height <= 0 || model.frames.empty() || !model.fps) {
         return;
     }
-    const double duration = double(model.frames.size()) / model.fps;
+    const double duration = double(model.frames.size()) / (model.fps * tempoMultiplier());
     const bool rebuild = !waveCache || waveCache->GetWidth() != static_cast<UINT>(width) ||
                          waveCache->GetHeight() != static_cast<UINT>(height) ||
                          cachedRevision != waveRevision || cachedDuration != duration ||

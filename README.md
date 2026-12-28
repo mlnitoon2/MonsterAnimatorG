@@ -212,7 +212,7 @@ Try smooth easing for body bounces and hold transitions for mouth or eye sprite 
 
 ## Music and animation clips
 
-Use **File → Import audio** to load reference music. The waveform helps you line up movements and expressions with the beat. The **Setup** inspector contains audio and workspace settings, including BPM.
+Use **File → Import audio** to load reference music. The waveform helps you line up movements and expressions with the beat. The **Setup** inspector contains audio and workspace settings, including BPM. The authored timeline uses 120 BPM as its baseline. Setting BPM to 60 plays at half speed, 120 at normal speed and 180 at 1.5x. The preview speed dropdown applies an additional multiplier. Beat snap uses the authored beat spacing (one beat every half-second of authored frames), and the waveform and audio seek position follow the tempo-scaled preview time. Import reference audio at the target BPM; it plays at its original speed when the preview speed dropdown is 1x. Non-1x dropdown settings mute reference audio. Saved frame counts, FPS, keys and export timing are unchanged, so a game can independently apply its island tempo.
 
 Keep different animations in separate clips within one project. For example:
 

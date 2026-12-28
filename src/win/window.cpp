@@ -412,6 +412,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                     return 0;
                 }
             }
+            const bool resumeTempo = id == ApplyTempo && playing;
             if (id != Play && id != Loop) {
                 pausePlayback();
             }
@@ -688,6 +689,9 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 break;
             case ApplyTempo:
                 setTempo();
+                if (resumeTempo) {
+                    startPlayback();
+                }
                 break;
             case BeatSnap:
                 repaint();

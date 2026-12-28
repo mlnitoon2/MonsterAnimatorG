@@ -852,6 +852,29 @@ void exportProject(const std::filesystem::path& path, const Project& p) {
     f.close();
     check(bool(f), "Could not write combined BIN");
 }
+static void fitSegment(Pose& joint, const Pose& child, double dx, double dy) {
+    double bx = child.x * joint.scaleX, by = child.y * joint.scaleY;
+    const double length = std::hypot(bx, by);
+    check(length > 1e-5, "IK bones must have nonzero lengths");
+    const double distance = std::hypot(dx, dy);
+    // Prefer changing length along the limb's dominant axis without changing
+    // its thickness. Fall back to uniform scale for very short diagonal limbs.
+    if (std::abs(by) >= std::abs(bx) && distance > std::abs(bx)) {
+        joint.scaleY *= static_cast<float>(std::sqrt(distance * distance - bx * bx) / std::abs(by));
+    } else if (std::abs(bx) > std::abs(by) && distance > std::abs(by)) {
+        joint.scaleX *= static_cast<float>(std::sqrt(distance * distance - by * by) / std::abs(bx));
+    } else {
+        const float scale = static_cast<float>(std::max(distance / length, 1e-5));
+        joint.scaleX *= scale;
+        joint.scaleY *= scale;
+    }
+    bx = child.x * joint.scaleX;
+    by = child.y * joint.scaleY;
+    if (distance > 1e-8) {
+        joint.rotation = nearAngle(std::atan2(dy, dx) - std::atan2(by, bx), joint.rotation);
+    }
+}
+
 static IKResult solveFrame(const Animation& a, const Frame& f, std::uint32_t tip, float targetX,
                            float targetY, bool reverse) {
     check(std::isfinite(targetX) && std::isfinite(targetY), "Invalid IK target");
@@ -869,6 +892,11 @@ static IKResult solveFrame(const Animation& a, const Frame& f, std::uint32_t tip
         const double wx = targetX - m.x, wy = targetY - m.y;
         const double dx = (m.d * wx - m.c * wy) / det - q.x,
                      dy = (-m.b * wx + m.a * wy) / det - q.y;
+        // Keep the Single IK suffix so earlier editors still aim the segment.
+        if (a.bones[tip].name.ends_with(" [Elastic] [Single IK]")) {
+            fitSegment(q, e, dx, dy);
+            return {p, q, std::hypot(dx, dy) > 1e-8};
+        }
         const double bx = e.x * q.scaleX, by = e.y * q.scaleY;
         const double length = std::hypot(bx, by), distance = std::hypot(dx, dy);
         check(length > 1e-5, "IK bone must have nonzero length");
@@ -1394,26 +1422,7 @@ static void preserveIKEndpoint(const Animation& a, Frame& f, std::uint32_t tip, 
     const double wx = x - parent.x, wy = y - parent.y;
     const double dx = (parent.d * wx - parent.c * wy) / det - joint.x;
     const double dy = (-parent.b * wx + parent.a * wy) / det - joint.y;
-    double bx = child.x * joint.scaleX, by = child.y * joint.scaleY;
-    const double length = std::hypot(bx, by);
-    check(length > 1e-5, "IK bones must have nonzero lengths");
-    const double distance = std::hypot(dx, dy);
-    // Prefer changing length along the limb's dominant axis without changing
-    // its thickness. Fall back to uniform scale for very short diagonal limbs.
-    if (std::abs(by) >= std::abs(bx) && distance > std::abs(bx)) {
-        joint.scaleY *= static_cast<float>(std::sqrt(distance * distance - bx * bx) / std::abs(by));
-    } else if (std::abs(bx) > std::abs(by) && distance > std::abs(by)) {
-        joint.scaleX *= static_cast<float>(std::sqrt(distance * distance - by * by) / std::abs(bx));
-    } else {
-        const float scale = static_cast<float>(std::max(distance / length, 1e-5));
-        joint.scaleX *= scale;
-        joint.scaleY *= scale;
-    }
-    bx = child.x * joint.scaleX;
-    by = child.y * joint.scaleY;
-    if (distance > 1e-8) {
-        joint.rotation = nearAngle(std::atan2(dy, dx) - std::atan2(by, bx), joint.rotation);
-    }
+    fitSegment(joint, child, dx, dy);
 }
 
 static void applyIKAndSquash(const Animation& a, Frame& f, std::size_t frame,

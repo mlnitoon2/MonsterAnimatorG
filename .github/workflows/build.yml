@@ -73,15 +73,49 @@ jobs:
 
       - name: Cache pinned native dependencies
         id: native-deps
-        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4
         with:
-          # Cache only source/build files for pinned dependencies and Ninja's
-          # incremental log. Editor executables and MAG objects are always built fresh.
+          # Save dependency builds before the Windows smoke test, even on a cold run.
           path: |
             build/_deps
             build/.ninja_log
             build/.ninja_deps
           key: mag-native-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.native-toolchain.outputs.key }}-${{ hashFiles('CMakeLists.txt') }}
+
+      - name: Restore incremental compilation
+        id: objects
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4
+        with:
+          path: |
+            build/CMakeFiles/mag_format.dir
+            build/CMakeFiles/mag_tests.dir
+            build/CMakeFiles/MonsterAnimatorGUpdater.dir
+            build/.ninja_log
+            build/.ninja_deps
+            build/input-hashes.json
+          key: mag-obj-v1-${{ steps.native-deps.outputs.cache-primary-key }}-${{ hashFiles('src/**', 'include/**', 'tests/**') }}
+          restore-keys: |
+            mag-obj-v1-${{ steps.native-deps.outputs.cache-primary-key }}-
+
+      - name: Match unchanged inputs to cached Ninja objects
+        shell: python
+        run: |
+          from pathlib import Path
+          import hashlib, json, os
+          manifest = Path("build/input-hashes.json")
+          previous = json.loads(manifest.read_text()) if manifest.exists() else {}
+          current = {}
+          for root in ("src", "include", "tests"):
+              for path in Path(root).rglob("*"):
+                  if not path.is_file():
+                      continue
+                  key = path.as_posix()
+                  digest = hashlib.sha256(path.read_bytes()).hexdigest()
+                  if previous.get(key) == digest:
+                      os.utime(path, (946684800, 946684800))
+                  current[key] = digest
+          manifest.parent.mkdir(exist_ok=True)
+          manifest.write_text(json.dumps(current))
 
       - name: Configure and build (Ninja)
         shell: pwsh
@@ -104,6 +138,29 @@ jobs:
           cmake --build build --config Release --parallel --target MonsterAnimatorG MonsterAnimatorGUpdater mag_tests
           if ($LASTEXITCODE -ne 0) { throw "Build failed" }
 
+      - name: Save compiled dependencies
+        if: steps.native-deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4
+        with:
+          key: ${{ steps.native-deps.outputs.cache-primary-key }}
+          path: |
+            build/_deps
+            build/.ninja_log
+            build/.ninja_deps
+
+      - name: Save incremental compilation
+        if: steps.objects.outputs.cache-hit != 'true'
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4
+        with:
+          key: ${{ steps.objects.outputs.cache-primary-key }}
+          path: |
+            build/CMakeFiles/mag_format.dir
+            build/CMakeFiles/mag_tests.dir
+            build/CMakeFiles/MonsterAnimatorGUpdater.dir
+            build/.ninja_log
+            build/.ninja_deps
+            build/input-hashes.json
+
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure
 
@@ -113,7 +170,10 @@ jobs:
           $exe = Resolve-Path build/Release/MonsterAnimatorG.exe
           $fixture = Resolve-Path build/interop.bin.magx.bin
           $process = Start-Process -FilePath $exe -ArgumentList @('--smoke-test', ('"' + $fixture + '"')) -PassThru -Wait
-          if ($process.ExitCode -ne 0) { throw "Editor smoke test failed: $($process.ExitCode)" }
+          if ($process.ExitCode -ne 0) {
+            if (Test-Path smoke-error.txt) { Get-Content smoke-error.txt }
+            throw "Editor smoke test failed: $($process.ExitCode)"
+          }
 
       - name: Decode GIF and PNG exports
         shell: pwsh

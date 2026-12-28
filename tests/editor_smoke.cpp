@@ -921,6 +921,11 @@ int smokeTest(HWND w, const fs::path& fixture) {
         positions[model.bones[i].name] = {connectedBefore[i].x, connectedBefore[i].y};
     }
     connectSelectedRoots();
+    const auto& restRig = project.clips.at(mag::defaultPoseSource(project));
+    if (restRig.name != mag::defaultPoseName || restRig.animation.frames.size() != 1 ||
+        restRig.animation.bones.size() != model.bones.size()) {
+        return 331;
+    }
     auto connectedAfter = worldBones(model.frames[30]);
     if (std::count_if(model.bones.begin(), model.bones.end(),
                       [](const auto& b) { return b.parent == mag::noBone; }) != 1) {
@@ -1449,6 +1454,11 @@ int smokeTest(HWND w, const fs::path& fixture) {
     }
     captureKeys();
     addClip(false);
+    const auto pasteDestination = project.active;
+    if (project.clips.at(pasteDestination).name == mag::defaultPoseName ||
+        model.frames.size() <= 7) {
+        return 330;
+    }
     switchClip(0);
     boneIndex = 0;
     renameBone = true;
@@ -1458,7 +1468,7 @@ int smokeTest(HWND w, const fs::path& fixture) {
     copiedPose.x += 37;
     writeKey({true, 0}, copiedPose);
     copySelection(false);
-    switchClip(1);
+    switchClip(pasteDestination);
     if (selectedTarget() || keyClipboard.empty()) {
         return 257;
     }

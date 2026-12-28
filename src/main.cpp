@@ -1,4 +1,5 @@
 #include "win/editor_internal.hpp"
+#include <fstream>
 
 using namespace magwin;
 
@@ -106,7 +107,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         int code = 77;
         try {
             code = smokeTest(w, fs::path(args[2]));
+        } catch (const std::exception& error) {
+            std::ofstream("smoke-error.txt") << error.what();
         } catch (...) {
+            std::ofstream("smoke-error.txt") << "Unknown C++ exception";
         }
         LocalFree(args);
         DestroyWindow(w);

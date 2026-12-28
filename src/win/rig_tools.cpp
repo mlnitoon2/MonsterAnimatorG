@@ -601,6 +601,8 @@ void connectSelectedRoots() {
         throw std::runtime_error("Select the main body root bone first.");
     }
     auto next = savedProject();
+    // New joints may still exist only in the active model until the first clip switch.
+    mag::syncSharedRig(next, next.active);
     auto& active = next.clips[next.active];
     auto name = active.animation.bones[target->index].name;
     std::size_t cleaned = 0;

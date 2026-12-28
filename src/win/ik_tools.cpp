@@ -23,6 +23,8 @@ void pinSelectedFoot(std::optional<PointF> position) {
         throw std::runtime_error("Select the foot end joint in the Bones list.");
     }
     auto next = savedProject();
+    // New joints may still exist only in the active model until the first clip switch.
+    mag::syncSharedRig(next, next.active);
     auto& c = next.clips[next.active];
     auto tipName = c.animation.bones[boneIndex].name;
     auto oldCount = c.animation.bones.size();

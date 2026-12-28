@@ -1085,15 +1085,13 @@ void applySmart(const Animation& a, Frame& f, const std::vector<SmartControl>& c
             continue;
         }
         const bool random = control.name.ends_with(" [Random]") && !control.effects.empty();
-        const auto selected = random ? randomDialTarget(control, frame,
-                                                        static_cast<int>(i) == previewControl)
-                                     : 0;
+        const auto selected =
+            random ? randomDialTarget(control, frame, static_cast<int>(i) == previewControl) : 0;
         for (std::size_t j = 0; j < control.effects.size(); ++j) {
             const auto& effect = control.effects[j];
             const float amount = random && j != selected ? 0.0f : values[i];
             const float value = std::clamp(
-                amount, effect.visibility == 0 && !control.driverBone.empty() ? -1.0f : 0.0f,
-                1.0f);
+                amount, effect.visibility == 0 && !control.driverBone.empty() ? -1.0f : 0.0f, 1.0f);
             if (value == 0 && effect.visibility == 0) {
                 continue;
             }

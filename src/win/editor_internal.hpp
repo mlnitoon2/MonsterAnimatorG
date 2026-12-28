@@ -577,6 +577,7 @@ RectF atlasRect();
 PointF atlasPoint(POINT p);
 bool contains(const RectF& r, POINT p);
 bool canCrop();
+std::optional<mag::Crop> resizedCrop();
 void trimExisting();
 void createSprite();
 std::vector<Affine> worldBones(const mag::Frame& f);

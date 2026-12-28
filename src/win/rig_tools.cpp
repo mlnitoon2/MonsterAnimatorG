@@ -52,9 +52,65 @@ void trimExisting() {
     mag::replaceCrop(model, static_cast<std::uint32_t>(spriteIndex), c);
     dirty = true;
     refreshTimeline();
+    refreshInspector();
+    repaint();
     status(L"Crop trimmed.");
 }
+// Measure changes from the original mouse-down so grabbing the outer
+// half of a handle never moves the edge by the handle's hit radius.
+std::optional<mag::Crop> resizedCrop() {
+    if (!recropMode || !canCrop() || spriteIndex < 0 ||
+        static_cast<std::size_t>(spriteIndex) >= model.sprites.size() ||
+        model.sprites[spriteIndex].atlas != static_cast<std::uint32_t>(atlasIndex)) {
+        return {};
+    }
+    const auto& sheet = model.atlases[atlasIndex];
+    const auto r = atlasRect();
+    if (r.Width <= 0 || r.Height <= 0) {
+        return {};
+    }
+    auto c = model.sprites[spriteIndex].crop;
+    auto resize = [](float start, float end, float origin, float scale, unsigned limit,
+                     unsigned& pos, unsigned& size, bool& hit) {
+        const float lo = origin + pos * scale, hi = lo + size * scale;
+        if (start < lo - 7 || start > hi + 7) {
+            return false;
+        }
+        const auto delta = std::lround((end - start) / scale);
+        const long right = long(pos + size);
+        if (std::abs(start - lo) <= 7 && start <= (lo + hi) / 2) {
+            pos = static_cast<unsigned>(std::clamp(long(pos) + delta, 0L, right - 1));
+            size = static_cast<unsigned>(right) - pos;
+            hit = true;
+        } else if (std::abs(start - hi) <= 7) {
+            size = static_cast<unsigned>(std::clamp(right + delta, long(pos) + 1, long(limit))) - pos;
+            hit = true;
+        }
+        return true;
+    };
+    bool hit = false;
+    if (!resize(float(dragStart.x), float(dragEnd.x), r.X, r.Width / sheet.width,
+                sheet.width, c.x, c.width, hit) ||
+        !resize(float(dragStart.y), float(dragEnd.y), r.Y, r.Height / sheet.height,
+                sheet.height, c.y, c.height, hit) || !hit) {
+        return {};
+    }
+    return c;
+}
 void createSprite() {
+    if (const auto next = resizedCrop()) {
+        const auto old = model.sprites[spriteIndex].crop;
+        if (next->x != old.x || next->y != old.y || next->width != old.width ||
+            next->height != old.height) {
+            remember();
+            mag::replaceCrop(model, static_cast<std::uint32_t>(spriteIndex), *next);
+            dirty = true;
+            refreshInspector();
+            refreshTimeline();
+            status(L"Crop updated. Drag another edge or press Esc to finish.");
+        }
+        return;
+    }
     if (std::abs(dragStart.x - dragEnd.x) < 2 || std::abs(dragStart.y - dragEnd.y) < 2) {
         return;
     }
@@ -94,6 +150,7 @@ void createSprite() {
         recropMode = false;
         dirty = true;
         refreshTimeline();
+        refreshInspector();
         status(L"Crop replaced.");
         return;
     }

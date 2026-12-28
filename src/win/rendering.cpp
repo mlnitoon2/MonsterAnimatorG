@@ -1016,6 +1016,7 @@ void draw(HDC dc, HRGN invalid) {
         g.SetClip(RectF(float(atlasView.left), float(atlasView.top),
                         float(atlasView.right - atlasView.left),
                         float(atlasView.bottom - atlasView.top)));
+        const auto pendingCrop = dragging ? resizedCrop() : std::optional<mag::Crop>{};
         auto r = atlasRect();
         const auto& a = model.atlases[atlasIndex];
         checker(g, r);
@@ -1025,12 +1026,24 @@ void draw(HDC dc, HRGN invalid) {
             if (s.atlas != static_cast<std::uint32_t>(atlasIndex)) {
                 continue;
             }
-            auto c = s.crop;
+            const bool editingCrop = recropMode && i == static_cast<std::size_t>(spriteIndex);
+            auto c = editingCrop && pendingCrop ? *pendingCrop : s.crop;
             RectF cr(r.X + c.x * r.Width / a.width, r.Y + c.y * r.Height / a.height,
                      c.width * r.Width / a.width, c.height * r.Height / a.height);
             g.DrawRectangle(i == static_cast<std::size_t>(spriteIndex) ? &yellow : &cyan, cr);
+            if (editingCrop) {
+                SolidBrush handle(Color(255, 255, 211, 62));
+                for (int y = 0; y <= 2; ++y) {
+                    for (int x = 0; x <= 2; ++x) {
+                        if (x != 1 || y != 1) {
+                            g.FillRectangle(&handle, cr.X + x * cr.Width / 2 - 4,
+                                            cr.Y + y * cr.Height / 2 - 4, 8.0f, 8.0f);
+                        }
+                    }
+                }
+            }
         }
-        if (dragging) {
+        if (dragging && !pendingCrop) {
             auto a = atlasPoint(dragStart), b = atlasPoint(dragEnd);
             const auto& sheet = model.atlases[atlasIndex];
             RectF cr(r.X + std::min(a.X, b.X) * r.Width / sheet.width,

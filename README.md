@@ -75,6 +75,7 @@ Global squash/stretch skips unbound artwork and shadow-named components (case-in
 
 - Click **Import PNG** and choose your spritesheet.
 - In the sprite sheet view, choose **Crop** and drag a rectangle around a single body part.
+- To adjust existing artwork, select its sprite and choose **Sprites → Edit crop**. Drag a yellow edge or corner to expand or trim the selection. Each release saves one undoable change. Press **Esc** to finish. The pivot adjusts to keep overlapping sheet pixels in place across the animation. Drag away from the edges to redraw the rectangle.
 - Repeat for the body, eyes, mouth, arms, legs, and any other parts you want to animate separately.
 - Arrange the pieces on the canvas to assemble your character.
 - Use the **Sprites** scene list to rename parts and change their drawing order with **Up**, **Down**, **To front**, and **To back**.

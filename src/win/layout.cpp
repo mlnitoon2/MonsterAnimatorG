@@ -499,7 +499,7 @@ void setupTooltips() {
         {RelinkAtlas, L"Select a texture and locate its PNG. If dimensions differ, resize the "
                       L"image or canvas in MAG."},
         {CropTool, L"Drag a rectangle on the sprite sheet to create a sprite."},
-        {Recrop, L"Replace the selected sprite crop without changing its animation keys."},
+        {Recrop, L"Drag an edge or corner on the sheet to adjust the crop. Esc exits."},
         {BoneTool, L"Click successive points to extend a bone chain. Click an existing joint "
                    L"to branch or choose None (root) to start a separate chain."},
         {Attach, L"Bind selected sprite to selected bone; choose No parent to unbind."},
@@ -814,7 +814,7 @@ void createUI() {
     button(OpenRecent, L"Open recent");
     button(LastOpened, L"Last opened");
     refreshRecent();
-    button(Recrop, L"Re-crop");
+    button(Recrop, L"Edit crop");
     label(BoundsLabel, L"Bounds X / Y, width / height (pivot-local)");
     edit(BoundsX, L"0");
     edit(BoundsY, L"0");

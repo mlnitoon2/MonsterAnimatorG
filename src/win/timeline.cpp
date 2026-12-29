@@ -148,9 +148,7 @@ template <class Map> void moveSelectedMap(Map& keys, int row, int delta) {
             continue;
         }
         auto dest = static_cast<std::size_t>(static_cast<int>(frame) + delta);
-        if (keys.contains(dest)) {
-            throw std::runtime_error("Destination already contains a key");
-        }
+        // The selected key wins if the destination is occupied.
         keys[dest] = value;
     }
 }
@@ -168,9 +166,7 @@ mag::KeyTrack moveSelectedTrack(const mag::KeyTrack& original, int row, int delt
             continue;
         }
         auto dest = static_cast<std::size_t>(static_cast<int>(frame) + delta);
-        if (moved.contains(dest)) {
-            throw std::runtime_error("Destination already contains a key");
-        }
+        // Preserve the moved key and its easing, replacing any destination key.
         moved[dest] = pose;
         moved.curves[dest] = original.curve(frame);
     }

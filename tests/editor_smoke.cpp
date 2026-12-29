@@ -1395,6 +1395,10 @@ int smokeTest(HWND w, const fs::path& fixture) {
         boneKeys[0][10] = pose0;
         boneKeys[0][14] = pose0;
         boneKeys[0][20] = pose0;
+        auto occupied = pose0;
+        occupied.x += 100;
+        boneKeys[0][12] = occupied;
+        boneKeys[0].curves[12] = {mag::Ease::SmoothBezier};
         boneKeys[1][24] = pose1;
         boneKeys[0].curves[10] = {mag::Ease::Hold};
         mag::bakeTrack(model, {true, 0}, boneKeys[0]);
@@ -1421,7 +1425,9 @@ int smokeTest(HWND w, const fs::path& fixture) {
         ReleaseCapture();
         if (boneKeys[0].contains(10) || boneKeys[0].contains(20) || boneKeys[1].contains(24) ||
             !boneKeys[0].contains(12) || !boneKeys[0].contains(14) || !boneKeys[0].contains(22) ||
-            !boneKeys[1].contains(26) || boneKeys[0].curve(12).ease != mag::Ease::Hold) {
+            !boneKeys[1].contains(26) || !boneKeys[0].at(12) ||
+            boneKeys[0].at(12)->x != pose0.x ||
+            boneKeys[0].curve(12).ease != mag::Ease::Hold) {
             return 253;
         }
         clearTimelineSelection();

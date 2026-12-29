@@ -2361,7 +2361,7 @@ KeyTrack moveKeys(const KeyTrack& track, std::size_t first, std::size_t last, in
     }
     for (const auto& [relative, pose] : copied) {
         auto frame = static_cast<std::size_t>(static_cast<std::int64_t>(first + relative) + offset);
-        check(!out.contains(frame), "Destination already contains a key");
+        // Moved keys replace existing destination poses and easing.
         out[frame] = pose;
         out.curves[frame] = copied.curve(relative);
     }

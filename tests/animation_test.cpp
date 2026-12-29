@@ -992,8 +992,17 @@ int main(int argc, char** argv) {
     if (moved.contains(0) || !moved.contains(2) || !moved.contains(10)) {
         return 44;
     }
+    auto collision = targets;
+    collision.curves[0] = {mag::Ease::Hold};
+    collision.curves[10] = {mag::Ease::SmoothBezier};
+    auto replaced = mag::moveKeys(collision, 0, 0, 10, 11);
+    if (replaced.size() != 1 || replaced.contains(0) || replaced.curves.contains(0) ||
+        !replaced.contains(10) || !replaced.at(10) || replaced.at(10)->y != 0 ||
+        replaced.curve(10).ease != mag::Ease::Hold || collision.at(10)->y != 10) {
+        return 45;
+    }
     try {
-        mag::moveKeys(targets, 0, 0, 10, 11);
+        mag::moveKeys(targets, 0, 0, 11, 11);
         return 45;
     } catch (const std::invalid_argument&) {
     }

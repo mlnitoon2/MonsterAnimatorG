@@ -747,10 +747,10 @@ bool beginDrag(POINT point, bool manualBoneMove) {
         dragAxisY = hit != 3 && hit != 7;
     }
     dragTransform = translateBone ? 0
-                    : handleMode ? handleMode
-                    : moveBone ? 0
-                    : ctrl     ? 2
-                               : static_cast<int>(std::clamp<LRESULT>(mode, 0, 2));
+                    : handleMode  ? handleMode
+                    : moveBone    ? 0
+                    : ctrl        ? 2
+                                  : static_cast<int>(std::clamp<LRESULT>(mode, 0, 2));
     if (!moveBone && !translateBone && target->bone && !smartTranslationDriver(target->index) &&
         model.bones[target->index].parent != mag::noBone &&
         (dragTransform == 0 || dragTransform == 3)) {

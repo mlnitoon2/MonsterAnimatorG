@@ -978,8 +978,8 @@ int smokeTest(HWND w, const fs::path& fixture) {
     const float qScale = qRect.Width / model.width;
     POINT qPoint{LONG(std::lround(qRect.X + qWorld[2].x * qScale)),
                  LONG(std::lround(qRect.Y + qWorld[2].y * qScale))};
-    if (!beginDrag(qPoint, true) || !dragTarget || !dragTarget->bone ||
-        dragTarget->index != 2 || dragTransform != 0) {
+    if (!beginDrag(qPoint, true) || !dragTarget || !dragTarget->bone || dragTarget->index != 2 ||
+        dragTransform != 0) {
         return 335;
     }
     moveDrag({qPoint.x + 22, qPoint.y + 9});

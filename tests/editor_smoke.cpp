@@ -967,6 +967,45 @@ int smokeTest(HWND w, const fs::path& fixture) {
     }
     restoreHistory(false);
     SendDlgItemMessageW(w, GizmoMode, CB_SETCURSEL, 0, 0);
+    // Q temporarily overrides Pose mode for the clicked joint, leaves its parent
+    // and rotation intact, and still writes an undoable position key.
+    boneIndex = 2;
+    renameBone = true;
+    refreshTimeline();
+    const auto qBefore = model.frames[30].bones;
+    const auto qWorld = worldBones(previewFrame(30));
+    auto qRect = rigRect();
+    const float qScale = qRect.Width / model.width;
+    POINT qPoint{LONG(std::lround(qRect.X + qWorld[2].x * qScale)),
+                 LONG(std::lround(qRect.Y + qWorld[2].y * qScale))};
+    if (!beginDrag(qPoint, true) || !dragTarget || !dragTarget->bone ||
+        dragTarget->index != 2 || dragTransform != 0) {
+        return 335;
+    }
+    moveDrag({qPoint.x + 22, qPoint.y + 9});
+    finishDrag(true);
+    ReleaseCapture();
+    const auto& qAfter = model.frames[30].bones;
+    const auto qWorldAfter = worldBones(previewFrame(30));
+    if (std::abs(qWorldAfter[2].x - qWorld[2].x - 22 / qScale) > 0.01f ||
+        std::abs(qWorldAfter[2].y - qWorld[2].y - 9 / qScale) > 0.01f ||
+        qAfter[2].rotation != qBefore[2].rotation || qAfter[2].scaleX != qBefore[2].scaleX ||
+        qAfter[2].scaleY != qBefore[2].scaleY || qAfter[0].x != qBefore[0].x ||
+        qAfter[0].y != qBefore[0].y || qAfter[0].rotation != qBefore[0].rotation ||
+        !boneKeys[2].contains(30) || SendDlgItemMessageW(w, GizmoMode, CB_GETCURSEL, 0, 0) != 0) {
+        return 336;
+    }
+    restoreHistory(false);
+    if (std::hypot(model.frames[30].bones[2].x - qBefore[2].x,
+                   model.frames[30].bones[2].y - qBefore[2].y) > 0.001f) {
+        return 337;
+    }
+    // After Q-drag, ordinary dragging still uses the original rotate gesture.
+    if (!beginDrag(qPoint) || !dragTarget || dragTransform != 5) {
+        return 338;
+    }
+    finishDrag(false);
+    ReleaseCapture();
     boneIndex = 0;
     renameBone = true;
     refreshTimeline();

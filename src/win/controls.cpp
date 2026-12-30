@@ -268,7 +268,7 @@ void updateCanvasTitle() {
                   : mode == 4    ? L"Move  /  Shift locks the axis"
                   : mode == 1    ? L"Rotate  /  Drag to turn"
                   : mode == 2    ? L"Scale  /  Drag to resize"
-                                 : L"Pose  /  Drag limbs to rotate");
+                                 : L"Pose  /  Drag limbs to rotate  /  Q + drag to move bones");
 }
 void repaint() {
     updateCanvasTitle();

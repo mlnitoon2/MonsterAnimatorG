@@ -1071,7 +1071,8 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             if (PtInRect(&rigView, p) || PtInRect(&atlasView, p)) {
                 clearTimelineSelection();
             }
-            if (PtInRect(&rigView, p) && beginFootDrag(p)) {
+            const bool manualBoneMove = (GetKeyState('Q') & 0x8000) != 0;
+            if (!manualBoneMove && PtInRect(&rigView, p) && beginFootDrag(p)) {
                 return 0;
             }
             if (PtInRect(&rigView, p) && beginMeshEdit(p)) {
@@ -1119,7 +1120,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                     createBone(p, independent);
                 }
             } else if (PtInRect(&rigView, p)) {
-                if (!beginDrag(p)) {
+                if (!beginDrag(p, manualBoneMove)) {
                     if (placeMode) {
                         placeSprite(p);
                     } else {

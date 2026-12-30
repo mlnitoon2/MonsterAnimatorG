@@ -669,7 +669,7 @@ void drawTransformBox(Graphics& g, const TransformBox& box);
 bool independentLimbJoint(std::uint32_t joint);
 bool bodyEndpoint(std::uint32_t joint);
 bool terminalArtworkEndpoint(std::uint32_t joint);
-bool beginDrag(POINT point);
+bool beginDrag(POINT point, bool manualBoneMove = false);
 void moveDrag(POINT point);
 void finishDrag(bool commit);
 void checker(Graphics& g, const RectF& r);

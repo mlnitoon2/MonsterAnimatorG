@@ -522,7 +522,7 @@ bool terminalArtworkEndpoint(std::uint32_t joint) {
     return std::any_of(model.sprites.begin(), model.sprites.end(),
                        [&](const auto& art) { return art.bone == joint; });
 }
-bool beginDrag(POINT point) {
+bool beginDrag(POINT point, bool manualBoneMove) {
     auto r = rigRect();
     if (!PtInRect(&rigView, point)) {
         return false;
@@ -557,7 +557,8 @@ bool beginDrag(POINT point) {
     // A real joint must win over an unrelated overlapping transform handle.
     const bool groupHandle =
         hit >= 0 && box && !box->target.bone && selectedSpriteTargets().size() > 1;
-    if (!groupHandle && filter != 1 && !spriteModifier && !(GetKeyState(VK_MENU) & 0x8000)) {
+    if (!groupHandle && filter != 1 && (!spriteModifier || manualBoneMove) &&
+        !(GetKeyState(VK_MENU) & 0x8000)) {
         float best = 10;
         for (std::uint32_t i = 0; i < world.size(); ++i) {
             const float distance =
@@ -652,6 +653,12 @@ bool beginDrag(POINT point) {
     if (!target) {
         return false;
     }
+    // Q translates the picked bone directly, including connected joints and gizmo handles.
+    // Latch the gesture on mouse-down so releasing Q cannot switch to a parent rotation.
+    const bool translateBone = manualBoneMove && target->bone;
+    if (translateBone) {
+        handleMode = 0;
+    }
     const auto picked = *target;
     // Ctrl-click and Shift-click toggle sprites. On an already-selected sprite,
     // defer Shift's toggle until mouse-up so Shift-drag can constrain movement.
@@ -680,7 +687,7 @@ bool beginDrag(POINT point) {
     }
     const bool localRotation = (GetKeyState(VK_CONTROL) & 0x8000) ||
                                SendDlgItemMessageW(mainWindow, GizmoMode, CB_GETCURSEL, 0, 0) == 1;
-    if (!moveBone) {
+    if (!moveBone && !translateBone) {
         // Keep selection on the actual joint. A torso endpoint is a lever for
         // its incoming body segment; knees and terminal joints rotate locally.
         // Ctrl explicitly requests local joint rotation even at a torso endpoint.
@@ -739,11 +746,12 @@ bool beginDrag(POINT point) {
         dragAxisX = hit != 1 && hit != 5;
         dragAxisY = hit != 3 && hit != 7;
     }
-    dragTransform = handleMode ? handleMode
+    dragTransform = translateBone ? 0
+                    : handleMode ? handleMode
                     : moveBone ? 0
                     : ctrl     ? 2
                                : static_cast<int>(std::clamp<LRESULT>(mode, 0, 2));
-    if (!moveBone && target->bone && !smartTranslationDriver(target->index) &&
+    if (!moveBone && !translateBone && target->bone && !smartTranslationDriver(target->index) &&
         model.bones[target->index].parent != mag::noBone &&
         (dragTransform == 0 || dragTransform == 3)) {
         dragTransform = 1;

@@ -121,6 +121,7 @@ You can also drag the handles around a selected part to resize or rotate it.
 
 - **Ctrl-click or Shift-click** sprites to select multiple parts.
 - Drag selected sprites together to move the group.
+- Hold **Q** before dragging a bone to translate the selected joint without rotating it or changing the current tool. Hold **Shift** as well to lock an axis. Existing IK targets remain pinned.
 - Hold **Shift** while moving to constrain movement horizontally or vertically.
 - Hold **Shift** while resizing to preserve proportions, or while rotating to snap the angle.
 - Hold **Ctrl** while dragging a resize handle to resize around the center.

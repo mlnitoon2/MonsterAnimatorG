@@ -1,4 +1,6 @@
 #include "editor_internal.hpp"
+#include "mag/clip_line.hpp"
+
 #include <future>
 #include <thread>
 #include <mfapi.h>
@@ -67,14 +69,32 @@ void drawWeighted(Graphics& g, const mag::Frame& frame, const mag::SpritePose& e
         triangle(b, d, c, second, b, c);
     }
 }
+// Intersect in stage space before switching to sprite-local coordinates.
+struct ScopedCut {
+    Graphics& g;
+    GraphicsState state{};
+    bool active;
+    ScopedCut(Graphics& graphics, double bottom, float scale, float x, float y)
+        : g(graphics), active(bottom != mag::noClip) {
+        if (!active) return;
+        state = g.Save();
+        g.ResetTransform();
+        g.SetClip(RectF(x, y, model.width * scale,
+                        std::clamp(float(bottom), 0.f, float(model.height)) * scale),
+                  CombineModeIntersect);
+    }
+    ~ScopedCut() { if (active) g.Restore(state); }
+};
 static void drawParticles(Graphics& g, const auto& world, const std::vector<float>& alpha,
                           std::size_t index, float scale, float x, float y) {
+    const mag::ClipLines cuts(model, world);
     for (auto& p : mag::particlesAt(model, index)) {
         auto& s = model.sprites[p.sprite];
         auto* bmp = sheets.at(s.atlas).bitmap.get();
         if (!bmp) {
             continue;
         }
+        ScopedCut cut(g, cuts[p.bone], scale, x, y);
         auto t = compose(world[p.bone], transform(p.pose));
         auto rgb = mag::tintAt(model, s.name, index);
         ColorMatrix cm = {{{(rgb >> 16) / 255.f, 0, 0, 0, 0},
@@ -97,6 +117,7 @@ static void renderCleanScaled(Graphics& g, const mag::Frame& frame, std::size_t 
     g.SetInterpolationMode(InterpolationModeNearestNeighbor);
     g.SetPixelOffsetMode(PixelOffsetModeHalf);
     auto world = worldBones(frame);
+    const mag::ClipLines cuts(model, world);
     std::vector<float> alpha;
     for (std::size_t i = 0; i < model.bones.size(); ++i) {
         auto p = model.bones[i].parent;
@@ -128,6 +149,7 @@ static void renderCleanScaled(Graphics& g, const mag::Frame& frame, std::size_t 
         cm.m[1][1] *= ((rgb >> 8) & 255) / 255.f;
         cm.m[2][2] *= (rgb & 255) / 255.f;
         attr.SetColorMatrix(&cm);
+        ScopedCut cut(g, cuts[s.bone], scale, 0, 0);
         if (auto mesh = meshFor(s)) {
             drawWeighted(g, frame, entry, mag::sampleMesh(*mesh, sampleIndex), bmp, attr, 0, 0,
                          scale);
@@ -1123,6 +1145,7 @@ void draw(HDC dc, HRGN invalid) {
         auto renderFrame = [&](const mag::Frame& sample, std::size_t sampleIndex, float strength,
                                float red, float green, float blue, bool /*outline*/) {
             const auto sampleWorld = worldBones(sample);
+            const mag::ClipLines cuts(model, sampleWorld);
             std::vector<float> alpha;
             for (std::size_t i = 0; i < model.bones.size(); ++i) {
                 const auto p = model.bones[i].parent;
@@ -1145,6 +1168,7 @@ void draw(HDC dc, HRGN invalid) {
                 if (opacity <= 0) {
                     continue;
                 }
+                ScopedCut cut(g, cuts[s.bone], scale, r.X, r.Y);
                 g.SetTransform(&m);
                 ColorMatrix cm = {{{red, 0, 0, 0, 0},
                                    {0, green, 0, 0, 0},
@@ -1199,6 +1223,20 @@ void draw(HDC dc, HRGN invalid) {
         }
         if (preview != 2) {
             renderFrame(frame, frameIndex, 1.0f, 1.0f, 1.0f, 1.0f, !playing && preview == 0);
+        }
+        if (!playing && preview == 0 && boneIndex >= 0 &&
+            boneIndex < static_cast<int>(model.bones.size())) {
+            const auto& selected = model.bones[boneIndex].name;
+            Pen guide(Color(225, 60, 215, 235), 1.5f);
+            guide.SetDashStyle(DashStyleDash);
+            for (std::size_t i = 0; i < model.bones.size(); ++i) {
+                const auto& name = model.bones[i].name;
+                if (name.starts_with(mag::clipPrefix) &&
+                    (name == selected || name.substr(mag::clipPrefix.size()) == selected)) {
+                    float y = r.Y + world[i].y * scale;
+                    g.DrawLine(&guide, r.X, y, r.X + r.Width, y);
+                }
+            }
         }
         if (!playing && preview == 0 && inspectorPage == 6 && spriteIndex >= 0) {
             for (const auto& entry : frame.sprites) {

@@ -299,7 +299,8 @@ enum Id {
     ImportMoho,
     ImportMsm,
     ExportMsm,
-    GoToFrame
+    GoToFrame,
+    ClipBelow
 };
 struct Sheet {
     std::unique_ptr<Bitmap> bitmap;
@@ -592,6 +593,7 @@ bool autoConnectBones();
 void editFX(int id);
 void editSpringPhysics();
 void invalidateSpringPreview();
+void addClipGuide();
 void createBone(POINT point, bool independent = false);
 void writeKey(mag::Target target, std::optional<mag::Pose> pose);
 void flipSelected(bool horizontal);

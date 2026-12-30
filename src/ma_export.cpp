@@ -1,5 +1,6 @@
 #include "mag/ma_export.hpp"
 #include "mag/editor.hpp"
+#include "mag/clip_line.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -85,11 +86,53 @@ struct Sample {
     double x, y, w, h, angle, transparency;
     bool flip;
     Tint color = 0xffffff;
+    double left = 0, top = 0, width = 1, height = 1;
+    unsigned piece = 0;
 };
 struct Track {
     std::vector<Sample> samples;
 };
-using Layer = std::pair<std::uint32_t, std::size_t>; // sprite index, 1-based draw rank
+struct Layer {
+    std::uint32_t first;
+    std::size_t second;
+    unsigned piece = 0;
+    auto operator<=>(const Layer&) const = default;
+};
+using RestMap = std::map<std::pair<std::string, unsigned>, std::pair<std::size_t, Sample>>;
+
+// Roblox can crop only along the source axes. For a rotated crossing, split
+// along the shorter vertical projection and trim the other axis per strip.
+static void clippedSamples(const Sample& p, double bottom, auto emit) {
+    const double angle = p.angle * std::numbers::pi / 180;
+    const double c = std::cos(angle), s = std::sin(angle);
+    const double dyX = s * p.w, dyY = c * p.h;
+    const double radius = (std::abs(dyX) + std::abs(dyY)) / 2;
+    if (p.y + radius <= bottom) { emit(p); return; }
+    if (p.y - radius >= bottom) return;
+    const bool columns = std::abs(dyX) <= std::abs(dyY);
+    const double along = columns ? dyX : dyY, across = columns ? dyY : dyX;
+    const int count = int(std::clamp(std::ceil(std::abs(along) / 3), 1., 64.));
+    for (int i = 0; i < count; ++i) {
+        const double a = double(i) / count, span = 1. / count;
+        const double edge = std::clamp(.5 + (bottom - p.y - along * (a + span/2 - .5)) / across, 0., 1.);
+        const double b = across > 0 ? 0 : edge, length = across > 0 ? edge : 1 - edge;
+        if (length < 1e-6) continue;
+        Sample part = p;
+        part.piece = unsigned(i);
+        part.width = columns ? span : length;
+        part.height = columns ? length : span;
+        const double left = columns ? a : b;
+        part.left = p.flip ? 1 - left - part.width : left;
+        part.top = columns ? b : a;
+        const double u = (left + part.width/2 - .5) * p.w;
+        const double v = (part.top + part.height/2 - .5) * p.h;
+        part.x += c*u - s*v;
+        part.y += s*u + c*v;
+        part.w *= part.width;
+        part.h *= part.height;
+        emit(part);
+    }
+}
 struct Bounds {
     double left = std::numeric_limits<double>::infinity(), top = left;
     double right = -left, bottom = -left;
@@ -124,10 +167,11 @@ struct Bounds {
 };
 void crop(std::ostream& out, const Sprite& s, const Sample& pose, double scale) {
     out << "\"rectOffset\":";
-    pair(out, (double(s.crop.x) + (pose.flip ? s.crop.width : 0)) * scale, s.crop.y * scale);
+    pair(out, (s.crop.x + (pose.left + (pose.flip ? pose.width : 0)) * s.crop.width) * scale,
+         (s.crop.y + pose.top * s.crop.height) * scale);
     out << ",\"rectSize\":";
-    pair(out, (pose.flip ? -double(s.crop.width) : double(s.crop.width)) * scale,
-         s.crop.height * scale);
+    pair(out, (pose.flip ? -double(s.crop.width) : double(s.crop.width)) * pose.width * scale,
+         s.crop.height * pose.height * scale);
 }
 void writePose(std::ostream& out, const Sample& p, const Sprite& s, const std::string& id,
                double scale, bool key) {
@@ -203,6 +247,7 @@ void visitSamples(const Clip& clip, bool& approximatedShear, Visit&& visit) {
             world.push_back(p == noBone ? m : compose(world.at(p), m));
             alpha.push_back(f.bones[j].opacity * (p == noBone ? 1 : alpha.at(p)));
         }
+        const ClipLines cuts(a, world);
         auto particles = particlesAt(a, sample);
         for (std::size_t j = 0; j < f.sprites.size() + particles.size(); ++j) {
             const auto* part = j < f.sprites.size() ? nullptr : &particles[j - f.sprites.size()];
@@ -245,7 +290,9 @@ void visitSamples(const Clip& clip, bool& approximatedShear, Visit&& visit) {
                               1 - std::clamp(opacity, 0.0, 1.0),
                               flip,
                               tintAt(a, s.name, sample)};
-            visit(e.sprite, part ? a.sprites.size() + 1 + part->slot : j + 1, pose, m, s);
+            clippedSamples(pose, cuts[parent], [&](const Sample& piece) {
+                visit(e.sprite, part ? a.sprites.size() + 1 + part->slot : j + 1, piece, m, s);
+            });
         }
     }
 }
@@ -296,7 +343,7 @@ std::vector<std::string> parseMAImageIds(std::string_view input, std::size_t cou
 static MAExportResult
 writeMAImpl(std::ostream& out, const Clip& clip, const std::vector<std::string>& ids,
             bool enableBounds, bool scaleAtlas, const Bounds* projectBounds,
-            const std::map<std::string, std::pair<std::size_t, Sample>>* rest = nullptr) {
+            const RestMap* rest = nullptr) {
     const auto& a = clip.animation;
     if (a.frames.empty() || !a.fps || !a.width || !a.height || a.atlases.empty() ||
         ids.size() != a.atlases.size()) {
@@ -328,7 +375,7 @@ writeMAImpl(std::ostream& out, const Clip& clip, const std::vector<std::string>&
                      const Sprite& def) {
                      bounds.include(pose, m, def);
                      // MA zIndex is static; independent rank variants preserve dynamic draw order.
-                     auto& track = tracks[{sprite, rank}];
+                     auto& track = tracks[{sprite, rank, pose.piece}];
                      auto before = track.samples.size();
                      append(track, pose);
                      keyCount += track.samples.size() - before;
@@ -380,17 +427,18 @@ writeMAImpl(std::ostream& out, const Clip& clip, const std::vector<std::string>&
         }
         first = false;
         out << "{\"name\":";
-        auto other = tracks.upper_bound({layer.first, std::numeric_limits<std::size_t>::max()});
+        auto other = tracks.upper_bound({layer.first, std::numeric_limits<std::size_t>::max(), std::numeric_limits<unsigned>::max()});
         auto lower = tracks.lower_bound({layer.first, 0});
         const bool variants = std::next(lower) != other;
         const bool particle = layer.second > a.sprites.size();
+        const auto suffix = layer.piece ? " [cut " + std::to_string(layer.piece) + "]" : std::string{};
         if (particle) {
             quoted(out,
-                   s.name + " [particle " + std::to_string(layer.second - a.sprites.size()) + "]");
+                   s.name + " [particle " + std::to_string(layer.second - a.sprites.size()) + "]" + suffix);
             out << ",\"particle\":true";
         } else {
             quoted(out,
-                   variants ? s.name + " [layer " + std::to_string(layer.second) + "]" : s.name);
+                   (variants ? s.name + " [layer " + std::to_string(layer.second) + "]" : s.name) + suffix);
         }
         out << ",\"imageId\":";
         quoted(out, id);
@@ -401,12 +449,12 @@ writeMAImpl(std::ostream& out, const Clip& clip, const std::vector<std::string>&
         out << ",\"rest\":";
         auto restPose = keys.front();
         if (rest && !particle) {
-            if (auto it = rest->find(s.name); it != rest->end()) {
+            if (auto it = rest->find({s.name, layer.piece}); it != rest->end()) {
                 restPose = it->second.second;
                 const auto rank = it->second.first;
                 // Exactly one fixed-z variant is visible in the rest pose.
                 const auto chosen =
-                    tracks.contains({layer.first, rank}) ? rank : lower->first.second;
+                    tracks.contains({layer.first, rank, layer.piece}) ? rank : lower->first.second;
                 if (layer.second != chosen) {
                     restPose.transparency = 1;
                 }
@@ -452,14 +500,14 @@ MAExportResult writeMA(std::ostream& out, const Project& project,
             visitSamples(clip, shear, include);
         }
     }
-    std::map<std::string, std::pair<std::size_t, Sample>> rest;
+    RestMap rest;
     auto restClip = authoredClip(project.clips.at(defaultPoseSource(project)));
     bool shear = false;
     visitSamples(
         restClip, shear,
         [&](std::uint32_t, std::size_t rank, const Sample& pose, const Matrix&, const Sprite& def) {
             if (pose.frame == 0 && rank <= restClip.animation.sprites.size()) {
-                rest.emplace(def.name, std::make_pair(rank, pose));
+                rest.emplace(std::make_pair(def.name, pose.piece), std::make_pair(rank, pose));
             }
         });
     return writeMAImpl(out, selected, ids, enableBounds, scaleAtlas, &bounds, &rest);

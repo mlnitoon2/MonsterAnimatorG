@@ -771,6 +771,9 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             case RemoveTint:
                 editFX(id);
                 break;
+            case ClipBelow:
+                addClipGuide();
+                break;
             case SpringPhysics:
                 editSpringPhysics();
                 break;

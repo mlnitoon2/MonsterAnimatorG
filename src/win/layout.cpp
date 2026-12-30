@@ -480,6 +480,7 @@ void setupMenus() {
                             {Retarget, L"Retarget animation..."}});
     section(L"E&ffects", {{ParticleSettings, L"Bone particles..."},
                           {SpringPhysics, L"Spring physics..."},
+                          {ClipBelow, L"Clip below selected bone"},
                           {0, L""},
                           {SpriteTint, L"Set sprite color..."},
                           {ResetTint, L"Key white (reset tint)"},

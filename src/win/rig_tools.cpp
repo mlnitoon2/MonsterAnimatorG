@@ -640,24 +640,33 @@ bool autoConnectBones() {
     return IsDlgButtonChecked(mainWindow, BoneAutoConnect) == BST_CHECKED;
 }
 void addClipGuide() {
-    if (boneIndex < 0 || boneIndex >= static_cast<int>(model.bones.size()))
+    if (boneIndex < 0 || boneIndex >= static_cast<int>(model.bones.size())) {
         throw std::runtime_error("Select the root bone of the artwork to clip.");
+    }
     auto name = std::string(mag::clipPrefix) + model.bones[boneIndex].name;
-    if (model.bones[boneIndex].name.starts_with(mag::clipPrefix))
+    if (model.bones[boneIndex].name.starts_with(mag::clipPrefix)) {
         throw std::runtime_error("Select the artwork bone, not a clip guide.");
+    }
     if (model.bones.size() >= 1024 ||
         std::uint64_t(model.frames.size()) *
-            (4 + 24 * (model.bones.size() + 1) + 28 * model.sprites.size()) > mag::maxPayload / 2)
+                (4 + 24 * (model.bones.size() + 1) + 28 * model.sprites.size()) >
+            mag::maxPayload / 2) {
         throw std::runtime_error("Bone limit reached.");
-    for (const auto& b : model.bones)
-        if (b.name == name) throw std::runtime_error("Move the existing clip guide or delete it first.");
+    }
+    for (const auto& b : model.bones) {
+        if (b.name == name) {
+            throw std::runtime_error("Move the existing clip guide or delete it first.");
+        }
+    }
     const auto position = worldBones(previewFrame(frameIndex)).at(boneIndex);
     mag::Pose pose;
     pose.x = position.x + 40;
     pose.y = position.y;
     remember();
     model.bones.push_back({name, mag::noBone});
-    for (auto& f : model.frames) f.bones.push_back(pose);
+    for (auto& f : model.frames) {
+        f.bones.push_back(pose);
+    }
     boneKeys.push_back({{0, pose}});
     boneKeys.back().curves[0] = {mag::Ease::SmoothBezier};
     boneIndex = static_cast<int>(model.bones.size() - 1);
@@ -1049,8 +1058,9 @@ void renameSelected() {
             }
         }
         for (auto& b : model.bones) {
-            if (b.name == std::string(mag::clipPrefix) + old)
+            if (b.name == std::string(mag::clipPrefix) + old) {
                 b.name = std::string(mag::clipPrefix) + value;
+            }
         }
         mag::renameFX(model, true, old, value);
         model.bones[boneIndex].name = value;

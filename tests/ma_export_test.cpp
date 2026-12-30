@@ -144,7 +144,9 @@ int testMAExport() {
     cut.ik.clear();
     cut.follows.clear();
     cut.animation.bones.push_back({"[Clip below] hip", mag::noBone});
-    for (auto& f : cut.animation.frames) f.bones.push_back(mag::Pose{0, 20});
+    for (auto& f : cut.animation.frames) {
+        f.bones.push_back(mag::Pose{0, 20});
+    }
     auto checked = mag::decodeProject(mag::encodeProject(mag::Project{{cut}, 0}));
     std::ostringstream clipped;
     mag::writeMA(clipped, checked, ids);
@@ -152,11 +154,15 @@ int testMAExport() {
     if (dataCut.find("\"center\":[50.00000,19.00000]") == std::string::npos ||
         dataCut.find("\"rectSize\":[4.00000,1.00000]") == std::string::npos ||
         dataCut.find("\"transparency\":1.00000") == std::string::npos ||
-        dataCut.find("\"center\":[30.00000,30.00000]") == std::string::npos) return 11;
+        dataCut.find("\"center\":[30.00000,30.00000]") == std::string::npos) {
+        return 11;
+    }
     cut.animation.frames.front().bones[3].rotation = 0.6f;
     cut.animation.frames.front().bones[3].scaleX = -1;
     std::ostringstream rotated;
     if (mag::writeMA(rotated, cut, ids).layers < 3 ||
-        rotated.str().find("\"rectSize\":[-") == std::string::npos) return 12;
+        rotated.str().find("\"rectSize\":[-") == std::string::npos) {
+        return 12;
+    }
     return 0;
 }

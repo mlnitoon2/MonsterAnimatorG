@@ -76,14 +76,20 @@ struct ScopedCut {
     bool active;
     ScopedCut(Graphics& graphics, double bottom, float scale, float x, float y)
         : g(graphics), active(bottom != mag::noClip) {
-        if (!active) return;
+        if (!active) {
+            return;
+        }
         state = g.Save();
         g.ResetTransform();
         g.SetClip(RectF(x, y, model.width * scale,
                         std::clamp(float(bottom), 0.f, float(model.height)) * scale),
                   CombineModeIntersect);
     }
-    ~ScopedCut() { if (active) g.Restore(state); }
+    ~ScopedCut() {
+        if (active) {
+            g.Restore(state);
+        }
+    }
 };
 static void drawParticles(Graphics& g, const auto& world, const std::vector<float>& alpha,
                           std::size_t index, float scale, float x, float y) {

@@ -107,16 +107,24 @@ static void clippedSamples(const Sample& p, double bottom, auto emit) {
     const double c = std::cos(angle), s = std::sin(angle);
     const double dyX = s * p.w, dyY = c * p.h;
     const double radius = (std::abs(dyX) + std::abs(dyY)) / 2;
-    if (p.y + radius <= bottom) { emit(p); return; }
-    if (p.y - radius >= bottom) return;
+    if (p.y + radius <= bottom) {
+        emit(p);
+        return;
+    }
+    if (p.y - radius >= bottom) {
+        return;
+    }
     const bool columns = std::abs(dyX) <= std::abs(dyY);
     const double along = columns ? dyX : dyY, across = columns ? dyY : dyX;
     const int count = int(std::clamp(std::ceil(std::abs(along) / 3), 1., 64.));
     for (int i = 0; i < count; ++i) {
         const double a = double(i) / count, span = 1. / count;
-        const double edge = std::clamp(.5 + (bottom - p.y - along * (a + span/2 - .5)) / across, 0., 1.);
+        const double edge =
+            std::clamp(.5 + (bottom - p.y - along * (a + span / 2 - .5)) / across, 0., 1.);
         const double b = across > 0 ? 0 : edge, length = across > 0 ? edge : 1 - edge;
-        if (length < 1e-6) continue;
+        if (length < 1e-6) {
+            continue;
+        }
         Sample part = p;
         part.piece = unsigned(i);
         part.width = columns ? span : length;
@@ -124,10 +132,10 @@ static void clippedSamples(const Sample& p, double bottom, auto emit) {
         const double left = columns ? a : b;
         part.left = p.flip ? 1 - left - part.width : left;
         part.top = columns ? b : a;
-        const double u = (left + part.width/2 - .5) * p.w;
-        const double v = (part.top + part.height/2 - .5) * p.h;
-        part.x += c*u - s*v;
-        part.y += s*u + c*v;
+        const double u = (left + part.width / 2 - .5) * p.w;
+        const double v = (part.top + part.height / 2 - .5) * p.h;
+        part.x += c * u - s * v;
+        part.y += s * u + c * v;
         part.w *= part.width;
         part.h *= part.height;
         emit(part);
@@ -340,10 +348,10 @@ std::vector<std::string> parseMAImageIds(std::string_view input, std::size_t cou
     }
     return ids;
 }
-static MAExportResult
-writeMAImpl(std::ostream& out, const Clip& clip, const std::vector<std::string>& ids,
-            bool enableBounds, bool scaleAtlas, const Bounds* projectBounds,
-            const RestMap* rest = nullptr) {
+static MAExportResult writeMAImpl(std::ostream& out, const Clip& clip,
+                                  const std::vector<std::string>& ids, bool enableBounds,
+                                  bool scaleAtlas, const Bounds* projectBounds,
+                                  const RestMap* rest = nullptr) {
     const auto& a = clip.animation;
     if (a.frames.empty() || !a.fps || !a.width || !a.height || a.atlases.empty() ||
         ids.size() != a.atlases.size()) {
@@ -427,18 +435,21 @@ writeMAImpl(std::ostream& out, const Clip& clip, const std::vector<std::string>&
         }
         first = false;
         out << "{\"name\":";
-        auto other = tracks.upper_bound({layer.first, std::numeric_limits<std::size_t>::max(), std::numeric_limits<unsigned>::max()});
+        auto other = tracks.upper_bound({layer.first, std::numeric_limits<std::size_t>::max(),
+                                         std::numeric_limits<unsigned>::max()});
         auto lower = tracks.lower_bound({layer.first, 0});
         const bool variants = std::next(lower) != other;
         const bool particle = layer.second > a.sprites.size();
-        const auto suffix = layer.piece ? " [cut " + std::to_string(layer.piece) + "]" : std::string{};
+        const auto suffix =
+            layer.piece ? " [cut " + std::to_string(layer.piece) + "]" : std::string{};
         if (particle) {
-            quoted(out,
-                   s.name + " [particle " + std::to_string(layer.second - a.sprites.size()) + "]" + suffix);
+            quoted(out, s.name + " [particle " + std::to_string(layer.second - a.sprites.size()) +
+                            "]" + suffix);
             out << ",\"particle\":true";
         } else {
             quoted(out,
-                   (variants ? s.name + " [layer " + std::to_string(layer.second) + "]" : s.name) + suffix);
+                   (variants ? s.name + " [layer " + std::to_string(layer.second) + "]" : s.name) +
+                       suffix);
         }
         out << ",\"imageId\":";
         quoted(out, id);

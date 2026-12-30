@@ -17,12 +17,18 @@ struct ClipLines {
     ClipLines(const Animation& a, const auto& world) {
         for (std::size_t i = 0; i < a.bones.size(); ++i) {
             std::string_view name = a.bones[i].name;
-            if (!name.starts_with(clipPrefix)) continue;
+            if (!name.starts_with(clipPrefix)) {
+                continue;
+            }
             name.remove_prefix(clipPrefix.size());
             auto target = std::find_if(a.bones.begin(), a.bones.end(),
                                        [&](const Bone& b) { return b.name == name; });
-            if (target == a.bones.end()) continue;
-            if (bottom.empty()) bottom.resize(a.bones.size(), noClip);
+            if (target == a.bones.end()) {
+                continue;
+            }
+            if (bottom.empty()) {
+                bottom.resize(a.bones.size(), noClip);
+            }
             bottom[target - a.bones.begin()] = world.at(i).y;
         }
         for (std::size_t i = 0; i < bottom.size(); ++i) {

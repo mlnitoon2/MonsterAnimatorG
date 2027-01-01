@@ -1,4 +1,8 @@
 #include "mag/ma_export.hpp"
+#include <cmath>
+#include <numbers>
+#include <regex>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 
@@ -157,12 +161,138 @@ int testMAExport() {
         dataCut.find("\"center\":[30.00000,30.00000]") == std::string::npos) {
         return 11;
     }
+    // More than two scaled texels are needed to distinguish rotated strips.
+    // Increase the crop resolution while holding the world-space footprint fixed.
+    cut.animation.sprites[0].crop.width = 32;
+    cut.animation.sprites[0].crop.height = 16;
+    cut.animation.sprites[0].pivotX = 16;
+    cut.animation.sprites[0].pivotY = 8;
+    for (auto& f : cut.animation.frames) {
+        for (auto& entry : f.sprites) {
+            if (entry.sprite == 0) {
+                entry.pose.scaleX *= .25f;
+                entry.pose.scaleY *= .25f;
+            }
+        }
+    }
     cut.animation.frames.front().bones[3].rotation = 0.6f;
     cut.animation.frames.front().bones[3].scaleX = -1;
     std::ostringstream rotated;
     if (mag::writeMA(rotated, cut, ids).layers < 3 ||
         rotated.str().find("\"rectSize\":[-") == std::string::npos) {
         return 12;
+    }
+    // A large stage sprite from a downscaled, odd-sized crop previously produced
+    // subpixel ImageRectSize strips. Exercise straight, rotated, mirrored, fully
+    // visible, fully clipped and less-than-one-texture-pixel visible samples.
+    mag::Clip strips{"sing", {}};
+    auto& art = strips.animation;
+    art.width = 400;
+    art.height = 400;
+    art.atlases = {{"sheet.png", 4096, 2048}};
+    art.bones = {{"body", mag::noBone}, {"[Clip below] body", mag::noBone}};
+    art.sprites = {{"art", 0, 0, {5, 7, 15, 17}, 7.5f, 8.5f}};
+    auto frame = [](float angle, float sx, float clipY) {
+        return mag::Frame{{mag::Pose{}, mag::Pose{0, clipY}},
+                          {{0, mag::Pose{80, 50, angle, sx, 6}}}};
+    };
+    art.frames = {frame(0, 12, 50),   frame(.65f, 12, 50), frame(1.4f, -12, 50), frame(0, 12, 200),
+                  frame(0, 12, -100), frame(0, -12, 50),   frame(0, 12, 0)};
+    std::ostringstream stripsOut;
+    auto stripResult = mag::writeMA(stripsOut, strips, ids);
+    const auto stripData = stripsOut.str();
+    if (stripResult.layers < 4 || stripResult.layers > 10 ||
+        stripData.find("\"rectOffset\":[1.00000,2.00000],\"rectSize\":[4.00000,2.00000]") ==
+            std::string::npos ||
+        stripData.find("\"rectOffset\":[5.00000,2.00000],\"rectSize\":[-4.00000,2.00000]") ==
+            std::string::npos) {
+        return 13;
+    }
+    const std::regex rect(
+        R"re("rectOffset":\[(-?[0-9.]+),(-?[0-9.]+)\],"rectSize":\[(-?[0-9.]+),(-?[0-9.]+)\])re");
+    std::size_t rectCount = 0;
+    for (auto it = std::sregex_iterator(stripData.begin(), stripData.end(), rect);
+         it != std::sregex_iterator(); ++it) {
+        const auto x = std::stod((*it)[1]), y = std::stod((*it)[2]);
+        const auto w = std::stod((*it)[3]), h = std::stod((*it)[4]);
+        if (x != std::round(x) || y != std::round(y) || w != std::round(w) || h != std::round(h) ||
+            w == 0 || h <= 0 || std::min(x, x + w) < 1 || std::max(x, x + w) > 5 || y < 2 ||
+            y + h > 6) {
+            return 14;
+        }
+        ++rectCount;
+    }
+    if (rectCount < stripResult.layers * 3) {
+        return 15;
+    }
+    // The conservative strip rectangles must not extend below the guide at
+    // any sampled frame, including a rotation/flip. No subpixel sliver is emitted.
+    const std::regex visible(
+        R"re("frame":([0-9]+),"scaleType":"Stretch","imageId":"[^"]+",)re"
+        R"re("center":\[(-?[0-9.]+),(-?[0-9.]+)\],"size":\[([0-9.]+),([0-9.]+)\],)re"
+        R"re("rotation":(-?[0-9.]+),"transparency":([0-9.]+))re");
+    std::set<int> visibleFrames;
+    for (auto it = std::sregex_iterator(stripData.begin(), stripData.end(), visible);
+         it != std::sregex_iterator(); ++it) {
+        if (std::stod((*it)[7]) == 1) {
+            continue;
+        }
+        const auto i = std::stoi((*it)[1]);
+        const auto y = std::stod((*it)[3]), w = std::stod((*it)[4]), h = std::stod((*it)[5]);
+        const auto angle = std::stod((*it)[6]) * std::numbers::pi / 180;
+        const auto bottom = y + (std::abs(std::sin(angle)) * w + std::abs(std::cos(angle)) * h) / 2;
+        if (bottom > (i == 3 ? 200 : 50) + .001 || i == 4 || i >= 6) {
+            return 16;
+        }
+        visibleFrames.insert(i);
+    }
+    if (visibleFrames != std::set<int>{0, 1, 2, 3, 5}) {
+        return 17;
+    }
+    auto straight = strips;
+    straight.animation.frames = {art.frames[0]};
+    std::ostringstream straightOut;
+    if (mag::writeMA(straightOut, straight, ids).layers != 1 ||
+        straightOut.str().find("\"center\":[80.00000,24.50000],\"size\":[180.00000,51.00000]") ==
+            std::string::npos ||
+        straightOut.str().find("\"center\":[80.00000,24.50000],\"size\":[196.00000,67.00000]") ==
+            std::string::npos) {
+        return 18;
+    }
+    // The idle/default pose is intact, whereas singing needs the cut layers.
+    // Both exports must have the same identities for clip-to-clip playback.
+    auto solid = strips;
+    solid.name = "Idle";
+    solid.animation.frames = {art.frames[3]};
+    auto covered = strips;
+    covered.name = "Covered";
+    covered.animation.frames = {art.frames[4]};
+    mag::Project clippedProject{{solid, strips, covered}, 0};
+    const std::regex name(R"re("name":"([^"]+)")re");
+    std::set<std::string> names;
+    for (std::uint32_t i : {0u, 1u, 2u}) {
+        clippedProject.active = i;
+        std::ostringstream selected;
+        auto converted = mag::writeMA(selected, clippedProject, ids);
+        const auto data = selected.str();
+        std::set<std::string> current;
+        for (auto it = std::sregex_iterator(data.begin(), data.end(), name);
+             it != std::sregex_iterator(); ++it) {
+            current.insert((*it)[1]);
+        }
+        if (converted.layers != stripResult.layers || current.size() != converted.layers ||
+            (i != 0 && current != names)) {
+            return 19;
+        }
+        names = current;
+        if (i != 1) {
+            for (auto it = std::sregex_iterator(data.begin(), data.end(), visible);
+                 it != std::sregex_iterator(); ++it) {
+                if (std::stod((*it)[7]) != 1 && (i == 2 || std::stod((*it)[4]) != 180)) {
+                    return 20;
+                }
+            }
+        }
     }
     return 0;
 }

@@ -241,7 +241,7 @@ The Export dialog offers Native, 360p, 480p, 720p, 1080p, 1440p (2K/QHD) and 216
 
 MP4 uses Windows H.264 encoding, with Compact (default), Balanced and High bitrate targets and an estimated file size. It keeps the clip's original FPS, exports one pass with a white background, and optionally includes imported WAV, MP3 or OGG audio as synchronized 96 kbps AAC. Native video is limited to the 4K bounding box; small or odd-sized videos are padded for codec compatibility. Higher resolutions and frame rates depend on the available Windows encoder. No FFmpeg installation is needed.
 
-For **Export to MA**, enter the Roblox image asset ID for your spritesheet. The export is copied to your clipboard, ready to import into Monster Animator.
+For **Export to MA**, enter the Roblox image asset ID for your spritesheet. The export is copied to your clipboard, ready to import into Monster Animator. Clipping guides are baked into pixel-aligned atlas crops at the chosen atlas scale. Rotated cuts use a limited number of non-overlapping strips; the edge is conservative and can be stepped at low texture resolutions. The same clipped layers are retained across clips, with unused pieces transparent. Re-export all clips for a rig together when updating an older clipped export.
 
 Some complex bends or sheared artwork may look different in MA, so check the imported animation before using it. Keep your original BIN so you can make changes without losing your rig.
 
